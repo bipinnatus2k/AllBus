@@ -1,5 +1,7 @@
 package io.allbus.core.alerting
 
+import io.allbus.core.model.StopArrivals
+
 /** 自适应节流的纯策略函数(docs/architecture.md §10)。 */
 enum class PollMode { IDLE_SLOW, APPROACH_FAST }
 
