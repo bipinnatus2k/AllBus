@@ -64,6 +64,12 @@ data class AlertMachine(
     }
 }
 
+/** 决策 + 决策依据的快照(供通知文案取站名)。 */
+data class AlertObservation(
+    val decision: AlertDecision,
+    val snapshot: StopArrivals?,
+)
+
 /**
  * 到站提醒控制器:消费与 UI 同一条缝(docs/architecture.md §8),规则机为纯函数。
  * 自适应节流的调度(WorkManager/前台 Service)由 :app 侧驱动;本类只负责观测与决策。
@@ -74,14 +80,17 @@ class ArrivalAlertController(private val transit: TransitClient) {
     fun observe(
         rule: AlertRuleEntity,
         armedVehicleId: String?,
-    ): Flow<AlertDecision> {
+    ): Flow<AlertObservation> {
         val stopId = io.allbus.core.model.StopId(rule.stopId)
         val routeId = rule.routeId?.let { io.allbus.core.model.RouteId(it) }
         return transit.observeStopArrivals(stopId, routeId).flatMapLatest { realtime ->
             flowOf(
                 when (realtime) {
-                    is Realtime.Ready -> AlertMachine(rule.leadMinutes, armedVehicleId).decide(realtime.data, armedVehicleId)
-                    else -> AlertDecision.KeepWatching
+                    is Realtime.Ready -> AlertObservation(
+                        decision = AlertMachine(rule.leadMinutes, armedVehicleId).decide(realtime.data, armedVehicleId),
+                        snapshot = realtime.data,
+                    )
+                    else -> AlertObservation(AlertDecision.KeepWatching, null)
                 }
             )
         }

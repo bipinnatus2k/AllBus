@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="alert_channel_name">到站提醒</string>
+    <string name="alert_channel_desc">公交即将到站时提醒你</string>
+    <string name="alert_notify_text">预计 %2$d 分钟后到站 · %1$s</string>
+    <string name="alert_notification_stop">停止提醒</string>
+    <string name="alert_default_route">公交</string>
+    <string name="alert_foreground_title">正在跟随公交到站</string>
+</resources>

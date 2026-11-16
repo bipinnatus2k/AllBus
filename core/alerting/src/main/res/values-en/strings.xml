@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="alert_channel_name">Arrival alerts</string>
+    <string name="alert_channel_desc">Alerts when a bus is about to arrive</string>
+    <string name="alert_notify_text">Arriving in %2$d min · %1$s</string>
+    <string name="alert_notification_stop">Stop alerts</string>
+    <string name="alert_default_route">Bus</string>
+    <string name="alert_foreground_title">Following bus arrivals</string>
+</resources>

@@ -7,6 +7,9 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
 
     <application
         android:name=".AllBusApplication"
@@ -31,9 +34,19 @@
             </intent-filter>
         </activity>
 
+        <!-- 到站提醒前台 Service(细轮询,dataSync 类型,docs/architecture.md §10) -->
+        <service
+            android:name="io.allbus.core.alerting.ArrivalAlertService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <!-- 「停止提醒」动作接收器 -->
+        <receiver
+            android:name="io.allbus.core.alerting.AlertActionReceiver"
+            android:exported="false" />
+
         <receiver
             android:name=".widget.glance.details.RouteDetailsGlanceWidgetReceiver"
-            android:enabled="@bool/glance_appwidget_available"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
