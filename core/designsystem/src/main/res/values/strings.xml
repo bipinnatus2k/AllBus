@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 到站角标 -->
+    <string name="arrival_badge_minutes">%1$d 分钟</string>
+    <string name="arrival_badge_at_stop">即将进站</string>
+    <string name="arrival_badge_stops_away">%1$d 站外</string>
+    <string name="arrival_badge_no_info">—</string>
+
+    <!-- 满载度(无障碍语义) -->
+    <string name="occupancy_empty">空车</string>
+    <string name="occupancy_few">乘客较少</string>
+    <string name="occupancy_many">乘客较多</string>
+    <string name="occupancy_full">满载</string>
+
+    <!-- 实时状态 -->
+    <string name="state_loading">加载中…</string>
+    <string name="state_refreshing">刷新中…</string>
+    <string name="state_empty_service">已收班</string>
+    <string name="state_no_vehicles">暂无车辆</string>
+    <string name="state_stale_data">数据可能已过期</string>
+    <string name="retry">重试</string>
+
+    <!-- 错误类别 -->
+    <string name="error_auth">认证失败</string>
+    <string name="error_network">网络异常</string>
+    <string name="error_parse">数据解析异常</string>
+    <string name="error_unsupported">当前后端不支持该功能</string>
+    <string name="error_backend">后端返回错误</string>
+
+    <!-- 更新时间 -->
+    <string name="updated_seconds_ago">%1$d 秒前更新</string>
+    <string name="updated_minutes_ago">%1$d 分钟前更新</string>
+
+    <!-- 无障碍 -->
+    <string name="cd_occupancy">载客量</string>
+    <string name="cd_direction_switch">切换方向</string>
+    <string name="cd_stop_list">站点列表</string>
+    <string name="cd_arrival_badge">到站信息</string>
+</resources>

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="arrival_badge_minutes">%1$d min</string>
+    <string name="arrival_badge_at_stop">Arriving</string>
+    <string name="arrival_badge_stops_away">%1$d stops away</string>
+    <string name="arrival_badge_no_info">—</string>
+
+    <string name="occupancy_empty">Empty</string>
+    <string name="occupancy_few">Seats available</string>
+    <string name="occupancy_many">Standing room</string>
+    <string name="occupancy_full">Full</string>
+
+    <string name="state_loading">Loading…</string>
+    <string name="state_refreshing">Refreshing…</string>
+    <string name="state_empty_service">Out of service</string>
+    <string name="state_no_vehicles">No vehicles</string>
+    <string name="state_stale_data">Data may be outdated</string>
+    <string name="retry">Retry</string>
+
+    <string name="error_auth">Authentication failed</string>
+    <string name="error_network">Network error</string>
+    <string name="error_parse">Malformed data</string>
+    <string name="error_unsupported">Not supported by this backend</string>
+    <string name="error_backend">Backend error</string>
+
+    <string name="updated_seconds_ago">Updated %1$ds ago</string>
+    <string name="updated_minutes_ago">Updated %1$d min ago</string>
+
+    <string name="cd_occupancy">Occupancy</string>
+    <string name="cd_direction_switch">Switch direction</string>
+    <string name="cd_stop_list">Stop list</string>
+    <string name="cd_arrival_badge">Arrival info</string>
+</resources>

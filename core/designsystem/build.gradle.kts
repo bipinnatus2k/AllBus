@@ -12,6 +12,7 @@ android {
 }
 
 dependencies {
+    api(project(":core:model"))
     api(platform(libs.compose.bom))
     api(libs.material3)
     api(libs.ui)
