@@ -131,7 +131,7 @@ GET /v1/notices?page=0
 
 ## 3. 测试钩子（仅 mockserver 提供）
 
-- 端点级故障注入：`?fault=latency`（延迟 3s）/ `?fault=error`（5xx）/ `?fault=empty`（410）。
+- 端点级故障注入：`?fault=latency`（延迟 3s）/ `?fault=error`（5xx）/ `?fault=empty`（410）/ `?fault=rate_limit`（429 + Retry-After: 30）。
 - 全局旋钮：`POST /__control`，body `{"fault": "latency|error|empty|none", "rate": 0..1}`；`GET /__control` 查询当前状态。
 - 服务器可 `--host 0.0.0.0` 供局域网设备直连。
 

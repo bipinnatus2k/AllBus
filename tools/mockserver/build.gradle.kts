@@ -16,6 +16,8 @@ dependencies {
     testImplementation(libs.ktor.server.test.host)
     testImplementation(libs.ktor.client.core)
     testImplementation(libs.ktor.client.okhttp)
+    // 合同测试:服务器实际输出 → ProtocolCodec → 领域模型
+    testImplementation(project(":core:backend"))
 }
 
 application {
