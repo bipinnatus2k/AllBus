@@ -1,4 +1,11 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.io.File
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.ConfigurableFileCollection
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.tasks.InputFiles
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.TaskAction
 import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
 
 plugins {
@@ -20,24 +27,36 @@ dependencies {
     }
 }
 
-// 插件资产同步:把 :plugins:* 的 JS 插件包拷入 app assets(plugins/<id>/)
-val pluginAssetsDir = layout.buildDirectory.dir("generated/pluginAssets/plugins")
-val syncPluginAssets = tasks.register<Copy>("syncPluginAssets") {
-    from(project(":plugins:demo").fileTree("src/main/resources/plugin"))
-    from(project(":plugins:reference").fileTree("src/main/resources/plugin"))
-    into(pluginAssetsDir)
-}
+// 插件资产同步:把 :plugins:* 的 JS 插件包拷入 app assets(assets 根下 <包目录名>/)。
+// AGP 9 要求经 Variant API 的 addGeneratedSourceDirectory,任务须暴露 DirectoryProperty 输出。
+abstract class SyncPluginAssetsTask : DefaultTask() {
+    @get:InputFiles
+    val pluginDirs: ConfigurableFileCollection = project.objects.fileCollection()
 
-android {
-    sourceSets {
-        getByName("main") {
-            assets.srcDir(pluginAssetsDir)
+    @get:OutputDirectory
+    val outputDir: DirectoryProperty = project.objects.directoryProperty()
+
+    @TaskAction
+    fun sync() {
+        val target = outputDir.get().asFile.apply { deleteRecursively() }
+        pluginDirs.forEach { dir ->
+            if (dir.isDirectory) dir.copyRecursively(File(target, dir.name), overwrite = true)
         }
     }
 }
 
-tasks.named("preBuild") {
-    dependsOn(syncPluginAssets)
+val syncPluginAssets = tasks.register<SyncPluginAssetsTask>("syncPluginAssets") {
+    pluginDirs.from(
+        project(":plugins:demo").layout.projectDirectory.dir("src/main/resources/plugin"),
+        project(":plugins:reference").layout.projectDirectory.dir("src/main/resources/plugin"),
+    )
+    outputDir.set(layout.buildDirectory.dir("generated/pluginAssets"))
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(syncPluginAssets, SyncPluginAssetsTask::outputDir)
+    }
 }
 
 android {
