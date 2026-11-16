@@ -10,6 +10,36 @@ plugins {
     id("com.mikepenz.aboutlibraries.plugin")
 }
 
+// :core:plugin-engine 是 JVM 模块,其 quickjs-kt GMM 依赖在 JVM 解析为 desktop 变体;
+// Android 运行时经 replacement 切换为 android 变体(打包 arm64 .so),避免桌面 dll 与设备 so 双份。
+dependencies {
+    modules {
+        module("io.github.dokar3:quickjs-kt") {
+            replacedBy("io.github.dokar3:quickjs-kt-android", "android runtime natives")
+        }
+    }
+}
+
+// 插件资产同步:把 :plugins:* 的 JS 插件包拷入 app assets(plugins/<id>/)
+val pluginAssetsDir = layout.buildDirectory.dir("generated/pluginAssets/plugins")
+val syncPluginAssets = tasks.register<Copy>("syncPluginAssets") {
+    from(project(":plugins:demo").fileTree("src/main/resources/plugin"))
+    from(project(":plugins:reference").fileTree("src/main/resources/plugin"))
+    into(pluginAssetsDir)
+}
+
+android {
+    sourceSets {
+        getByName("main") {
+            assets.srcDir(pluginAssetsDir)
+        }
+    }
+}
+
+tasks.named("preBuild") {
+    dependsOn(syncPluginAssets)
+}
+
 android {
     namespace = "io.allbus"
     compileSdk = 37

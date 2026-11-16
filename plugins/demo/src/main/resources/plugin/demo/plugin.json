@@ -1,0 +1,12 @@
+{
+  "id": "io.allbus.demo",
+  "name": "离线演示城",
+  "version": "1.0.0",
+  "protocol": "allbus.transit/1",
+  "capabilities": ["route_catalog", "route_detail", "stop_arrivals", "route_realtime", "stop_search", "notices"],
+  "pollHintSeconds": { "stop_arrivals": 12 },
+  "net": [],
+  "settings": [],
+  "entry": "main.js",
+  "minHostApi": 1
+}

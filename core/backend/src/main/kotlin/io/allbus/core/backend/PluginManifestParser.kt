@@ -68,6 +68,7 @@ class PluginManifestParser {
             netAllowlist = net,
             settings = settings,
             minHostApi = raw.int("minHostApi") ?: 1,
+            entry = raw.str("entry") ?: "main.js",
         )
     }.fold(
         onSuccess = { TransitOutcome.Ok(it) },

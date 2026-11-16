@@ -26,6 +26,9 @@ interface LoadedPlugin : AutoCloseable {
     /** op 为协议能力 wire 名(如 "stop_arrivals");params 为 `{v, op, q, config}`。 */
     suspend fun call(op: String, params: JsonObject): JsonObject
 
+    /** 诊断/健康检查通道:执行脚本并返回字符串化结果(失败返回 null,不抛)。 */
+    suspend fun evaluateRaw(script: String): String?
+
     override fun close()
 }
 

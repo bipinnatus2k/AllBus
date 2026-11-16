@@ -1,0 +1,101 @@
+package io.allbus.core.plugin
+
+import io.allbus.core.backend.BackendManifest
+import io.allbus.core.backend.LoadedPlugin
+import io.allbus.core.backend.Negotiation
+import io.allbus.core.backend.ProtocolCodec
+import io.allbus.core.backend.ProviderConfig
+import io.allbus.core.backend.TransitBackend
+import io.allbus.core.model.Capability
+import io.allbus.core.model.DirectionId
+import io.allbus.core.model.Notice
+import io.allbus.core.model.Page
+import io.allbus.core.model.RouteDetail
+import io.allbus.core.model.RouteId
+import io.allbus.core.model.RouteRealtime
+import io.allbus.core.model.RouteSummary
+import io.allbus.core.model.StopArrivals
+import io.allbus.core.model.StopId
+import io.allbus.core.model.StopSummary
+import io.allbus.core.model.TransitOutcome
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+/**
+ * JS 插件 → TransitBackend 适配器(docs/architecture.md §4):
+ * 构造 `{v, op, q, config}` 请求 → [LoadedPlugin.call] 原始信封 → [ProtocolCodec] 校验并解码为领域模型。
+ * 引擎崩溃在 call 内归一为 parse 信封;本类不吞任何异常。
+ */
+class PluginBackend(
+    internal val plugin: LoadedPlugin,
+    override val manifest: BackendManifest,
+    private val codec: ProtocolCodec,
+    private val config: ProviderConfig,
+) : TransitBackend {
+
+    private val pluginId: String = manifest.id.raw
+
+    private suspend fun call(op: Capability, q: JsonObject): JsonObject {
+        val params = buildJsonObject {
+            put("v", Negotiation.HOST_PROTOCOL_MAJOR)
+            put("op", op.wireName)
+            put("q", q)
+            put("config", config.valuesAsJson())
+        }
+        return plugin.call(op.wireName, params)
+    }
+
+    override suspend fun routeCatalog(query: String?): TransitOutcome<List<RouteSummary>> {
+        val raw = call(Capability.ROUTE_CATALOG, buildJsonObject { query?.let { put("query", it) } })
+        return codec.routeCatalog(raw, pluginId)
+    }
+
+    override suspend fun routeDetail(routeId: RouteId): TransitOutcome<RouteDetail> =
+        codec.routeDetail(
+            call(Capability.ROUTE_DETAIL, buildJsonObject { put("routeId", routeId.raw) }),
+            pluginId,
+        )
+
+    override suspend fun routeRealtime(routeId: RouteId, directionId: DirectionId): TransitOutcome<RouteRealtime> =
+        codec.routeRealtime(
+            call(
+                Capability.ROUTE_REALTIME,
+                buildJsonObject { put("routeId", routeId.raw); put("directionId", directionId.raw) },
+            ),
+            pluginId,
+        )
+
+    override suspend fun stopArrivals(stopId: StopId, routeId: RouteId?, limit: Int?): TransitOutcome<StopArrivals> =
+        codec.stopArrivals(
+            call(
+                Capability.STOP_ARRIVALS,
+                buildJsonObject {
+                    put("stopId", stopId.raw)
+                    routeId?.let { put("routeId", it.raw) }
+                    limit?.let { put("limit", it) }
+                },
+            ),
+            pluginId,
+        )
+
+    override suspend fun stopSearch(query: String): TransitOutcome<List<StopSummary>> =
+        codec.stopSearch(
+            call(Capability.STOP_SEARCH, buildJsonObject { put("query", query) }),
+            pluginId,
+        )
+
+    override suspend fun notices(cursor: Int, pageSize: Int): TransitOutcome<Page<Notice>> =
+        codec.notices(
+            call(Capability.NOTICES, buildJsonObject { put("cursor", cursor); put("pageSize", pageSize) }),
+            pluginId,
+            cursor,
+        )
+
+    override fun toString(): String = "PluginBackend($pluginId)"
+}
+
+/** config 仅含明文值;SECRET 按名由宿主函数解析,永不进入 JS。 */
+private fun ProviderConfig.valuesAsJson(): JsonObject = buildJsonObject {
+    values.forEach { (k, v) -> put(k, v) }
+}

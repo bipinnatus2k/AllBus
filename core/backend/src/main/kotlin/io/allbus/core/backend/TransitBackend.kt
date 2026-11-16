@@ -33,7 +33,7 @@ interface TransitBackend {
     suspend fun routeRealtime(routeId: RouteId, directionId: DirectionId): TransitOutcome<RouteRealtime>
 
     /** 按站到站;routeId=null = 该站全部线路。 */
-    suspend fun stopArrivals(stopId: StopId, routeId: RouteId?, limit: Int? = null): TransitOutcome<StopArrivals>
+    suspend fun stopArrivals(stopId: StopId, routeId: RouteId? = null, limit: Int? = null): TransitOutcome<StopArrivals>
 
     /** 站点搜索。 */
     suspend fun stopSearch(query: String): TransitOutcome<List<StopSummary>>
@@ -58,6 +58,7 @@ abstract class AbstractBackend(final override val manifest: BackendManifest) : T
 
     override suspend fun stopArrivals(stopId: StopId, routeId: RouteId?, limit: Int?): TransitOutcome<StopArrivals> =
         unsupported(Capability.STOP_ARRIVALS)
+
 
     override suspend fun stopSearch(query: String): TransitOutcome<List<StopSummary>> =
         unsupported(Capability.STOP_SEARCH)

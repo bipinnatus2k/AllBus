@@ -61,6 +61,8 @@ data class BackendManifest(
     val settings: List<SettingSpec> = emptyList(),
     val scope: Scope = Scope(),
     val minHostApi: Int = 1,
+    /** 插件入口文件名(ASSET/FILE 包内);NATIVE 无意义。 */
+    val entry: String = "main.js",
 ) {
     init {
         require(protocol.substringBefore('/').isNotBlank()) { "protocol 必须形如 \"allbus.transit/1\"" }
