@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_tab_history">历史</string>
+    <string name="home_tab_favorites">收藏</string>
+    <string name="home_tab_nearby">附近站点</string>
+    <string name="home_empty_history">暂无浏览记录</string>
+    <string name="home_empty_favorites">暂无收藏</string>
+    <string name="home_nearby_placeholder">附近站点需要定位权限,后续版本提供</string>
+    <string name="home_title">主页</string>
+    <string name="search_kind_route">线路</string>
+    <string name="search_kind_stop">站点</string>
+    <string name="search_kind_query">搜索词</string>
+</resources>

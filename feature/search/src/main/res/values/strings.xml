@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_hint">搜索线路/站点</string>
+    <string name="search_history">最近浏览</string>
+    <string name="search_kind_route">线路</string>
+    <string name="search_kind_stop">站点</string>
+    <string name="search_kind_query">搜索词</string>
+</resources>

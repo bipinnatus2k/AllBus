@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_title">Settings</string>
+    <string name="settings_backends">Data backends</string>
+    <string name="settings_active">Active</string>
+    <string name="settings_activate">Activate</string>
+    <string name="settings_capabilities">Capabilities</string>
+    <string name="settings_net_allowlist">Network allowlist</string>
+    <string name="settings_backend_disabled">Disabled</string>
+</resources>

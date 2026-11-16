@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="station_title">Stop detail</string>
+    <string name="station_favorite">Favorite stop</string>
+    <string name="station_no_arrivals">No arrivals at this stop</string>
+</resources>

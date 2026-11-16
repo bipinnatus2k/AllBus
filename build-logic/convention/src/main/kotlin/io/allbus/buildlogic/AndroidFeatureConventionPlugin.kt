@@ -35,6 +35,7 @@ internal class AndroidFeatureConventionPlugin : Plugin<Project> {
 
             addPlatform("implementation", "compose-bom", catalog)
             addDep("implementation", "material3", catalog)
+            addDep("implementation", "material-icons-core", catalog)
             addDep("implementation", "ui", catalog)
             addDep("implementation", "ui-tooling-preview", catalog)
             addDep("debugImplementation", "ui-tooling", catalog)

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notices_title">公告</string>
+    <string name="notices_loading">加载中…</string>
+</resources>

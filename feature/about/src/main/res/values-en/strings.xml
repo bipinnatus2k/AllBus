@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_title">About</string>
+    <string name="about_app">AllBus Transit</string>
+    <string name="about_description">Real-time transit info with dynamic JS plugin backends (QuickJS sandbox).</string>
+    <string name="about_architecture">Architecture: Clean Architecture · clean seams (TransitBackend/PluginEngine) · host-owned polling · Koin DI · TDD.</string>
+    <string name="about_license">GPLv3 · upstream author Bohdan Kolvakh / AllBus rewrite</string>
+</resources>

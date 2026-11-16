@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_title">关于</string>
+    <string name="about_app">AllBus 公交实时</string>
+    <string name="about_description">聚合公交实时信息,后端以动态 JS 插件接入(QuickJS 沙箱)。</string>
+    <string name="about_architecture">架构:Clean Architecture · Clean 接缝(TransitBackend/PluginEngine)· 轮询引擎宿主侧 · Koin DI · TDD。</string>
+    <string name="about_license">GPLv3 · 上游作者 Bohdan Kolvakh / AllBus 重写</string>
+</resources>

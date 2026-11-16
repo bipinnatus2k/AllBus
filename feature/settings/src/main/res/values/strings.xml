@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_title">设置</string>
+    <string name="settings_backends">数据后端</string>
+    <string name="settings_active">当前</string>
+    <string name="settings_activate">启用</string>
+    <string name="settings_capabilities">能力</string>
+    <string name="settings_net_allowlist">网络白名单</string>
+    <string name="settings_backend_disabled">已禁用</string>
+</resources>
