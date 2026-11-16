@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">AceBus</string>
+    <string name="app_source_url" />
+    <string name="app_privacy_url" />
+    <string name="about_privacypolicy_title" />
+    <string name="about_desc1" />
+    <string name="about_desc2" />
+    <string name="about_app_author" />
+    <string name="about_app_version" />
+</resources>

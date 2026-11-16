@@ -1,0 +1,31 @@
+pluginManagement {
+    repositories {
+        gradlePluginPortal()
+        google()
+        mavenCentral()
+        maven { url 'https://jitpack.io' }
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+        maven { url 'https://jitpack.io' }
+        maven { url "https://oss.sonatype.org/content/repositories/snapshots/com/google/accompanist/accompanist-navigation-animation/" }
+    }
+}
+rootProject.name = "AllBusAndroid"
+include ':app'
+include ':component:collapse'
+include ':component:steps'
+include ':component:common'
+include ':component:animationNumber'
+include ':component:annotatedtext'
+include ':component:expandablecard'
+include ':component:textfield'
+include ':component:dev'
+//include ":component:sample-common"
+//include ":component:sample-gaode"
+//include ":component:sample-ui-components"
+include ':app:widget'
