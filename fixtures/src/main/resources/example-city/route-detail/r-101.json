@@ -3,7 +3,7 @@
   "directions": [
     {
       "id": "r-101.outbound", "name": "火车站 → 科技园", "headsign": "科技园",
-      "firstBus": "06:00+08:00", "lastBus": "22:30+08:00", "fare": "2 元",
+      "firstBus": "06:00", "lastBus": "22:30", "fare": "2 元",
       "stops": [
         { "id": "s-001", "name": "火车站", "seq": 0, "lat": 31.2304, "lon": 121.4737 },
         { "id": "s-002", "name": "人民政府", "seq": 1, "lat": 31.2290, "lon": 121.4742 },
@@ -15,7 +15,7 @@
     },
     {
       "id": "r-101.inbound", "name": "科技园 → 火车站", "headsign": "火车站",
-      "firstBus": "06:00+08:00", "lastBus": "22:30+08:00", "fare": "2 元",
+      "firstBus": "06:00", "lastBus": "22:30", "fare": "2 元",
       "stops": [
         { "id": "s-006", "name": "科技园", "seq": 0, "lat": 31.2258, "lon": 121.4788 },
         { "id": "s-005", "name": "第一医院", "seq": 1, "lat": 31.2275, "lon": 121.4763 },

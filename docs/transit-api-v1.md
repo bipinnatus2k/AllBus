@@ -53,7 +53,7 @@ GET /v1/routes/r-101
 { "route": { "id": "r-101", "name": "1路", "longName": "火车站—人民广场" },
   "directions": [
     { "id": "r-101.outbound", "name": "火车站 → 人民广场", "headsign": "人民广场",
-      "firstBus": "06:00+08:00", "lastBus": "22:30+08:00", "fare": "2",
+      "firstBus": "06:00", "lastBus": "22:30", "fare": "2",
       "stops": [
         { "id": "s-001", "name": "火车站", "seq": 0, "lat": 31.2304, "lon": 121.4737 },
         { "id": "s-002", "name": "人民广场", "seq": 1 }
@@ -62,7 +62,7 @@ GET /v1/routes/r-101
       "stops": [ { "id": "s-002", "name": "人民广场", "seq": 0 } ] }
   ]}
 ```
-- `firstBus`/`lastBus` 为 ISO-8601 本地时刻（必须带偏移）；`fare` 字符串（票价文案，可含「2 元」）；`lat/lon` 可缺省。
+- `firstBus`/`lastBus` 为本地时刻 `"HH:mm"`（跨日夜班的 lastBus 可为 `"00:30"`）；`fare` 字符串（票价文案，可含「2 元」）；`lat/lon` 可缺省。
 - 未知线路 → `404`。
 
 ### 2.3 线路实时（某方向的车辆分布）

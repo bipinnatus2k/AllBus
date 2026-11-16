@@ -67,7 +67,7 @@ allbus.plugin({
 | stop_search | `{query*}` | `{stops*:[{id*,name*,lat?,lon?}]}` |
 | notices | `{cursor*,pageSize*}` | `{items*:[{id*,title*,body*,publishedAt?,isPinned?}],hasMore*}` |
 
-规则：id 全字符串；时间 ISO-8601（时刻带时区偏移）；枚举封闭小写（`status: moving|at_stop|offline`；`occupancy: empty|few|many|full`）；未知字段忽略、未知枚举值→null；`etaMinutes`（整数分钟）/`scheduledAt`（时刻表）至少其一（`etaText` 可作兜底文案）；数组语义有序（stops 按 seq=下标；arrivals 按到站先后）。
+规则：id 全字符串；时间 ISO-8601（`scheduledAt`/`publishedAt` 带时区偏移；`firstBus`/`lastBus` 为本地时刻 `"HH:mm"`）；枚举封闭小写（`status: moving|at_stop|offline`；`occupancy: empty|few|many|full`）；未知字段忽略、未知枚举值→null；`etaMinutes`（整数分钟）/`scheduledAt`（时刻表）至少其一（`etaText` 可作兜底文案）；数组语义有序（stops 按 seq=下标；arrivals 按到站先后）。
 
 ## 5. 宿主函数 `host.*`
 

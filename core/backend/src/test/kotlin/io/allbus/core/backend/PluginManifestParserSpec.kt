@@ -1,0 +1,82 @@
+package io.allbus.core.backend
+
+import io.allbus.core.model.Capability
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PluginManifestParserSpec {
+
+    private val parser = PluginManifestParser()
+
+    private fun validManifestJson(): kotlinx.serialization.json.JsonObject = buildJsonObject {
+        put("id", "io.allbus.reference")
+        put("name", "参考后端")
+        put("version", "1.0.0")
+        put("protocol", Negotiation.HOST_PROTOCOL)
+        put("capabilities", buildJsonArray {
+            add(JsonPrimitive("route_catalog")); add(JsonPrimitive("stop_arrivals")); add(JsonPrimitive("mystery_op"))
+        })
+        put("pollHintSeconds", buildJsonObject {
+            put("stop_arrivals", 10)
+            put("unknown_cap", 99)
+        })
+        put("net", buildJsonArray { add(JsonPrimitive("http://localhost:8080/*")) })
+        put("settings", buildJsonArray {
+            add(buildJsonObject {
+                put("key", "endpoint"); put("title", "API 地址"); put("kind", "ENDPOINT"); put("required", true)
+            })
+            add(buildJsonObject {
+                put("key", "weird"); put("kind", "BIOMETRIC")
+            })
+            add(buildJsonObject {
+                put("key", "password"); put("title", "密码"); put("kind", "SECRET"); put("required", true)
+            })
+        })
+        put("entry", "main.js")
+    }
+
+    @Test
+    fun `解析_未知能力剔除_其余字段映射`() {
+        val m = parser.parse(validManifestJson()).getOrNull()!!
+        assertEquals(BackendId("io.allbus.reference"), m.id)
+        assertEquals(EngineKind.QUICKJS, m.engine)
+        assertEquals(2, m.capabilities.size)
+        assertTrue(Capability.ROUTE_CATALOG in m.capabilities)
+        assertEquals(10, m.pollHintSeconds[Capability.STOP_ARRIVALS])
+        assertEquals(1, m.netAllowlist.size)
+        assertEquals(2, m.settings.size) // weird kind 被剔除
+        assertEquals(SettingKind.SECRET, m.settings.last().kind)
+        assertTrue(m.settings.first().required)
+        assertEquals(1, m.minHostApi)
+    }
+
+    @Test
+    fun `能力全未知或缺失_解析失败`() {
+        val bad = buildJsonObject {
+            put("id", "x"); put("name", "x"); put("version", "1"); put("protocol", Negotiation.HOST_PROTOCOL)
+            put("capabilities", buildJsonArray { add(JsonPrimitive("mystery")) })
+        }
+        assertTrue(parser.parse(bad).errorOrNull() is io.allbus.core.model.TransitError.Parse)
+    }
+
+    @Test
+    fun `缺 id_解析失败`() {
+        val bad = buildJsonObject {
+            put("name", "x"); put("version", "1"); put("protocol", Negotiation.HOST_PROTOCOL)
+            put("capabilities", buildJsonArray { add(JsonPrimitive("notices")) })
+        }
+        assertTrue(parser.parse(bad).errorOrNull() is io.allbus.core.model.TransitError.Parse)
+    }
+
+    @Test
+    fun `minHostApi 缺省为1_显式覆盖生效`() {
+        val base = validManifestJson().toMutableMap()
+        base["minHostApi"] = kotlinx.serialization.json.JsonPrimitive(2)
+        assertEquals(2, parser.parse(kotlinx.serialization.json.JsonObject(base)).getOrNull()!!.minHostApi)
+    }
+}

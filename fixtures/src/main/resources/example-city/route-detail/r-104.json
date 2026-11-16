@@ -3,7 +3,7 @@
   "directions": [
     {
       "id": "r-104.outbound", "name": "火车站 → 机场路口", "headsign": "机场路口",
-      "firstBus": "05:45+08:00", "lastBus": "23:15+08:00", "fare": "3 元",
+      "firstBus": "05:45", "lastBus": "23:15", "fare": "3 元",
       "stops": [
         { "id": "s-001", "name": "火车站", "seq": 0, "lat": 31.2304, "lon": 121.4737 },
         { "id": "s-002", "name": "人民政府", "seq": 1, "lat": 31.2290, "lon": 121.4742 },
@@ -16,7 +16,7 @@
     },
     {
       "id": "r-104.inbound", "name": "机场路口 → 火车站", "headsign": "火车站",
-      "firstBus": "05:45+08:00", "lastBus": "23:15+08:00", "fare": "3 元",
+      "firstBus": "05:45", "lastBus": "23:15", "fare": "3 元",
       "stops": [
         { "id": "s-010", "name": "机场路口", "seq": 0, "lat": 31.2221, "lon": 121.4821 },
         { "id": "s-009", "name": "港区", "seq": 1, "lat": 31.2233, "lon": 121.4802 },

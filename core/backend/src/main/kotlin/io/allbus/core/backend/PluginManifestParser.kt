@@ -1,0 +1,85 @@
+package io.allbus.core.backend
+
+import io.allbus.core.model.Capability
+import io.allbus.core.model.TransitError
+import io.allbus.core.model.TransitOutcome
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+
+/**
+ * plugin.json → [BackendManifest] 解析与校验(docs/plugin-authoring.md §2)。
+ * 未知能力名剔除;已知能力全无 → 解析失败(宿主无法派发任何 op);
+ * 未知 settings kind 剔除;net 白名单保留 glob 原文。
+ */
+class PluginManifestParser {
+
+    fun parse(raw: JsonObject): TransitOutcome<BackendManifest> = runCatching {
+        val id = raw.str("id") ?: throw IllegalArgumentException("缺少 id")
+        val name = raw.str("name") ?: throw IllegalArgumentException("缺少 name")
+        val version = raw.str("version") ?: throw IllegalArgumentException("缺少 version")
+        val protocol = raw.str("protocol") ?: throw IllegalArgumentException("缺少 protocol")
+
+        val caps = raw.arr("capabilities").orEmpty()
+            .mapNotNull { it.strOf() }
+            .mapNotNull { Capability.fromWire(it) }
+            .toSet()
+        if (caps.isEmpty()) throw IllegalArgumentException("capabilities 为空或全部未知")
+
+        val pollHints = raw.obj("pollHintSeconds")?.entries.orEmpty()
+            .mapNotNull { (wire, v) ->
+                Capability.fromWire(wire)?.let { cap -> v.intOf()?.let { cap to it } }
+            }
+            .toMap()
+
+        val net = raw.arr("net").orEmpty().mapNotNull { it.strOf() }
+
+        val settings = raw.arr("settings").orEmpty().mapNotNull { el ->
+            val s = el as? JsonObject ?: return@mapNotNull null
+            val kind = when (s.str("kind")) {
+                "TEXT" -> SettingKind.TEXT
+                "SECRET" -> SettingKind.SECRET
+                "ENDPOINT" -> SettingKind.ENDPOINT
+                "TOGGLE" -> SettingKind.TOGGLE
+                else -> return@mapNotNull null
+            }
+            val key = s.str("key") ?: return@mapNotNull null
+            SettingSpec(
+                key = key,
+                title = s.str("title") ?: key,
+                kind = kind,
+                required = s.bool("required") ?: false,
+                default = s.str("default"),
+            )
+        }
+
+        BackendManifest(
+            id = BackendId(id),
+            name = name,
+            version = version,
+            protocol = protocol,
+            engine = EngineKind.QUICKJS,
+            capabilities = caps,
+            pollHintSeconds = pollHints,
+            netAllowlist = net,
+            settings = settings,
+            minHostApi = raw.int("minHostApi") ?: 1,
+        )
+    }.fold(
+        onSuccess = { TransitOutcome.Ok(it) },
+        onFailure = { TransitOutcome.Err(TransitError.Parse("manifest 无效: ${it.message}")) },
+    )
+}
+
+private fun JsonElement.strOf(): String? = (this as? JsonPrimitive)?.contentOrNull
+private fun JsonElement.intOf(): Int? = (this as? JsonPrimitive)?.intOrNull
+
+private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
+private fun JsonObject.int(key: String): Int? = (this[key] as? JsonPrimitive)?.intOrNull
+private fun JsonObject.bool(key: String): Boolean? = (this[key] as? JsonPrimitive)?.booleanOrNull
+private fun JsonObject.obj(key: String): JsonObject? = this[key] as? JsonObject
+private fun JsonObject.arr(key: String): JsonArray? = this[key] as? JsonArray
