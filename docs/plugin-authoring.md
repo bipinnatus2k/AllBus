@@ -1,0 +1,160 @@
+# AllBus 插件开发指南（allbus.transit/1）
+
+> 一个 JS 插件 = 一个后端。插件运行在宿主 QuickJS 沙箱内，**不能**直接访问网络/文件/定时器；唯一 I/O 是宿主注入的 `host.*` 函数。本页即全部契约。
+
+## 1. 插件包结构
+
+```
+<backend-id>/
+  plugin.json     # manifest
+  main.js         # 代码（manifest.entry 指定）
+```
+
+## 2. manifest（plugin.json）
+
+```json
+{
+  "id": "io.allbus.reference",
+  "name": "AllBus 参考后端",
+  "version": "1.0.0",
+  "protocol": "allbus.transit/1",
+  "capabilities": ["route_catalog", "route_detail", "stop_arrivals", "route_realtime", "stop_search", "notices"],
+  "pollHintSeconds": { "stop_arrivals": 10, "route_realtime": 15 },
+  "net": ["http://localhost:8080/*", "http://10.0.2.2:8080/*"],
+  "settings": [
+    { "key": "endpoint", "title": "API 地址", "kind": "ENDPOINT", "required": true, "default": "http://localhost:8080" }
+  ],
+  "entry": "main.js",
+  "minHostApi": 1
+}
+```
+
+- `capabilities`：能力白名单，宿主只派发已声明能力，多余 op 不会被调用。
+- `net`：网络白名单（glob），`host.http` 强制执行——请求目标不匹配即拒绝。
+- `settings`：用户可配置项。`kind: TEXT|SECRET|ENDPOINT|TOGGLE`；SECRET 值由宿主持久化并按名解析，**不进入 JS 明文日志**；用户在设置页填写的密码属于此类。
+- `pollHintSeconds`：建议轮询间隔（宿主拥有全部定时，插件无定时器）。
+
+## 3. 注册与调用约定
+
+```js
+allbus.plugin({
+  manifest: require("./plugin.json"),   // 或内联对象
+  ops: {
+    stop_arrivals: async (p) => ({ /* data */ }),
+    route_detail:  async (p) => ({ /* data */ }),
+    // 每个 capability 一个同名 op；未声明的能力无需实现
+  }
+});
+```
+
+宿主调用：`p = { v, op, q: <查询对象>, config: { <SettingSpec key>: 值 } }`。
+返回两种形态：
+- 成功：`{ v: 1, ok: true, data: {...} }`（或直接返回 data 对象，宿主包装）；
+- 失败：`{ v: 1, ok: false, error: { code, message, retryAfterMs? } }`；
+- 抛异常 ≡ `{code:"parse"}`；返回非 JSON/超时 ≡ 归一信封。
+
+**错误码封闭集**：`auth`（凭据被拒，不可重试）| `network`（可重试，可带 `retryAfterMs`）| `parse`（上游响应形状不可用，不可重试）| `empty`（「已收班」级终态空）| `unsupported` | `backend`（自定义码，可重试）。
+区分两种「空」：**`ok:true` + 空数组 = 此刻暂无（继续轮询）**；`error.code="empty"` = 不会变化的空（UI 显示「已收班」）。
+
+## 4. data schema（每 op）
+
+| op | q | data |
+|---|---|---|
+| route_catalog | `{query?}` | `{routes:[{id*,name*,longName?}]}` |
+| route_detail | `{routeId*}` | `{route*:{id*,name*,longName?}, directions*:[{id*,name*,headsign?,firstBus?,lastBus?,fare?,stops*:[{id*,name*,seq*,lat?,lon?}]}]}` |
+| route_realtime | `{routeId*,directionId*}` | `{routeId*,directionId*,vehicles*:[{id*,label?,stopId?,atStopSeq*,status*,occupancy?,etaMinutes?,scheduledAt?}]}` |
+| stop_arrivals | `{stopId*,routeId?,limit?}` | `{stop*:{id*,name*,lat?,lon?}, routes*:[{route*:{id*,name*},directionId?,arrivals*:[{id?,label?,etaMinutes?,scheduledAt?,etaText?,stopsAway?,occupancy?}]}]}` |
+| stop_search | `{query*}` | `{stops*:[{id*,name*,lat?,lon?}]}` |
+| notices | `{cursor*,pageSize*}` | `{items*:[{id*,title*,body*,publishedAt?,isPinned?}],hasMore*}` |
+
+规则：id 全字符串；时间 ISO-8601（时刻带时区偏移）；枚举封闭小写（`status: moving|at_stop|offline`；`occupancy: empty|few|many|full`）；未知字段忽略、未知枚举值→null；`etaMinutes`（整数分钟）/`scheduledAt`（时刻表）至少其一（`etaText` 可作兜底文案）；数组语义有序（stops 按 seq=下标；arrivals 按到站先后）。
+
+## 5. 宿主函数 `host.*`
+
+```js
+const r = await host.http.request({ url, method?, headers?, body?, timeoutMs? });
+// → { status, headers, body }   4xx/5xx 不抛（检查 status 判定 auth/empty/5xx）
+//   仅传输失败/取消/白名单违规抛异常
+host.log.info("msg"); host.log.warn("..."); host.log.error("...");
+const hex = await host.crypto.hmacSha256("appKey", "text");   // 密钥按名解析，宿主侧持有
+const nowMs = host.now();
+```
+
+## 6. 三种后端形态的完整范例
+
+### 6.1 全量快照型（一个 JSON 同时含线路结构与实时车辆）
+
+```js
+let cache = { t: 0, snap: null };
+async function snapshot(p) {
+  if (cache.snap && host.now() - cache.t < 5000) return cache.snap;   // 模块级 memoize，宿主允许
+  const r = await host.http.request({ url: p.config.endpoint + "/route.json", timeoutMs: 8000 });
+  cache = { t: host.now(), snap: JSON.parse(r.body) };
+  return cache.snap;
+}
+allbus.plugin({ manifest: MANIFEST, ops: {
+  route_detail: async (p) => { const s = await snapshot(p); return { route: s.route, directions: s.directions }; },
+  route_realtime: async (p) => { const s = await snapshot(p);
+    return { routeId: p.q.routeId, directionId: p.q.directionId,
+             vehicles: s.realtime[p.q.directionId] ?? [] }; },
+  // …
+}});
+```
+
+### 6.2 定期到站型（静态站点 + 周期性拉取到站信息）
+
+```js
+allbus.plugin({ manifest: MANIFEST, ops: {
+  stop_arrivals: async (p) => {
+    const r = await host.http.request({ url: `${p.config.endpoint}/arrivals?stop=${p.q.stopId}`, timeoutMs: 8000 });
+    if (r.status === 401) throw { code: "auth", message: "key rejected" };
+    if (r.status === 429) throw { code: "network", message: "rate limited",
+      retryAfterMs: Number(r.headers["retry-after"] ?? 30) * 1000 };
+    const j = JSON.parse(r.body);
+    return { stop: j.stop, routes: j.routes };
+  }
+  // 只声明 stop_arrivals：线路实时视图由宿主降级（隐藏角标），宿主推导不可反推
+}});
+```
+
+### 6.3 登录 + token 自愈型
+
+```js
+let token = null;                        // 模块级会话状态；进程重启后重新登录即可
+async function login(p) {
+  const r = await host.http.request({ url: `${p.config.endpoint}/login`, method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ user: p.config.username, pass: p.config.password }) });   // SECRET 宿主注入
+  if (r.status !== 200) throw { code: "auth", message: "login failed " + r.status };
+  token = JSON.parse(r.body).token;
+}
+async function get(p, url) {
+  const once = async () => {
+    if (!token) await login(p);
+    return host.http.request({ url, headers: { authorization: "Bearer " + token }, timeoutMs: 8000 });
+  };
+  let r = await once();
+  if (r.status === 401) { token = null; r = await once(); }   // 自愈一次：重登录重试一次
+  if (r.status === 401) throw { code: "auth", message: "session rejected" };
+  return r;
+}
+```
+
+限制（如实告知）：验证码/OTP 登录不支持；WebSocket/SSE 推送等待 `minHostApi: 2` 的 `host.io`（当前可用 `host.http` 长轮询近似）；插件持久化（跨进程 token 缓存）等待 `host.kv`。
+
+## 7. 方向数据的两种 upstream 形态
+
+- **合并传输**（两个方向在一个响应里）：在 `route_detail` op 内直通拆包即可。
+- **逐方向传输**（需先拿方向 A 数据才能查方向 B）：在插件内完成编排（先查方向目录，再并行拉各方向站点），合成一个 `directions` 数组返回——调用方永远看到「一次 routeDetail = 全部方向」。
+- **上/下行被上游建模为两条独立线路**（「1路(上行)」「1路(下行)」各一个 id）：在插件内按名归并成一条线路双方向，`directions[].id` 映射上游 routeId。
+
+## 8. 沙箱与失败语义
+
+- 每插件独立 runtime、单线程执行；插件崩溃/超时/返回坏 JSON → 宿主归一为 `parse|network` 错误，App 不崩。
+- 协程取消会传播进 `host.http.request`（长请求随屏幕离开而中断）。
+- 宿主校验 data：缺必填 → `parse`（错误消息会指明插件 id 与 op）。
+
+## 9. 版本
+
+- `protocol: "allbus.transit/1"`：major 内只加可选字段（你的插件可安全新增可选字段）；破坏性变更是 `/2`。
+- `minHostApi`：宿主函数集版本；声明了更高版本而宿主不支持时插件被拒载。

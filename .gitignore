@@ -10,3 +10,6 @@ build/
 .cxx
 local.properties
 .openidea/
+
+# zcode 工作区
+.zcode/

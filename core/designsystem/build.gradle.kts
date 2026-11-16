@@ -1,0 +1,21 @@
+// 设计系统:M3 主题 + 语义组件(ArrivalBadge/DirectionSwitcher/StopTimeline/…)
+plugins {
+    id("allbus.android.library")
+    alias(libs.plugins.kotlinCompose)
+}
+
+android {
+    namespace = "io.allbus.core.designsystem"
+    buildFeatures {
+        compose = true
+    }
+}
+
+dependencies {
+    api(platform(libs.compose.bom))
+    api(libs.material3)
+    api(libs.ui)
+    api(libs.ui.tooling.preview)
+    debugImplementation(libs.ui.tooling)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+}

@@ -1,0 +1,30 @@
+plugins {
+    `kotlin-dsl`
+}
+
+// implementation(而非 compileOnly):约定插件编译与运行都需要这些插件的类型与运行时。
+dependencies {
+    implementation(libs.android.gradlePlugin)
+    implementation(libs.kotlin.gradlePlugin)
+    implementation(libs.compose.gradlePlugin)
+    implementation(libs.kotlin.serialization.gradlePlugin)
+    implementation(libs.ksp.gradlePlugin)
+}
+
+// 类实现约定插件(NiA 风格):预编译脚本插件无法使用 version catalog 访问器,故弃用。
+gradlePlugin {
+    plugins {
+        register("allbus.kotlin.jvm") {
+            id = "allbus.kotlin.jvm"
+            implementationClass = "io.allbus.buildlogic.KotlinJvmConventionPlugin"
+        }
+        register("allbus.android.library") {
+            id = "allbus.android.library"
+            implementationClass = "io.allbus.buildlogic.AndroidLibraryConventionPlugin"
+        }
+        register("allbus.android.feature") {
+            id = "allbus.android.feature"
+            implementationClass = "io.allbus.buildlogic.AndroidFeatureConventionPlugin"
+        }
+    }
+}
