@@ -1,0 +1,7 @@
+{
+  "routeId": "r-103",
+  "directionId": "r-103.outbound",
+  "vehicles": [
+    { "id": "v-9011", "label": "江B·9011", "atStopSeq": 2, "status": "moving", "scheduledAt": "2026-11-16T22:41:00+08:00" }
+  ]
+}

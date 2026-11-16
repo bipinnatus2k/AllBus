@@ -1,0 +1,8 @@
+{
+  "routeId": "r-101",
+  "directionId": "r-101.inbound",
+  "vehicles": [
+    { "id": "v-2051", "label": "江A·2051", "atStopSeq": 2, "status": "moving", "etaMinutes": 7 },
+    { "id": "v-2052", "label": "江A·2052", "stopId": "s-003", "atStopSeq": 4, "status": "at_stop", "occupancy": "full" }
+  ]
+}

@@ -1,0 +1,28 @@
+package io.allbus.core.model
+
+/**
+ * 线路某方向的实时分布:哪辆车在/开往哪个站。
+ * 车辆按 [BusOnRoute.atStopSeq] 与 [RouteDirection.stops] 的 seq join 出每站角标。
+ */
+enum class VehicleStatus { MOVING, AT_STOP, OFFLINE }
+
+data class BusOnRoute(
+    val vehicleId: VehicleId,
+    val label: String? = null,
+    /** 该车正驶向/停靠的站点 seq(以所属方向站点表为基准)。 */
+    val atStopSeq: Int,
+    val status: VehicleStatus,
+    val occupancy: Occupancy? = null,
+    /** 上游若有该车的 eta 则携带;推导 arrivals 时透传,无则 Unknown。 */
+    val eta: Eta? = null,
+) {
+    init {
+        require(atStopSeq >= 0) { "atStopSeq 不能为负" }
+    }
+}
+
+data class RouteRealtime(
+    val routeId: RouteId,
+    val directionId: DirectionId,
+    val vehicles: List<BusOnRoute>,
+)

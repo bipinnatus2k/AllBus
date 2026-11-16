@@ -1,0 +1,18 @@
+{
+  "stop": { "id": "s-002", "name": "人民政府", "lat": 31.2290, "lon": 121.4742 },
+  "routes": [
+    {
+      "route": { "id": "r-101", "name": "1路" }, "directionId": "r-101.outbound",
+      "arrivals": [
+        { "id": "v-2042", "label": "江A·2042", "etaMinutes": 0, "stopsAway": 2, "occupancy": "many" }
+      ]
+    },
+    {
+      "route": { "id": "r-104", "name": "BRT-1" }, "directionId": "r-104.outbound",
+      "arrivals": [
+        { "id": "v-4011", "label": "江C·4011", "etaMinutes": 2, "stopsAway": 1 },
+        { "id": "v-4012", "label": "江C·4012", "etaMinutes": 9, "stopsAway": 5, "occupancy": "full" }
+      ]
+    }
+  ]
+}

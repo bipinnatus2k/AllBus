@@ -1,0 +1,22 @@
+{
+  "stop": { "id": "s-006", "name": "科技园", "lat": 31.2258, "lon": 121.4788 },
+  "routes": [
+    {
+      "route": { "id": "r-101", "name": "1路" }, "directionId": "r-101.inbound",
+      "arrivals": [
+        { "id": "v-2052", "label": "江A·2052", "etaMinutes": 0, "stopsAway": 4, "occupancy": "full" },
+        { "id": "v-2051", "label": "江A·2051", "etaMinutes": 5, "stopsAway": 5 }
+      ]
+    },
+    {
+      "route": { "id": "r-104", "name": "BRT-1" }, "directionId": "r-104.outbound",
+      "arrivals": [
+        { "id": "v-4011", "label": "江C·4011", "etaMinutes": 1, "stopsAway": 3 }
+      ]
+    },
+    {
+      "route": { "id": "r-102", "name": "2路" }, "directionId": "r-102.loop",
+      "arrivals": []
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "stop": { "id": "s-001", "name": "火车站", "lat": 31.2304, "lon": 121.4737 },
+  "routes": [
+    {
+      "route": { "id": "r-101", "name": "1路" }, "directionId": "r-101.outbound",
+      "arrivals": [
+        { "id": "v-2041", "label": "江A·2041", "etaMinutes": 0, "stopsAway": 0, "occupancy": "few" },
+        { "id": "v-2042", "label": "江A·2042", "etaMinutes": 4, "stopsAway": 3, "occupancy": "many" },
+        { "label": "末班车", "etaText": "末班车 22:30" }
+      ]
+    },
+    {
+      "route": { "id": "r-103", "name": "5路夜班" }, "directionId": "r-103.outbound",
+      "arrivals": [
+        { "id": "v-9011", "label": "江B·9011", "scheduledAt": "2026-11-16T22:41:00+08:00", "stopsAway": 2 }
+      ]
+    },
+    {
+      "route": { "id": "r-104", "name": "BRT-1" }, "directionId": "r-104.outbound",
+      "arrivals": [
+        { "id": "v-4011", "label": "江C·4011", "etaMinutes": 12, "stopsAway": 6, "occupancy": "few" }
+      ]
+    }
+  ]
+}

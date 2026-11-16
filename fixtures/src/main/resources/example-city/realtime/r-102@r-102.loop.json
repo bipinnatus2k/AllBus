@@ -1,0 +1,8 @@
+{
+  "routeId": "r-102",
+  "directionId": "r-102.loop",
+  "vehicles": [
+    { "id": "v-3011", "label": "江D·3011", "atStopSeq": 1, "status": "moving", "etaMinutes": 2 },
+    { "id": "v-3012", "label": "江D·3012", "stopId": "s-005", "atStopSeq": 3, "status": "at_stop", "occupancy": "empty" }
+  ]
+}

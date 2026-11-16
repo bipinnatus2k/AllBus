@@ -1,0 +1,10 @@
+{
+  "routeId": "r-101",
+  "directionId": "r-101.outbound",
+  "vehicles": [
+    { "id": "v-2041", "label": "江A·2041", "stopId": "s-002", "atStopSeq": 1, "status": "at_stop", "occupancy": "few", "etaMinutes": 0 },
+    { "id": "v-2042", "label": "江A·2042", "atStopSeq": 3, "status": "moving", "occupancy": "many", "etaMinutes": 4 },
+    { "id": "v-2043", "label": "江A·2043", "atStopSeq": 5, "status": "moving" },
+    { "id": "v-2044", "label": "江A·2044", "atStopSeq": 0, "status": "offline" }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "stop": { "id": "s-005", "name": "第一医院", "lat": 31.2275, "lon": 121.4763 },
+  "routes": [
+    {
+      "route": { "id": "r-102", "name": "2路" }, "directionId": "r-102.loop",
+      "arrivals": [
+        { "id": "v-3011", "label": "江D·3011", "etaMinutes": 7, "stopsAway": 3, "occupancy": "empty" }
+      ]
+    },
+    {
+      "route": { "id": "r-101", "name": "1路" }, "directionId": "r-101.inbound",
+      "arrivals": [
+        { "id": "v-2051", "label": "江A·2051", "etaMinutes": 6, "stopsAway": 1 }
+      ]
+    }
+  ]
+}
