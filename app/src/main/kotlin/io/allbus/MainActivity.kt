@@ -10,8 +10,8 @@ import io.allbus.navigation.AllBusNavHost
 /** 新架构组合根(docs/architecture.md §2)。旧 io.allbus.ui.MainActivity 于 P9 删除。 */
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
         setContent {
             AllBusTheme {
                 AllBusNavHost()

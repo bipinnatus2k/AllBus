@@ -109,7 +109,6 @@ android {
         applicationId = "io.allbus"
         // navigation 2.10.2 要求 minSdk >= 24(参照工程 Messaging 用 26)
         minSdk = 24
-        targetSdk = 34
         versionCode = 1
         versionName = "1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -188,6 +187,7 @@ dependencies {
     implementation(project(":core:datastore"))
     implementation(project(":core:database"))
     implementation(project(":core:plugin-engine"))
+    implementation(project(":core:component"))
     implementation(project(":feature:home"))
     implementation(project(":feature:search"))
     implementation(project(":feature:routedetail"))
@@ -200,6 +200,8 @@ dependencies {
     implementation(libs.koin.androidx.compose)
 
     implementation(platform(libs.compose.bom))
+    implementation("androidx.compose.material:material-icons-extended")
+    implementation("androidx.compose.animation:animation")
     implementation(libs.material3)
     implementation(libs.ui)
     implementation(libs.material.icons.core)
