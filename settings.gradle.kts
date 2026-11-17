@@ -32,6 +32,7 @@ include(":core:database")
 include(":core:datastore")
 include(":core:designsystem")
 include(":core:testing")
+include(":core:component")
 
 // ── 数据与工具 ──
 include(":fixtures")
@@ -49,3 +50,4 @@ include(":feature:notices")
 include(":feature:home")
 include(":feature:settings")
 include(":feature:about")
+
