@@ -1,7 +1,7 @@
 # allbus-transit-api v1 — AllBus 参考后端 API 规范
 
 > AllBus 自研参考后端（第一方拥有的 HTTP+JSON API）。领域语义直出：字段即领域模型的 JSON 形态，参考插件（`:plugins:reference`）近乎直通映射。
-> 本规范是 `:tools:mockserver` 与 `:fixtures` 数据集的合同基准；合同测试确保服务器实际输出能被 `ProtocolCodec` 解析为领域模型。
+> 本规范是 `:tools:devserver`（fixtures 与 GTFS 真实源两个适配器）与 `:fixtures` 数据集的合同基准；合同测试确保服务器实际输出能被 `ProtocolCodec` 解析为领域模型。真实数据接入设计见 [real-data-backend.md](real-data-backend.md)。
 
 ## 1. 总则
 
@@ -129,13 +129,13 @@ GET /v1/notices?page=0
 ```
 - 页游标为整数页码；`hasMore=false` 表示末页。
 
-## 3. 测试钩子（仅 mockserver 提供）
+## 3. 测试钩子（仅 Dev Server 提供）
 
-- 端点级故障注入：`?fault=latency`（延迟 3s）/ `?fault=error`（5xx）/ `?fault=empty`（410）/ `?fault=rate_limit`（429 + Retry-After: 30）。
-- 全局旋钮：`POST /__control`，body `{"fault": "latency|error|empty|none", "rate": 0..1}`；`GET /__control` 查询当前状态。
-- 服务器可 `--host 0.0.0.0` 供局域网设备直连。
+- 端点级故障注入：`?fault=latency`（延迟 3s）/ `?fault=error`（5xx）/ `?fault=empty`（410）/ `?fault=rate_limit`（429 + Retry-After: 30）/ `?fault=zero`（200 + 空集合，测「此刻暂无」）/ `?fault=stale`（503 + Retry-After: 30，测实时过期）。
+- 全局旋钮：`POST /__control`，body `{"fault": "latency|error|empty|rate_limit|zero|stale|none", "rate": 0..1}`；`GET /__control` 查询当前状态。
+- 服务器可 `--host 0.0.0.0` 供局域网设备直连；管理台 `/admin` 与 `/__admin/*` 默认仅回环可访问。
 
 ## 4. 版本
 
 - major 内只加可选字段；破坏性变更 = 新前缀 `/v2` 并同步更新本规范与 `ProtocolCodec`。
-- 修改本规范必须同步：`:fixtures` 数据集、`ProtocolCodec` schema、`:tools:mockserver`、`:plugins:reference`、合同测试。
+- 修改本规范必须同步：`:fixtures` 数据集、`ProtocolCodec` schema、`:tools:devserver`（两个适配器）、`:plugins:reference`、合同测试、[real-data-backend.md](real-data-backend.md) 的映射表。

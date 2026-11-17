@@ -31,7 +31,7 @@ UI 层: :feature:* + :widget + :app(装配/导航)   ← 只见 core:model + cor
         └─ 未来原生内置后端（FakeBackend 同形）
 :core:model(纯Kotlin,零依赖) ← 被所有层依赖
 横切: :core:database / :core:datastore / :core:designsystem / :core:testing
-:fixtures(纯资源) ← mockserver/插件直测/codec测试/预览 共用
+:fixtures(纯资源) ← devserver/插件直测/codec测试/预览 共用
 ```
 
 依赖规则：feature → data/model/designsystem；alerting → data/database；plugin-engine → backend/model；data → backend/model；**model 零依赖**；:app 只做 Koin 装配与导航。
@@ -139,9 +139,9 @@ data class ProviderConfig(val values: Map<String, String>, val secrets: Map<Stri
 ```
 
 - **协商**（manifest 即协商，无握手）：`BackendRegistry.negotiate(manifest)` = manifest ∩ host 能力集；protocol major ≠ host major → `Disabled(reason)`。UI 经 `client.supports(cap)` 感知。
-- **CapabilityResolver（异构实时形态的宿主侧推导）**：`stopArrivals` = 直接 op → 推导（`routeRealtime` + routeDetail 缓存：该方向内 `atStopSeq > stop.seq` 且 MOVING 的车按序 → `Arrival(eta = vehicle.eta ?: Unknown, stopsAway = atStopSeq − stop.seq)`）→ Unsupported；`routeRealtime` = 直接 op → Unsupported（stop_arrivals 不可反推）。
-- **TokenSession（自愈式会话）**：`withToken(block)`：有效 token 直用；无/失效 → 互斥重取一次 → 重试 block 一次；再失败 → `Auth`（不循环自愈）。插件侧等价模式见 plugin-authoring.md。
-- **DirectionAssembler（方向归一化支点）**：逐方向传输的适配器复用——方向目录 → 并行拉各方向站点 → 合成一个 RouteDetail；任一失败归一 Network/Parse；上游把上/下行建模为两条独立线路时在适配器内按名归并（DirectionId 映射上游 routeId）。
+- **CapabilityResolver（异构实时形态的宿主侧推导）**：`stopArrivals` = 直接 op → 推导（`routeRealtime` + routeDetail 缓存：该方向内 `atStopSeq > stop.seq` 的 MOVING 车，或 `atStopSeq == stop.seq` 的 AT_STOP 车，按序 → `Arrival(eta = vehicle.eta ?: (AT_STOP 且 atStopSeq == stop.seq → AtStop，否则 Unknown), stopsAway = atStopSeq − stop.seq)`）→ Unsupported；`routeRealtime` = 直接 op → Unsupported（stop_arrivals 不可反推）。
+- **TokenSession（自愈式会话）**：`withToken(block)`：有效 token 直用；无/失效 → 互斥重取一次 → 重试 block 一次；再失败 → 返回本次 refresh 的真实错误（Network/Auth，不循环自愈）。插件侧等价模式见 plugin-authoring.md。
+- **DirectionAssembler（方向归一化支点）**：逐方向传输的适配器复用——方向目录 → 并行拉各方向站点 → 合成一个 RouteDetail；任一失败归一 Network/Parse；上游把上/下行建模为两条独立线路时，归并由具体原生适配器按名完成（DirectionId 映射上游 routeId）；当前无该形态适配器，列为原生适配器接入时的必做项。
 - **ProtocolCodec**：每 op schema（必填/类型/封闭枚举）+ `ignoreUnknownKeys` + 未知枚举→null；`ok:false` 信封→TransitError；`v` 不匹配→Parse。`@Serializable` 协议 DTO 与注解**只**存在于本模块。
 
 ## 5. 插件引擎 `:core:plugin-engine`
@@ -164,13 +164,13 @@ interface HostFunctions {                                          // 插件唯�
 }
 ```
 
-QuickJsEngine 要点：quickjs-kt 绑定；**每个插件一个 runtime + 单线程 dispatcher 封闭**（QuickJS 非线程安全）；`host` 全局对象由 HostFunctions 绑定；JS 异常 / 超时 / 非 JSON → 归一为信封 `{ok:false, error:{code:"parse"|"network"}}`；协程取消在 host.http 边界检查并传播；`close()` 释放 runtime。PluginSource：ASSET（内置 demo/reference）/ FILE（SAF 安装的 .js）。
+QuickJsEngine 要点：quickjs-kt 绑定；**每个插件一个 runtime + 单线程 dispatcher 封闭**（QuickJS 非线程安全）；`host` 全局对象由 HostFunctions 绑定；JS 异常 / 超时 / 非 JSON → 归一为信封 `{ok:false, error:{code:"parse"|"network"}}`；协程取消在 host.http 边界检查并传播；`close()` 释放 runtime（幂等、超时后 shutdownNow）。沙箱资源上限：内存 64MB、JS 栈 1MB。已知限制：quickjs-kt 未暴露 interrupt handler，纯 CPU 死循环无法被宿主抢占；通过受控安装来源与资源上限缓解。PluginSource：ASSET（内置 demo/reference）/ FILE（SAF 安装的 .zip 插件包，落盘到 files/plugins/&lt;id&gt;/）。
 
 ## 6. 插件协议 allbus.transit/1
 
 完整规范见 [plugin-authoring.md](plugin-authoring.md)。要点：manifest（id/name/version/protocol/capabilities/pollHintSeconds/net/settings/entry/minHostApi）+ `allbus.plugin({manifest, ops})`；每能力一个同名 op；信封 `{v, ok, data|error}`；错误码封闭集 `auth|network|parse|empty|unsupported|backend`；major 内只加可选字段，破坏性 = 新 major；minHostApi 2 预留 `host.io`（推送）与 `host.kv`（插件持久化）。
 
-三种后端形态范例（插件指南附完整 JS）：① 全量快照（模块级缓存一次取数供两个 op）；② 定期到站（仅 stop_arrivals，route 视图靠 Resolver 降级）；③ 登录+token（惰性登录、401 自愈一次）。方向两形态：合并传输→直通拆包；逐方向→assemble；上/下行分立线路→按名归并。
+三种后端形态范例（插件指南附完整 JS）：① 全量快照（模块级缓存一次取数供两个 op）；② 定期到站（仅 stop_arrivals，route 视图靠 Resolver 降级）；③ 登录+token（惰性登录、401 自愈一次）。方向两形态：合并传输→直通拆包；逐方向→assemble；上/下行分立线路→由原生适配器按名归并（当前无该形态适配器）。
 
 ## 7. 数据层 `:core:data`
 
@@ -217,20 +217,20 @@ Repository：Search（目录缓存+过滤）/ Stop / Notice（PagingSource 5 行
 
 - `docs/transit-api-v1.md`：自研 API 合同（6 端点、错误码映射）。
 - `:fixtures`：示例城市数据集（4 线路/约 20 站/eta 四形态/公告 2 页），服务器、插件直测、codec 测试、UI 预览的唯一事实来源。
-- `:tools:mockserver`：JVM Ktor 2.3.13(CIO)；`gradlew :tools:mockserver:run [--args:"--port 8080 --host 0.0.0.0"]`；端点级 `?fault=latency|error|empty`；`POST /__control {fault, rate}` 全局旋钮。
+- `:tools:devserver`（原 mockserver）：JVM Ktor 2.3.13(CIO)；`--source fixtures|mbta|metrotransit|translink`，fixtures 源保持原离线行为，GTFS 真实源与管理台设计见 [real-data-backend.md](real-data-backend.md)；`gradlew :tools:devserver:run [--args:"--port 8080 --host 0.0.0.0"]`；端点级 `?fault=` 多态（含 `zero`/`stale`）；`POST /__control {fault, rate}` 全局旋钮；`/admin` 管理台默认仅回环。
 
 ## 10. 到站提醒 `:core:alerting` 与小组件 `:widget`
 
 `AlertRule(stopId, routeId?, leadMinutes, enabled)` 存 Room。
 - 规则机（纯函数，JVM 虚拟时间测试）：`armed(busId)` → 观测 `observeStopArrivals(stop, route)` → 某车 `eta <= lead` 且 id≠已通知 → 发通知（「X路 预计 N 分钟到站·站点」+ 打开详情/停止提醒）→ `notified(busId)` → 该车到站或过窗 → re-arm；armed 持久化防重启重复提醒；多规则独立。
-- 自适应节流（纯策略函数）：无车在窗 → 粗轮询 2–5 分钟（WorkManager 周期）；某车 eta≤15 分钟窗口 → 前台 Service（type=dataSync）30–60 秒细轮询；到站/过窗 → 停服务回粗轮询。不用精确闹钟。
+- 自适应节流（纯策略函数）：无车在窗 → 粗轮询（WorkManager 周期；平台最小间隔 15 分钟，作为实际下界）；某车 eta≤15 分钟窗口 → 前台 Service（type=dataSync）45 秒细轮询；到站/过窗 → 停服务回粗轮询。不用精确闹钟。
 - 权限：`POST_NOTIFICATIONS`(13+)、`FOREGROUND_SERVICE` + `FOREGROUND_SERVICE_DATA_SYNC`；渠道 `arrival_alerts`。
 - `:widget`：Glance 钉选站到站卡片；WorkManager 15 分钟周期 + expedited 刷新按钮写 Room 缓存；「N 秒前更新」标注；点击深链。诚实限制：小部件不做 30 秒级新鲜度（系统约束），秒级体验在详情页/通知。
 
 ## 11. 持久化
 
-- `:core:database`（Room 2.8.5+KSP）：`search_history`、`favorites(type,refId,name,ts)`、`widget_pin`、`alert_rules`、`arrival_cache(stopId,json,fetchedAt)`（widget/提醒共享）。
-- `:core:datastore`：`activeBackendId`、`plugin.<id>.enabled`、`backend.<id>.config.<key>`（SECRET 明文 DataStore，Keystore 加密为 hardening 后续项）、`refreshIntervalOverrideMs`、`alertArmed.<ruleId>`。
+- `:core:database`（Room 2.8.5+KSP）：`search_history`、`favorites(type,refId,name,ts)`、`widget_pin`、`alert_rules`、`arrival_cache(stopKey,json,fetchedAt)`（widget/提醒共享）。
+- `:core:datastore`：`active_backend`、`plugin_enabled.<id>`、`backend_config.<id>.<key>`（SECRET 明文 DataStore，Keystore 加密为 hardening 后续项）、`refresh_interval_override`。提醒 armed 状态存 Room `alert_rules.lastNotifiedVehicleId`（随规则原子更新）。
 
 ## 12. UI 语义重设计
 
@@ -245,7 +245,7 @@ Repository：Search（目录缓存+过滤）/ Stop / Notice（PagingSource 5 行
 | StationDetail | stop / arrivals: Realtime / favorite | 收藏切换；下拉刷新 |
 | Home | history/favorites | 历史复访；收藏管理；附近 Tab 占位（需定位，后续项） |
 | Notices | Paging3 | PagingSource→client.notices |
-| Settings | backends: List<BackendState>/activeId/configs | 启停切换；SAF 安装 .js；SettingSpec 表单校验；提醒规则管理 |
+| Settings | backends: List<BackendState>/activeId/configs | 启停切换；SAF 安装 .zip；SettingSpec 表单校验；提醒规则管理 |
 | About | aboutlibraries | — |
 
 导航类型安全路由（kotlinx-serialization）：`Home / Search / RouteDetail(routeId) / StationDetail(stopId,routeId?) / Notices / Settings / About`。文案全资源化（默认 zh-CN + values-en）+ contentDescription + testTag（`search/input`、`route/timeline`、`arrival/badge`…）。
@@ -257,7 +257,7 @@ Repository：Search（目录缓存+过滤）/ Stop / Notice（PagingSource 5 行
 逐模块清单：
 - model：EtaSpec、StopOnRouteSpec（seq 严格递增）、TransitErrorSpec（可重试分类）、RealtimeSpec。
 - backend：OutcomeSpec；NegotiationSpec（∩host / major 不匹配→Disabled / 未知能力剔除）；CodecSpec（6 op × 有效 fixture→领域 / 缺必填→Parse(报 op 名) / 未知字段容忍 / 未知枚举→null / 错误信封→typed / v 不匹配→Parse）；ResolverSpec（直取 / 推导正确性（seq 数学、eta 透传、无 eta→Unknown、无 detail 缓存→Unsupported）/ 反向 Unsupported）；TokenSessionSpec（首取 / 过期自愈一次 / 失败→Auth / 并发单次刷新）；DirectionAssemblerSpec（合并直通 / 逐方向并行合成 / 失败归一 / 分立归并）。
-- mockserver：6 端点 × fixtures；fault 三态；429+Retry-After；`/__control`；合同测试（服务器实际输出→Codec→领域）。
+- devserver：6 端点 × fixtures/GTFS；fault 多态；429+Retry-After；`/__control`；合同测试（服务器实际输出→Codec→领域）；管理台 API（回环/切换源/映射统计）。
 - data：PollEngineSpec（虚拟时间全场景）、OrchestratorSpec（push 优先 / pull 回退 / push 错→Error）、ClientSpec（协商 / supports / 目录 TTL）、RepositorySpec。
 - plugin-engine：EngineSpec（加载 / 调用 / host.http 经 MockEngine 桥 / 白名单违规 / 超时 / 取消 / JS 异常→归一信封 / close 释放）；LoaderSpec（manifest 校验 / minHostApi 拒载）；SecretSpec；IntegrationSpec（reference 经引擎+codec == 直连 codec）；登录+token 范例；方向两形态。
 - alerting：AlertRuleSpec（阈值穿越 / 去重 / 到站 re-arm / armed 恢复 / 多规则独立）；SchedulerPolicySpec；通知文案纯函数。
@@ -272,7 +272,7 @@ Repository：Search（目录缓存+过滤）/ Stop / Notice（PagingSource 5 行
 | P0 | docs 三篇；build-logic 约定插件；全部模块创建+依赖；旧 app 保持可构建 | 全模块编译过；旧 UI 可运行 |
 | P1 | :core:model + :fixtures + API 规范 | model 测试绿 |
 | P2 | :core:backend 全量 | backend 清单全绿 |
-| P3 | :tools:mockserver + 合同测试 | 冒烟 curl + 合同绿 |
+| P3 | :tools:devserver(fixtures 源) + 合同测试 | 冒烟 curl + 合同绿 |
 | P4 | :core:data 全量 | data 清单全绿 |
 | P5 | :core:plugin-engine + reference/demo 插件 | 引擎/集成/登录范例/方向两形态绿 |
 | P6 | :core:designsystem | 组件测试绿 |
