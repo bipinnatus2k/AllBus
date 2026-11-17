@@ -1,6 +1,23 @@
 // AllBus 参考后端插件:调用自研参考 API(docs/transit-api-v1.md),近直通映射。
 // 宿主函数: host.http.request / host.log / host.now —— 无定时器,时间属于宿主。
 /* global allbus, host */
+
+// 统一 upstream HTTP 状态 → 协议错误码(4xx/5xx 不抛宿主异常,由插件判定)
+function upstreamError(r) {
+  if (r.status === 401 || r.status === 403) {
+    throw { code: "auth", message: "upstream " + r.status };
+  }
+  if (r.status === 404 || r.status === 410) {
+    throw { code: "empty", message: "upstream " + r.status };
+  }
+  if (r.status === 429) {
+    var retryAfter = Number((r.headers && r.headers["retry-after"]) || 30);
+    throw { code: "network", message: "rate limited", retryAfterMs: retryAfter * 1000 };
+  }
+  if (r.status >= 500) throw { code: "network", message: "upstream " + r.status };
+  if (r.status >= 400) throw { code: "parse", message: "upstream " + r.status };
+}
+
 allbus.plugin({
   manifest: {
     id: "io.allbus.reference",
@@ -9,7 +26,7 @@ allbus.plugin({
     protocol: "allbus.transit/1",
     capabilities: ["route_catalog", "route_detail", "stop_arrivals", "route_realtime", "stop_search", "notices"],
     pollHintSeconds: { stop_arrivals: 10, route_realtime: 15 },
-    net: ["http://localhost:8080/*", "http://10.0.2.2:8080/*"],
+    net: ["http://localhost:8080/*", "http://10.0.2.2:8080/*", "http://192.168.*:8080/*"],
     settings: [
       { key: "endpoint", title: "API 地址", kind: "ENDPOINT", required: true, default: "http://localhost:8080" }
     ],
@@ -20,16 +37,14 @@ allbus.plugin({
     route_catalog: async (p) => {
       const q = p.q.query ? "?query=" + encodeURIComponent(p.q.query) : "";
       const r = await host.http.request({ url: p.config.endpoint + "/v1/routes" + q, timeoutMs: 8000 });
-      if (r.status >= 500) throw { code: "network", message: "upstream " + r.status };
-      if (r.status >= 400) throw { code: "parse", message: "upstream " + r.status };
+      upstreamError(r);
       const j = JSON.parse(r.body);
       return { routes: (j.routes || []).map(x => ({ id: String(x.id), name: x.name, longName: x.longName ?? null })) };
     },
 
     route_detail: async (p) => {
       const r = await host.http.request({ url: p.config.endpoint + "/v1/routes/" + encodeURIComponent(p.q.routeId), timeoutMs: 8000 });
-      if (r.status === 404 || r.status === 410) throw { code: "empty", message: "no such route" };
-      if (r.status >= 500) throw { code: "network", message: "upstream " + r.status };
+      upstreamError(r);
       const j = JSON.parse(r.body);
       return {
         route: { id: String(j.route.id), name: j.route.name, longName: j.route.longName ?? null },
@@ -52,8 +67,7 @@ allbus.plugin({
       const url = p.config.endpoint + "/v1/routes/" + encodeURIComponent(p.q.routeId)
         + "/realtime?direction=" + encodeURIComponent(p.q.directionId);
       const r = await host.http.request({ url: url, timeoutMs: 8000 });
-      if (r.status === 404 || r.status === 410) throw { code: "empty", message: "no such direction" };
-      if (r.status >= 500) throw { code: "network", message: "upstream " + r.status };
+      upstreamError(r);
       const j = JSON.parse(r.body);
       return {
         routeId: String(j.routeId),
@@ -78,9 +92,7 @@ allbus.plugin({
       const url = p.config.endpoint + "/v1/stops/" + encodeURIComponent(p.q.stopId) + "/arrivals"
         + (parts.length ? "?" + parts.join("&") : "");
       const r = await host.http.request({ url: url, timeoutMs: 8000 });
-      if (r.status === 404 || r.status === 410) throw { code: "empty", message: "no such stop" };
-      if (r.status === 429) throw { code: "network", message: "rate limited", retryAfterMs: 30 * 1000 };
-      if (r.status >= 500) throw { code: "network", message: "upstream " + r.status };
+      upstreamError(r);
       const j = JSON.parse(r.body);
       return {
         stop: { id: String(j.stop.id), name: j.stop.name, lat: j.stop.lat ?? null, lon: j.stop.lon ?? null },
@@ -104,14 +116,14 @@ allbus.plugin({
       const r = await host.http.request({
         url: p.config.endpoint + "/v1/stops?query=" + encodeURIComponent(p.q.query), timeoutMs: 8000
       });
-      if (r.status >= 500) throw { code: "network", message: "upstream " + r.status };
+      upstreamError(r);
       const j = JSON.parse(r.body);
       return { stops: (j.stops || []).map(s => ({ id: String(s.id), name: s.name, lat: s.lat ?? null, lon: s.lon ?? null })) };
     },
 
     notices: async (p) => {
       const r = await host.http.request({ url: p.config.endpoint + "/v1/notices?page=" + (p.q.cursor || 0), timeoutMs: 8000 });
-      if (r.status >= 500) throw { code: "network", message: "upstream " + r.status };
+      upstreamError(r);
       const j = JSON.parse(r.body);
       return {
         items: (j.items || []).map(n => ({

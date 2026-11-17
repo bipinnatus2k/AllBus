@@ -2,6 +2,8 @@ package io.allbus.feature.settings
 
 import androidx.lifecycle.viewModelScope
 import app.cash.turbine.test
+import io.allbus.core.backend.BackendManifest
+import io.allbus.core.backend.ProviderConfig
 import io.allbus.core.data.BackendRegistry
 import io.allbus.core.backend.BackendState
 import io.allbus.core.backend.CapabilityResolver
@@ -49,8 +51,8 @@ class SettingsViewModelSpec {
     @Test
     fun `lists negotiated backends and forwards activation`() = runTest(dispatcher) {
         val fake = FakeBackend(fakeManifest(capabilities = setOf(Capability.ROUTE_CATALOG)))
-        var activated: String? = null
-        val vm = SettingsViewModel(client(fake), FakeAlertRuleDao()) { activated = it }
+        val gateway = FakeSettingsGateway()
+        val vm = SettingsViewModel(client(fake), FakeAlertRuleDao(), gateway)
 
         vm.uiState.test {
             var state = awaitItem()
@@ -58,12 +60,48 @@ class SettingsViewModelSpec {
             assertEquals(1, state.backends.size)
             assertTrue(state.backends.single() is BackendState.Active)
             assertEquals("fake.backend", state.activeId)
+            assertEquals(1, state.pluginToggles.size)
 
             vm.activate("fake.backend")
             advanceUntilIdle()
-            assertEquals("fake.backend", activated)
+            assertEquals("fake.backend", gateway.active)
             cancelAndIgnoreRemainingEvents()
         }
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `plugin toggle persists and reloads backends`() = runTest(dispatcher) {
+        val fake = FakeBackend(fakeManifest(capabilities = setOf(Capability.ROUTE_CATALOG)))
+        val gateway = FakeSettingsGateway()
+        val vm = SettingsViewModel(client(fake), FakeAlertRuleDao(), gateway)
+
+        vm.setPluginEnabled("io.allbus.demo", false)
+        advanceUntilIdle()
+
+        assertFalse(gateway.isPluginEnabled("io.allbus.demo"))
+        assertEquals(1, gateway.reloads)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `saving config writes non-blank fields and reloads`() = runTest(dispatcher) {
+        val fake = FakeBackend(fakeManifest(capabilities = setOf(Capability.ROUTE_CATALOG)))
+        val gateway = FakeSettingsGateway()
+        val vm = SettingsViewModel(client(fake), FakeAlertRuleDao(), gateway)
+        val manifest = fakeManifest(capabilities = setOf(Capability.ROUTE_CATALOG)).copy(
+            settings = listOf(
+                io.allbus.core.backend.SettingSpec("endpoint", "API", io.allbus.core.backend.SettingKind.ENDPOINT),
+                io.allbus.core.backend.SettingSpec("password", "密码", io.allbus.core.backend.SettingKind.SECRET),
+            ),
+        )
+
+        vm.saveConfig(manifest, mapOf("endpoint" to "http://localhost:8080", "password" to "pw"))
+        advanceUntilIdle()
+
+        assertEquals("http://localhost:8080", gateway.values["fake.backend" to "endpoint"])
+        assertEquals("pw", gateway.values["fake.backend" to "password"])
+        assertEquals(1, gateway.reloads)
         vm.viewModelScope.cancel()
     }
 
@@ -71,7 +109,7 @@ class SettingsViewModelSpec {
     fun `alert rules can be added toggled and deleted`() = runTest(dispatcher) {
         val dao = FakeAlertRuleDao()
         val fake = FakeBackend(fakeManifest(capabilities = setOf(Capability.ROUTE_CATALOG)))
-        val vm = SettingsViewModel(client(fake), dao) { }
+        val vm = SettingsViewModel(client(fake), dao, FakeSettingsGateway())
 
         vm.addAlertRule("s1", "  ", 5)
         vm.addAlertRule(" ", null, 5) // 非法:空站点忽略
@@ -106,6 +144,40 @@ class SettingsViewModelSpec {
             clock = clock,
         )
     }
+}
+
+private class FakeSettingsGateway : BackendSettingsGateway {
+    var active: String? = null
+    private val enabled = mutableMapOf<String, Boolean>()
+    val values = mutableMapOf<Pair<String, String>, String>()
+    var reloads = 0
+
+    override suspend fun activeBackendId(): String? = active
+
+    override suspend fun setActiveBackendId(id: String) {
+        active = id
+    }
+
+    override suspend fun isPluginEnabled(pluginId: String): Boolean = enabled[pluginId] ?: true
+
+    override suspend fun setPluginEnabled(pluginId: String, enabled: Boolean) {
+        this.enabled[pluginId] = enabled
+    }
+
+    override suspend fun backendConfig(manifest: BackendManifest): ProviderConfig = ProviderConfig()
+
+    override suspend fun setBackendValue(backendId: String, key: String, value: String, secret: Boolean) {
+        values[backendId to key] = value
+    }
+
+    override suspend fun reloadBackends() {
+        reloads++
+    }
+
+    override fun bundledPluginIds(): List<String> = listOf("io.allbus.demo")
+
+    override suspend fun installPlugin(uri: android.net.Uri): Result<String> =
+        Result.success("io.allbus.installed")
 }
 
 /** 内存版提醒规则 DAO(自增 id,Flow 立即发射)。 */

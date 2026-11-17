@@ -41,7 +41,7 @@ class PluginBackend(
             put("v", Negotiation.HOST_PROTOCOL_MAJOR)
             put("op", op.wireName)
             put("q", q)
-            put("config", config.valuesAsJson())
+            put("config", config.configAsJson())
         }
         return plugin.call(op.wireName, params)
     }
@@ -95,7 +95,11 @@ class PluginBackend(
     override fun toString(): String = "PluginBackend($pluginId)"
 }
 
-/** config 仅含明文值;SECRET 按名由宿主函数解析,永不进入 JS。 */
-private fun ProviderConfig.valuesAsJson(): JsonObject = buildJsonObject {
+/**
+ * 插件可见配置 = 明文 values + PASSWORD(登录类插件需要原值)。
+ * SECRET(hmac 等宿主密钥)只经 host.crypto 按名解析,绝不进入 JS;日志侧不得打印 config。
+ */
+private fun ProviderConfig.configAsJson(): JsonObject = buildJsonObject {
     values.forEach { (k, v) -> put(k, v) }
+    configSecrets.forEach { (k, v) -> put(k, v) }
 }

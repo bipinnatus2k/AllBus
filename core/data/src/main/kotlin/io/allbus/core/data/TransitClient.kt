@@ -45,6 +45,7 @@ class TransitClient(
 
     private val catalogMutex = Mutex()
     private var cachedCatalog: List<RouteSummary>? = null
+    private var cachedCatalogBackend: String? = null
     private var catalogAt = 0L
 
     // ── 后端协商视图 ───────────────────────────────────────────────────────────
@@ -115,19 +116,39 @@ class TransitClient(
         emitAll(orchestrator.routeRealtime(backend, routeId, directionId, effective))
     }
 
-    /** 手动刷新(下拉/重试):转发给轮询引擎的 conflated 信号。 */
-    fun refresh(key: PollKey) = poller.refresh(key)
+    /** 手动刷新(下拉/重试):拉模式走轮询引擎,推模式重订阅。 */
+    fun refresh(key: PollKey) {
+        poller.refresh(key)
+        orchestrator.refresh(key)
+    }
+
+    /** 插件启停/配置变更后:释放旧插件并清空目录/详情缓存,避免旧后端数据残留。 */
+    suspend fun reloadBackends() {
+        registry.invalidate()
+        catalogMutex.withLock {
+            cachedCatalog = null
+            cachedCatalogBackend = null
+            catalogAt = 0L
+        }
+        detailCache.clear()
+    }
 
     // ── internals ────────────────────────────────────────────────────────────
 
     private suspend fun cachedCatalog(): TransitOutcome<List<RouteSummary>> = catalogMutex.withLock {
         val now = clock.millis()
-        cachedCatalog?.takeIf { now - catalogAt < catalogTtlMs }?.let { return TransitOutcome.Ok(it) }
         val (active, backend) = registry.active(selector)
             ?: return TransitOutcome.Err(TransitError.Unsupported(Capability.ROUTE_CATALOG, "无激活后端"))
+        val backendId = active.manifest.id.raw
+        // 缓存按后端隔离:切换激活后端后不能复用上一个后端的目录
+        val cached = cachedCatalog
+        if (cached != null && cachedCatalogBackend == backendId && now - catalogAt < catalogTtlMs) {
+            return TransitOutcome.Ok(cached)
+        }
         when (val outcome = backend.routeCatalog(null)) {
             is TransitOutcome.Ok -> {
                 cachedCatalog = outcome.value
+                cachedCatalogBackend = backendId
                 catalogAt = now
                 outcome
             }
@@ -145,7 +166,11 @@ class TransitClient(
     }
 
     private fun defaultPolicy(manifest: BackendManifest, cap: Capability): RefreshPolicy {
-        val hintMs = manifest.pollHintSeconds[cap]?.let { it * 1000L } ?: return RefreshPolicy()
+        // 非法/缺省的 hint 回退默认;上限一天,防止溢出或病态轮询
+        val hintMs = manifest.pollHintSeconds[cap]
+            ?.takeIf { it > 0 }
+            ?.let { it.coerceAtMost(86_400) * 1000L }
+            ?: return RefreshPolicy()
         return RefreshPolicy(intervalMs = hintMs)
     }
 }

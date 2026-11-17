@@ -2,4 +2,5 @@
 <resources>
     <string name="route_title">Route detail</string>
     <string name="route_favorite">Favorite route</string>
+    <string name="route_unfavorite">Remove route from favorites</string>
 </resources>

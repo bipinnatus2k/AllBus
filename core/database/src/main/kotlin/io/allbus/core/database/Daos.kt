@@ -77,4 +77,7 @@ interface ArrivalCacheDao {
 
     @Upsert
     suspend fun upsert(entry: ArrivalCacheEntity)
+
+    @Query("DELETE FROM arrival_cache WHERE stopKey = :key")
+    suspend fun deleteByKey(key: String)
 }

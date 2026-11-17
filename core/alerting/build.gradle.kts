@@ -14,6 +14,6 @@ dependencies {
     implementation(libs.androidx.work.runtime.ktx)
     implementation(platform(libs.koin.bom))
     implementation(libs.koin.android)
-    implementation("androidx.core:core-ktx:1.19.1")
-    testImplementation(libs.androidx.work.testing)
+    implementation(libs.core.ktx)
+    testImplementation(project(":core:testing"))
 }

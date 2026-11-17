@@ -74,6 +74,40 @@ class PluginManifestParserSpec {
     }
 
     @Test
+    fun `pollHint非正数_被剔除`() {
+        val base = validManifestJson().toMutableMap()
+        base["pollHintSeconds"] = buildJsonObject {
+            put("stop_arrivals", 0)
+            put("route_realtime", -5)
+        }
+        val manifest = parser.parse(kotlinx.serialization.json.JsonObject(base)).getOrNull()!!
+        assertTrue(manifest.pollHintSeconds.isEmpty())
+    }
+
+    @Test
+    fun `id为点或点点_解析失败`() {
+        listOf(".", "..", "../x").forEach { badId ->
+            val base = validManifestJson().toMutableMap()
+            base["id"] = JsonPrimitive(badId)
+            assertTrue(
+                "id=$badId 应被拒绝",
+                parser.parse(kotlinx.serialization.json.JsonObject(base)).errorOrNull()
+                    is io.allbus.core.model.TransitError.Parse,
+            )
+        }
+    }
+
+    @Test
+    fun `entry路径非法_解析失败`() {
+        val base = validManifestJson().toMutableMap()
+        base["entry"] = JsonPrimitive("../../evil.js")
+        assertTrue(
+            parser.parse(kotlinx.serialization.json.JsonObject(base)).errorOrNull()
+                is io.allbus.core.model.TransitError.Parse,
+        )
+    }
+
+    @Test
     fun `minHostApi 缺省为1_显式覆盖生效`() {
         val base = validManifestJson().toMutableMap()
         base["minHostApi"] = kotlinx.serialization.json.JsonPrimitive(2)

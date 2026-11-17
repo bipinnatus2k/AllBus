@@ -5,6 +5,7 @@ import app.cash.turbine.test
 import io.allbus.core.model.Capability
 import io.allbus.core.model.Realtime
 import io.allbus.core.model.RefreshPolicy
+import io.allbus.core.model.RouteId
 import io.allbus.core.model.StopId
 import io.allbus.core.model.TransitError
 import io.allbus.core.model.TransitOutcome
@@ -14,6 +15,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -24,6 +26,13 @@ class PollEngineSpec {
     private val engine = PollEngine(clock)
     private val key = PollKey.Arrivals(StopId("s-1"))
     private val policy = RefreshPolicy(intervalMs = 10_000, initialBackoffMs = 30_000, jitterMs = 0)
+
+    @Test
+    fun `PollKey用结构化相等_不透明id含分隔符不碰撞`() {
+        val a = PollKey.Arrivals(StopId("a:b"), RouteId("c"))
+        val b = PollKey.Arrivals(StopId("a"), RouteId("b:c"))
+        assertNotEquals(a, b)
+    }
 
     @Test
     fun `收集即立即首拉_Loading到Ready_间隔后下一拉`() = runTest {
@@ -189,6 +198,73 @@ class PollEngineSpec {
         job.cancel()
         this@runTest.advanceTimeBy(600_000.milliseconds)
         assertEquals(3, fetches) // 不再轮询
+    }
+
+    @Test
+    fun `手动刷新成功取数后_退避重置为初始值`() = runTest {
+        var n = 0
+        engine.observe(policy, key) {
+            n++
+            when (n) {
+                1, 5 -> TransitOutcome.Ok(1)
+                else -> TransitOutcome.Err(TransitError.Network())
+            }
+        }.test {
+            awaitItem(); awaitItem() // Loading, Ready(1)
+            this@runTest.advanceTimeBy(10_000.milliseconds)
+            awaitItem() // Error1, 退避 30s
+            this@runTest.advanceTimeBy(30_000.milliseconds)
+            awaitItem() // Error2, 退避 60s
+            engine.refresh(key)
+            val overlay = awaitItem() as Realtime.Ready<Int>
+            assertTrue(overlay.refreshing)
+            awaitItem() // Error3(立即取数)
+            // 重置后退避应为 30s;若未重置会是 120s
+            this@runTest.advanceTimeBy(30_000.milliseconds)
+            val fresh = awaitItem() as Realtime.Ready<Int>
+            assertEquals(1, fresh.data)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `ErrEmpty清空last_后续错误不再携带收班前数据`() = runTest {
+        var n = 0
+        engine.observe(policy, key) {
+            n++
+            when (n) {
+                1 -> TransitOutcome.Ok(7)
+                2 -> TransitOutcome.Err(TransitError.Empty)
+                else -> TransitOutcome.Err(TransitError.Network())
+            }
+        }.test {
+            awaitItem(); awaitItem()
+            this@runTest.advanceTimeBy(10_000.milliseconds)
+            assertEquals(Realtime.Empty, awaitItem())
+            engine.refresh(key)
+            assertEquals(Realtime.Loading, awaitItem()) // last 已清空,重新进入加载态
+            val err = awaitItem() as Realtime.Error<Int>
+            assertNull(err.last)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `fetch抛异常_归一为可重试Error并继续轮询`() = runTest {
+        var n = 0
+        engine.observe(policy, key) {
+            n++
+            if (n == 1) throw IllegalStateException("adapter bug") else TransitOutcome.Ok(2)
+        }.test {
+            awaitItem() // Loading
+            val err = awaitItem() as Realtime.Error<Int>
+            assertTrue(err.error is TransitError.Backend)
+            assertEquals("engine_exception", (err.error as TransitError.Backend).code)
+            this@runTest.advanceTimeBy(30_000.milliseconds)
+            assertEquals(Realtime.Loading, awaitItem()) // 无旧数据,重入加载态
+            assertEquals(2, (awaitItem() as Realtime.Ready<Int>).data)
+            cancelAndIgnoreRemainingEvents()
+        }
     }
 
     @Test

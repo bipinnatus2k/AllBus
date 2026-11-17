@@ -5,10 +5,8 @@ import io.allbus.core.database.AlertRuleEntity
 import io.allbus.core.model.Eta
 import io.allbus.core.model.Realtime
 import io.allbus.core.model.StopArrivals
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.mapNotNull
 
 /** 提醒规则机的纯函数内核(JVM 虚拟时间测试覆盖,docs/architecture.md §10)。 */
 sealed interface AlertDecision {
@@ -48,8 +46,9 @@ data class AlertMachine(
         }
         // 找第一辆 eta 进入窗口的车(AtStop 视作 0 分钟)
         for (arrival in candidates) {
-            val vid = arrival.vehicleId?.raw
-            if (vid != null && vid == notified) continue
+            // 无车辆 id 的行无法去重,跳过以免每轮重复通知(文案行/无 id 后端)
+            val vid = arrival.vehicleId?.raw ?: continue
+            if (vid == notified) continue
             val eta = arrival.eta
             val minutes = when (eta) {
                 is Eta.In -> eta.minutes
@@ -60,14 +59,16 @@ data class AlertMachine(
                 return AlertDecision.Notify(vehicleId = vid, minutes = minutes)
             }
         }
-        return AlertDecision.KeepWatching
+        // 已通知车辆消失(到站/过窗)且窗口内没有替代车辆 → 重置,等下一辆
+        return if (notified != null) AlertDecision.Rearm else AlertDecision.KeepWatching
     }
 }
 
-/** 决策 + 决策依据的快照(供通知文案取站名)。 */
+/** 决策 + 决策依据的快照(供通知文案取站名);error 非空表示本轮取数失败。 */
 data class AlertObservation(
     val decision: AlertDecision,
     val snapshot: StopArrivals?,
+    val error: io.allbus.core.model.TransitError? = null,
 )
 
 /**
@@ -76,23 +77,33 @@ data class AlertObservation(
  */
 class ArrivalAlertController(private val transit: TransitClient) {
 
-    @OptIn(ExperimentalCoroutinesApi::class)
+    /**
+     * 只产出可决策的观测:首帧 [Realtime.Loading] 被过滤,空/错误状态各自产出一条终态观测。
+     * 调用方 `first()` 时因此不会误消费 Loading 而错过真正的 Ready。
+     */
     fun observe(
         rule: AlertRuleEntity,
         armedVehicleId: String?,
     ): Flow<AlertObservation> {
         val stopId = io.allbus.core.model.StopId(rule.stopId)
         val routeId = rule.routeId?.let { io.allbus.core.model.RouteId(it) }
-        return transit.observeStopArrivals(stopId, routeId).flatMapLatest { realtime ->
-            flowOf(
-                when (realtime) {
-                    is Realtime.Ready -> AlertObservation(
-                        decision = AlertMachine(rule.leadMinutes, armedVehicleId).decide(realtime.data, armedVehicleId),
-                        snapshot = realtime.data,
-                    )
-                    else -> AlertObservation(AlertDecision.KeepWatching, null)
-                }
-            )
+        return transit.observeStopArrivals(stopId, routeId).mapNotNull { realtime ->
+            observationFor(rule, armedVehicleId, realtime)
         }
+    }
+
+    private fun observationFor(
+        rule: AlertRuleEntity,
+        armedVehicleId: String?,
+        realtime: Realtime<StopArrivals>,
+    ): AlertObservation? = when (realtime) {
+        is Realtime.Ready -> AlertObservation(
+            decision = AlertMachine(rule.leadMinutes, armedVehicleId).decide(realtime.data, armedVehicleId),
+            snapshot = realtime.data,
+        )
+        Realtime.Loading -> null
+        // 空/错误不基于旧数据发提醒;产出一条终态观测让调用方结束本次等待
+        Realtime.Empty -> AlertObservation(AlertDecision.KeepWatching, null)
+        is Realtime.Error -> AlertObservation(AlertDecision.KeepWatching, null, realtime.error)
     }
 }

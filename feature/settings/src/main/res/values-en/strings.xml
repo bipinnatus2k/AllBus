@@ -7,6 +7,13 @@
     <string name="settings_capabilities">Capabilities</string>
     <string name="settings_net_allowlist">Network allowlist</string>
     <string name="settings_backend_disabled">Disabled</string>
+    <string name="settings_plugins_title">Plugins</string>
+    <string name="settings_config_title">Backend configuration</string>
+    <string name="settings_save_config">Save configuration</string>
+    <string name="settings_install_plugin">Install plugin (.zip)</string>
+    <string name="settings_install_success">%1$s installed</string>
+    <string name="settings_install_failed">Install failed: %1$s</string>
+    <string name="settings_plugin_toggle">Enable plugin %1$s</string>
     <string name="settings_alerts_title">Arrival alerts</string>
     <string name="settings_alert_stop">Stop ID</string>
     <string name="settings_alert_route">Route ID (optional)</string>
@@ -14,4 +21,5 @@
     <string name="settings_alert_add">Add alert</string>
     <string name="settings_alert_delete">Delete</string>
     <string name="settings_alert_rule">%1$s · %2$d min before</string>
+    <string name="settings_alert_toggle">Enable alert for %1$s</string>
 </resources>

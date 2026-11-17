@@ -30,6 +30,7 @@ dependencies {
     implementation(libs.core.ktx)
     implementation(project(":core:data"))
     implementation(project(":core:database"))
+    implementation(project(":core:datastore"))
     implementation(project(":core:plugin-engine"))
     implementation(libs.androidx.work.runtime.ktx)
     implementation(platform(libs.ktor.bom))

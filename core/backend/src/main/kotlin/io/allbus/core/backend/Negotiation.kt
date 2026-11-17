@@ -22,6 +22,12 @@ object Negotiation {
         if (protocolMajor != "$HOST_PROTOCOL_MAJOR") {
             return BackendState.Disabled(manifest.id, "协议版本 ${manifest.protocol} 不受支持(宿主: $HOST_PROTOCOL)")
         }
+        if (manifest.minHostApi > HOST_API) {
+            return BackendState.Disabled(
+                manifest.id,
+                "要求宿主 API ${manifest.minHostApi},当前 $HOST_API",
+            )
+        }
         val granted = manifest.capabilities intersect hostCaps
         if (granted.isEmpty()) {
             return BackendState.Disabled(manifest.id, "无可用能力(manifest 声明: ${manifest.capabilities})")

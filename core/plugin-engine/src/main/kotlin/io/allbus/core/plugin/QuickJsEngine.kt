@@ -22,6 +22,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.put
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * QuickJS 插件引擎(docs/architecture.md §5)。
@@ -39,11 +40,18 @@ class QuickJsEngine(
         source: PluginSource,
         manifest: BackendManifest,
         host: HostFunctions,
-    ): LoadedPlugin = QuickJsLoadedPlugin.create(
-        code = contentReader.readText(source, manifest.entry),
-        manifest = manifest,
-        host = host,
-    )
+    ): LoadedPlugin {
+        val code = contentReader.readText(source, manifest.entry)
+        // 让文档中的 `manifest: require("./plugin.json")` 形式可用
+        val manifestJson = runCatching { contentReader.readText(source, "plugin.json") }
+            .getOrDefault("{}")
+        return QuickJsLoadedPlugin.create(
+            code = code,
+            manifest = manifest,
+            host = host,
+            manifestJson = manifestJson,
+        )
+    }
 }
 
 class QuickJsLoadedPlugin private constructor(
@@ -101,15 +109,29 @@ class QuickJsLoadedPlugin private constructor(
         null
     }
 
+    @Volatile
+    private var closed = false
+
     override fun close() {
-        executor.submit {
-            try {
-                if (!quickjs.isClosed) quickjs.close()
-            } catch (_: Throwable) {
-                // 关闭失败不传播(幂等)
-            }
-        }.get()
-        executor.shutdown()
+        if (closed) return
+        synchronized(this) {
+            if (closed) return
+            closed = true
+        }
+        try {
+            // 不无限等待:插件若卡在原生执行中,超时后放弃并中断 dispatcher
+            executor.submit {
+                try {
+                    if (!quickjs.isClosed) quickjs.close()
+                } catch (_: Throwable) {
+                    // 关闭失败不传播(幂等)
+                }
+            }.get(5, TimeUnit.SECONDS)
+        } catch (_: Throwable) {
+            // 超时/拒绝执行:继续 shutdownNow,避免泄漏线程
+        } finally {
+            executor.shutdownNow()
+        }
     }
 
     companion object {
@@ -117,20 +139,36 @@ class QuickJsLoadedPlugin private constructor(
          * 创建 runtime 并完成三步初始化:绑定宿主函数 → 注入引擎引导脚本 → 执行插件代码(allbus.plugin 注册)。
          * 全程在插件专属单线程上。
          */
-        suspend fun create(code: String, manifest: BackendManifest, host: HostFunctions): QuickJsLoadedPlugin {
+        suspend fun create(
+            code: String,
+            manifest: BackendManifest,
+            host: HostFunctions,
+            manifestJson: String = "{}",
+        ): QuickJsLoadedPlugin {
             val executor = Executors.newSingleThreadExecutor { r -> Thread(r, "quickjs-${manifest.id.raw}") }
             val dispatcher = executor.asCoroutineDispatcher()
+            var runtime: QuickJs? = null
             try {
                 val plugin = withContext(dispatcher) {
                     val quickjs = QuickJs.create(jobDispatcher = dispatcher)
+                    runtime = quickjs
+                    // 沙箱资源上限:内存 64MB、JS 栈 1MB,避免插件一次分配拖垮进程
+                    quickjs.memoryLimit = 64L * 1024 * 1024
+                    quickjs.maxStackSize = 1024L * 1024
                     quickjs.bindHostFunctions(host)
+                    quickjs.evaluate<Unit>(
+                        "globalThis.__allbus_manifest_json = ${jsStringLiteral(manifestJson)};\n;undefined;\n",
+                        filename = "manifest.js",
+                    )
                     quickjs.evaluate<Unit>(ENGINE_BOOTSTRAP_JS + "\n;undefined;\n", filename = "engine-bootstrap.js")
                     quickjs.evaluate<Unit>(code + "\n;undefined;\n", filename = manifest.entry)
                     QuickJsLoadedPlugin(quickjs, dispatcher, executor, manifest)
                 }
                 return plugin
             } catch (e: Throwable) {
-                executor.shutdown()
+                // 加载失败也必须释放已创建的 native runtime,否则每次坏插件泄漏一个 runtime
+                runCatching { runtime?.close() }
+                executor.shutdownNow()
                 throw e
             }
         }
@@ -209,6 +247,12 @@ class QuickJsLoadedPlugin private constructor(
          */
         internal const val ENGINE_BOOTSTRAP_JS = """
 globalThis.__registry = null;
+globalThis.require = function (path) {
+  if (path === "./plugin.json" || path === "plugin.json") {
+    return JSON.parse(globalThis.__allbus_manifest_json || "{}");
+  }
+  throw new Error("require 仅支持 ./plugin.json: " + path);
+};
 globalThis.allbus = {
   plugin: function (def) { globalThis.__registry = def; }
 };
@@ -271,9 +315,10 @@ globalThis.__allbus_call = async function () {
       retryAfterMs = e.retryAfterMs;
     } else {
       var m = (e && e.message) ? String(e.message) : String(e);
-      if (m.indexOf("PLUGIN_ERROR:network:") === 0) { code = "network"; msg = m.slice(20); }
+      if (m.indexOf("PLUGIN_ERROR:network:") === 0) { code = "network"; msg = m.slice(21); }
       else if (m.indexOf("PLUGIN_ERROR:timeout:") === 0) { code = "network"; msg = m.slice(21); }
       else if (m.indexOf("PLUGIN_ERROR:allowlist:") === 0) { code = "parse"; msg = m.slice(23); }
+      else if (m.indexOf("PLUGIN_ERROR:invalid:") === 0) { code = "parse"; msg = m.slice(21); }
       else { msg = m; }
     }
     var err = { code: code, message: msg };

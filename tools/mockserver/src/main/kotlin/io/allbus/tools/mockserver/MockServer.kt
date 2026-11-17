@@ -87,7 +87,8 @@ fun Application.mockServerModule(state: MockState, fixtures: FixtureStore, laten
                 return@get call.respondJson(HttpStatusCode.NotFound, """{"error":"no such stop"}""")
             }
             val routeId = call.request.queryParameters["routeId"]
-            val limit = call.request.queryParameters["limit"]?.toIntOrNull()
+            // 负数/非法 limit 视为不限,避免 take(-1) 抛异常变 500
+            val limit = call.request.queryParameters["limit"]?.toIntOrNull()?.takeIf { it >= 0 }
             val routes = body.jsonArray("routes")
                 .filter { routeId == null || (it as? JsonObject)?.obj("route")?.strOf("id") == routeId }
                 .map { r ->
@@ -136,7 +137,9 @@ fun Application.mockServerModule(state: MockState, fixtures: FixtureStore, laten
             parsed?.strOf("fault")?.uppercase()?.let { f ->
                 runCatching { Fault.valueOf(f) }.getOrNull()?.let { state.fault.set(it) }
             }
-            parsed?.strOf("rate")?.toDoubleOrNull()?.let { state.rate = it.coerceIn(0.0, 1.0) }
+            parsed?.strOf("rate")?.toDoubleOrNull()
+                ?.takeUnless { it.isNaN() }
+                ?.let { state.rate = it.coerceIn(0.0, 1.0) }
             call.respondJson(
                 HttpStatusCode.OK,
                 """{"fault":"${state.fault.get().name.lowercase()}","rate":${state.rate}}""",

@@ -2,5 +2,8 @@
 <resources>
     <string name="station_title">Stop detail</string>
     <string name="station_favorite">Favorite stop</string>
-    <string name="station_no_arrivals">No arrivals at this stop</string>
+    <string name="station_unfavorite">Remove stop from favorites</string>
+        <string name="station_pin_widget">Pin to widget</string>
+    <string name="station_pinned">Pinned to widget</string>
+    <string name="station_no_widget">Add the widget to your home screen first</string>
 </resources>

@@ -41,6 +41,15 @@ class DirectionAssemblerSpec {
     }
 
     @Test
+    fun `fetchStops抛异常_归一为可重试Network`() = runTest {
+        val err = assembler.assemble(listOf(meta("d"))) {
+            throw IllegalStateException("adapter boom")
+        }.errorOrNull()
+        assertTrue(err is TransitError.Network)
+        assertTrue(err!!.message!!.contains("adapter boom"))
+    }
+
+    @Test
     fun `空方向列表_合法空`() = runTest {
         val out = assembler.assemble(emptyList()) { TransitOutcome.Ok(emptyList()) }
         assertTrue(out.getOrNull()!!.isEmpty())

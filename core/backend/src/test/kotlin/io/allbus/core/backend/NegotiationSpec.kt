@@ -26,6 +26,15 @@ class NegotiationSpec {
     }
 
     @Test
+    fun `minHostApi 高于宿主_Disabled`() {
+        val m = manifestOf(capabilities = setOf(Capability.NOTICES))
+            .copy(minHostApi = Negotiation.HOST_API + 1)
+        val state = Negotiation.negotiate(m)
+        assertTrue(state is BackendState.Disabled)
+        assertTrue((state as BackendState.Disabled).reason.contains("宿主 API"))
+    }
+
+    @Test
     fun `宿主能力子集_授予交集`() {
         val m = manifestOf(capabilities = Capability.entries.toSet())
         val hostCaps = setOf(Capability.ROUTE_CATALOG, Capability.STOP_ARRIVALS)

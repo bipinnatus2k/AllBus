@@ -29,8 +29,9 @@ class HistoryRepository(private val dao: SearchHistoryDao, private val clock: ()
     }
 
     suspend fun recordQuery(query: String) {
+        // refId 必须与删除键一致,否则同一条查询会无限累积重复行
         dao.deleteByRef("query", query)
-        dao.insert(SearchHistoryEntity(kind = "query", refId = null, name = query, ts = clock()))
+        dao.insert(SearchHistoryEntity(kind = "query", refId = query, name = query, ts = clock()))
     }
 
     suspend fun clear() = dao.clear()

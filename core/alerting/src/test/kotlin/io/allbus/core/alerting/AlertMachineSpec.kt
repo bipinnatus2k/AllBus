@@ -74,4 +74,16 @@ class AlertMachineSpec {
         val snapshot = arrivals(Arrival(eta = Eta.Text("末班车 22:30")))
         assertEquals(AlertDecision.KeepWatching, machine(lead = 5).decide(snapshot, null))
     }
+
+    @Test
+    fun `无vehicleId的EtaIn_跳过_避免重复通知`() {
+        val snapshot = arrivals(Arrival(eta = Eta.In(2)))
+        assertEquals(AlertDecision.KeepWatching, machine(lead = 5).decide(snapshot, null))
+    }
+
+    @Test
+    fun `已通知车消失且无替代_重置提醒`() {
+        val snapshot = arrivals(Arrival(vehicleId = VehicleId("v-2"), eta = Eta.In(9)))
+        assertEquals(AlertDecision.Rearm, machine(lead = 5).decide(snapshot, ruleNotifiedVehicleId = "v-1"))
+    }
 }

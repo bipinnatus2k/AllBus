@@ -7,7 +7,6 @@ import io.allbus.core.data.FavoriteRepository
 import io.allbus.core.data.HistoryRepository
 import io.allbus.core.data.PollKey
 import io.allbus.core.data.TransitClient
-import io.allbus.core.designsystem.semantic.stopRealtimeViews
 import io.allbus.core.model.DirectionId
 import io.allbus.core.model.Realtime
 import io.allbus.core.model.RouteDetail
@@ -15,12 +14,14 @@ import io.allbus.core.model.RouteId
 import io.allbus.core.model.RouteRealtime
 import io.allbus.core.model.TransitOutcome
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -47,7 +48,14 @@ class RouteDetailViewModel(
     private val detail = MutableStateFlow<TransitOutcome<RouteDetail>?>(null)
     private val direction = MutableStateFlow<DirectionId?>(null)
     private val favorite = MutableStateFlow(false)
-    private val now = MutableStateFlow(System.currentTimeMillis())
+    // 每秒时钟只在有订阅者时运行(WhileSubscribed),不随 VM 常驻
+    private val now = flow {
+        while (true) {
+            emit(System.currentTimeMillis())
+            delay(1_000)
+        }
+    }
+    private var detailJob: Job? = null
 
     private val realtime: StateFlow<Realtime<RouteRealtime>> = direction
         .flatMapLatest { d ->
@@ -60,7 +68,17 @@ class RouteDetailViewModel(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RouteDetailUiState())
 
     init {
-        viewModelScope.launch {
+        loadDetail()
+    }
+
+    /** 详情加载失败后的手动重试;取消上一次在途请求,避免重复写状态。 */
+    fun reloadDetail() {
+        loadDetail()
+    }
+
+    private fun loadDetail() {
+        detailJob?.cancel()
+        detailJob = viewModelScope.launch {
             when (val outcome = transit.route(routeId)) {
                 is TransitOutcome.Ok -> {
                     detail.value = outcome
@@ -69,12 +87,6 @@ class RouteDetailViewModel(
                     favorite.value = favorites.isFavorite(routeFavoriteKey(outcome.value.route.id))
                 }
                 is TransitOutcome.Err -> detail.value = outcome
-            }
-        }
-        viewModelScope.launch {
-            while (true) {
-                delay(1_000)
-                now.value = System.currentTimeMillis()
             }
         }
     }
@@ -95,12 +107,6 @@ class RouteDetailViewModel(
         }
     }
 
-    /** 有序站点 × 实时 join(纯函数 stopRealtimeViews)。 */
-    fun timelineViews(detail: RouteDetail, dir: DirectionId?, rt: Realtime<RouteRealtime>) =
-        stopRealtimeViews(
-            direction = detail.directions.firstOrNull { it.id == dir } ?: detail.directions.first(),
-            realtime = (rt as? Realtime.Ready)?.data,
-        )
-}
+    }
 
 fun routeFavoriteKey(id: RouteId) = "route:${id.raw}"

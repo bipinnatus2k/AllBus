@@ -3,7 +3,9 @@
     <!-- 到站角标 -->
     <string name="arrival_badge_minutes">%1$d 分钟</string>
     <string name="arrival_badge_at_stop">即将进站</string>
-    <string name="arrival_badge_stops_away">%1$d 站外</string>
+    <plurals name="arrival_badge_stops_away">
+        <item quantity="other">%1$d 站外</item>
+    </plurals>
     <string name="arrival_badge_no_info">—</string>
 
     <!-- 满载度(无障碍语义) -->
@@ -28,8 +30,12 @@
     <string name="error_backend">后端返回错误</string>
 
     <!-- 更新时间 -->
-    <string name="updated_seconds_ago">%1$d 秒前更新</string>
-    <string name="updated_minutes_ago">%1$d 分钟前更新</string>
+    <plurals name="updated_seconds_ago">
+        <item quantity="other">%1$d 秒前更新</item>
+    </plurals>
+    <plurals name="updated_minutes_ago">
+        <item quantity="other">%1$d 分钟前更新</item>
+    </plurals>
 
     <!-- 无障碍 -->
     <string name="cd_occupancy">载客量</string>

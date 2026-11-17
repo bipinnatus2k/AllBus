@@ -92,6 +92,34 @@ class StationDetailViewModelSpec {
     }
 
     @Test
+    fun `routeId 从 SavedStateHandle 透传到来站查询`() = runTest(dispatcher) {
+        val fake = FakeBackend(
+            fakeManifest(capabilities = setOf(Capability.STOP_ARRIVALS))
+                .copy(pollHintSeconds = mapOf(Capability.STOP_ARRIVALS to 60)),
+        )
+        var capturedRouteId: RouteId? = null
+        fake.arrivalsHandler = { stopId, routeId, _ ->
+            capturedRouteId = routeId
+            TransitOutcome.Ok(arrivals(stopId))
+        }
+        val vm = StationDetailViewModel(
+            transit = client(fake),
+            favorites = FavoriteRepository(FakeStopFavoriteDao()),
+            savedStateHandle = SavedStateHandle(mapOf("stopId" to "s1", "routeId" to "r-9")),
+        )
+
+        try {
+            vm.state.test {
+                awaitUntil { it.arrivals is Realtime.Ready }
+                assertEquals(RouteId("r-9"), capturedRouteId)
+                cancelAndIgnoreRemainingEvents()
+            }
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
+
+    @Test
     fun `manual refresh triggers an immediate poll`() = runTest(dispatcher) {
         val fake = FakeBackend(
             fakeManifest(capabilities = setOf(Capability.STOP_ARRIVALS))

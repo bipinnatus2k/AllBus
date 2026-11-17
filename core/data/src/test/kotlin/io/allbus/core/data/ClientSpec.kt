@@ -133,6 +133,35 @@ class ClientSpec {
     }
 
     @Test
+    fun `切换激活后端后_目录缓存不复用`() = runTest {
+        val a = fullBackend("a")
+        val b = fullBackend("b")
+        var active = "a"
+        val c = client(
+            a, b,
+            selector = BackendSelector { states ->
+                states.filterIsInstance<BackendState.Active>()
+                    .firstOrNull { it.manifest.id.raw == active }?.manifest?.id
+            },
+        )
+        c.routeCatalog()
+        active = "b"
+        c.routeCatalog()
+        assertEquals(1, a.catalogCalls)
+        assertEquals(1, b.catalogCalls)
+    }
+
+    @Test
+    fun `选择器指向已禁用后端_回退到第一个可用后端`() = runTest {
+        val good = fullBackend("good")
+        val disabled = FakeBackend(
+            fakeManifest(id = "disabled", capabilities = setOf(Capability.NOTICES), protocol = "allbus.transit/2"),
+        )
+        val c = client(good, disabled, selector = BackendSelector { BackendId("disabled") })
+        assertEquals(BackendId("good"), c.activeBackendId())
+    }
+
+    @Test
     fun `带query的目录_在缓存全量上过滤`() = runTest {
         val backend = fullBackend("only")
         val c = client(backend)

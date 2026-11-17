@@ -2,5 +2,8 @@
 <resources>
     <string name="station_title">站点详情</string>
     <string name="station_favorite">收藏站点</string>
-    <string name="station_no_arrivals">该站暂无到站信息</string>
+    <string name="station_unfavorite">取消收藏站点</string>
+        <string name="station_pin_widget">钉选到小组件</string>
+    <string name="station_pinned">已钉选到小组件</string>
+    <string name="station_no_widget">请先在桌面添加小组件</string>
 </resources>

@@ -14,12 +14,17 @@ fun main(args: Array<String>) {
     var i = 0
     while (i + 1 < args.size) {
         when (args[i]) {
-            "--port" -> args[i + 1].toIntOrNull()?.let { port = it }
-            "--host" -> host = args[i + 1]
-            "--latency" -> args[i + 1].toLongOrNull()?.let { latencyMs = it }
+            "--port" -> port = args[i + 1].toIntOrNull()?.takeIf { it in 1..65_535 }
+                ?: error("--port 非法: ${args[i + 1]}")
+            "--host" -> host = args[i + 1].takeIf { it.isNotBlank() }
+                ?: error("--host 不能为空")
+            "--latency" -> latencyMs = args[i + 1].toLongOrNull()?.takeIf { it >= 0 }
+                ?: error("--latency 非法: ${args[i + 1]}")
+            else -> error("未知参数: ${args[i]}")
         }
         i += 2
     }
+    if (i < args.size) error("参数缺少值: ${args[i]}")
 
     val state = MockState()
     val fixtures = FixtureStore()

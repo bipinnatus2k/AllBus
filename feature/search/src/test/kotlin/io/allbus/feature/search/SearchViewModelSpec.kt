@@ -64,18 +64,22 @@ class SearchViewModelSpec {
             awaitItem() // stateIn 初始值
 
             vm.onQueryChange("1")
+            runCurrent()
+            // 输入值立即回显(不等防抖);查询结果仍为空并显示搜索中
+            val typing = awaitItem()
+            assertEquals("1", typing.query)
+            assertTrue(typing.searching)
+            assertTrue(typing.results.isEmpty())
+
             advanceTimeBy(199)
             runCurrent()
-            // 防抖窗口内不查询 → 状态仍为初始(空 query/无结果)
-            assertEquals("", vm.state.value.query)
             assertTrue(vm.state.value.results.isEmpty())
 
             advanceTimeBy(2)
             runCurrent()
-            val searching = awaitItem()
-            assertTrue(searching.searching)
-
-            val ready = awaitItem()
+            // 中间 searching 态可能被 StateFlow 合并;等待最终结果
+            var ready = awaitItem()
+            while (ready.searching) ready = awaitItem()
             assertEquals("1", ready.query)
             assertEquals(listOf("1路", "10路"), ready.results.map(RouteSummary::name))
             assertTrue(!ready.searching)

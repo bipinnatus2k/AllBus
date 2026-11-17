@@ -7,11 +7,14 @@ import io.allbus.core.data.FavoriteRepository
 import io.allbus.core.data.PollKey
 import io.allbus.core.data.TransitClient
 import io.allbus.core.model.Realtime
+import io.allbus.core.model.RouteId
 import io.allbus.core.model.StopArrivals
 import io.allbus.core.model.StopId
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -29,13 +32,21 @@ class StationDetailViewModel(
 ) : ViewModel() {
 
     val stopId = StopId(savedStateHandle.get<String>("stopId") ?: "")
-    private val routeId: String? = savedStateHandle.get<String>("routeId")
+    val routeId: String? = savedStateHandle.get<String>("routeId")?.takeIf { it.isNotBlank() }
+    private val routeIdValue: RouteId? = routeId?.let(::RouteId)
 
     private val favorite = MutableStateFlow(false)
-    private val now = MutableStateFlow(System.currentTimeMillis())
+
+    // 每秒时钟只在有订阅者时运行(WhileSubscribed 生命周期),不随 VM 常驻
+    private val now = flow {
+        while (true) {
+            emit(System.currentTimeMillis())
+            delay(1_000)
+        }
+    }
 
     val state: StateFlow<StationDetailUiState> = kotlinx.coroutines.flow.combine(
-        transit.observeStopArrivals(stopId, routeId = null),
+        transit.observeStopArrivals(stopId, routeId = routeIdValue),
         favorite,
         now,
     ) { arrivals, fav, nowMs ->
@@ -46,16 +57,10 @@ class StationDetailViewModel(
         viewModelScope.launch {
             favorite.value = favorites.isFavorite("stop:${stopId.raw}")
         }
-        viewModelScope.launch {
-            while (true) {
-                kotlinx.coroutines.delay(1_000)
-                now.value = System.currentTimeMillis()
-            }
-        }
     }
 
     fun refresh() {
-        transit.refresh(PollKey.Arrivals(stopId, routeId = null))
+        transit.refresh(PollKey.Arrivals(stopId, routeId = routeIdValue))
     }
 
     fun toggleFavorite() {

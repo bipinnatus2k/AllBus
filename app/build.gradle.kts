@@ -127,7 +127,8 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             isDebuggable = false
             isJniDebuggable = false
-            signingConfig = if (localKeystore != null) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
+            // 无 keystore.properties 时保持未签名 release,绝不回退 debug 签名
+            if (localKeystore != null) signingConfig = signingConfigs.getByName("release")
             multiDexEnabled = true
         }
         debug {
@@ -149,14 +150,16 @@ android {
     }
     packaging {
         resources {
-            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += "META-INF/AL2.0"
+            excludes += "META-INF/LGPL2.1"
             excludes += "META-INF/INDEX.LIST"
-            excludes += "META-INF/**"
-            excludes += "okhttp3/**"
-            excludes += "kotlin/**"
-            excludes += "org/**"
-            excludes += "**.properties"
-            excludes += "**.bin"
+            excludes += "META-INF/*.SF"
+            excludes += "META-INF/*.RSA"
+            excludes += "META-INF/*.DSA"
+            excludes += "META-INF/DEPENDENCIES"
+            excludes += "META-INF/LICENSE*"
+            excludes += "META-INF/NOTICE*"
+            // 保留 META-INF/services(OkHttp/Ktor 的服务发现)与 Kotlin metadata
             excludes += "**/*.proto"
         }
     }

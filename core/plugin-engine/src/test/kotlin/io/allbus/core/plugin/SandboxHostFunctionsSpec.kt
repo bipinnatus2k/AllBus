@@ -59,6 +59,51 @@ class SandboxHostFunctionsSpec {
     }
 
     @Test
+    fun `空白名单_默认拒绝且不发起请求`() = runBlocking {
+        var networkTouched = false
+        val host = SandboxHostFunctions(
+            backendId = "t",
+            httpClient = client { networkTouched = true; respond("", HttpStatusCode.OK) },
+        )
+        val e = runCatching {
+            host.httpRequest(HostHttpRequest(url = "http://localhost:8080/v1"))
+        }.exceptionOrNull()
+        assertTrue(e is PluginHostException && e.kind == HostRejectKind.ALLOWLIST)
+        assertTrue(e!!.message!!.startsWith("PLUGIN_ERROR:allowlist:"))
+        assertTrue(!networkTouched)
+    }
+
+    @Test
+    fun `3xx返回给插件处理_不自动跟随`() = runBlocking {
+        var requests = 0
+        val host = SandboxHostFunctions(
+            backendId = "t",
+            httpClient = HttpClient(MockEngine {
+                requests++
+                respond("", HttpStatusCode.Found, headersOf("Location", "http://evil.example.com/"))
+            }) { followRedirects = false },
+            netAllowlist = listOf("http://localhost:8080/*"),
+        )
+        val resp = host.httpRequest(HostHttpRequest(url = "http://localhost:8080/redirect"))
+        assertEquals(302, resp.status)
+        assertEquals(1, requests)
+    }
+
+    @Test
+    fun `传输失败异常携带协议network前缀`() = runBlocking {
+        val host = SandboxHostFunctions(
+            backendId = "t",
+            httpClient = client { throw IllegalStateException("connection reset") },
+            netAllowlist = listOf("http://*/*"),
+        )
+        val e = runCatching {
+            host.httpRequest(HostHttpRequest(url = "http://localhost:8080/x"))
+        }.exceptionOrNull()
+        assertTrue(e is PluginHostException && e.kind == HostRejectKind.NETWORK)
+        assertTrue(e!!.message!!.startsWith("PLUGIN_ERROR:network:"))
+    }
+
+    @Test
     fun `4xx与5xx不抛_仅传输失败抛NETWORK`() = runBlocking {
         val host = SandboxHostFunctions(
             backendId = "t",
@@ -69,6 +114,7 @@ class SandboxHostFunctionsSpec {
                     else -> throw IllegalStateException("connection reset")
                 }
             },
+            netAllowlist = listOf("http://*/*"),
         )
         assertEquals(404, host.httpRequest(HostHttpRequest(url = "http://x/404")).status)
         assertEquals(500, host.httpRequest(HostHttpRequest(url = "http://x/500")).status)
@@ -85,6 +131,7 @@ class SandboxHostFunctionsSpec {
                 respond("", HttpStatusCode.OK)
             },
             defaultTimeoutMs = 50,
+            netAllowlist = listOf("http://*/*"),
         )
         val e = runCatching { host.httpRequest(HostHttpRequest(url = "http://slow/")) }.exceptionOrNull()
         assertTrue(e is PluginHostException && e.kind == HostRejectKind.TIMEOUT)

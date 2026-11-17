@@ -9,13 +9,15 @@ import io.allbus.core.model.StopArrivals
 import io.allbus.core.model.StopId
 import io.allbus.core.model.StopSummary
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 小组件缓存投影:领域 → 可序列化投影(纯函数,JVM 可测)。 */
 class WidgetCacheDataSpec {
 
     @Test
-    fun `projects first arrival badge for each route and caps at three`() {
+    fun `projects structured ETA for each route and caps at three`() {
         val snapshot = StopArrivals(
             stop = StopSummary(StopId("s1"), "中心站"),
             routes = listOf(
@@ -26,20 +28,24 @@ class WidgetCacheDataSpec {
             ),
         )
 
-        val data = WidgetCacheData.fromDomain(snapshot, fetchedAt = 100L)
+        val data = WidgetCacheData.fromDomain(snapshot, routeId = "r-1", fetchedAt = 100L)
 
         assertEquals("s1", data.stopId)
+        assertEquals("r-1", data.routeId)
         assertEquals("中心站", data.stopName)
         assertEquals(100L, data.fetchedAt)
         assertEquals(3, data.lines.size)
         assertEquals(
-            listOf("1路" to "4 分钟", "2路" to "即将进站", "3路" to "即将到站"),
-            data.lines.map { it.routeName to it.badge },
+            listOf("1路", "2路", "3路"),
+            data.lines.map { it.routeName },
         )
+        assertEquals(4, data.lines[0].etaMinutes)
+        assertTrue(data.lines[1].atStop)
+        assertEquals("即将到站", data.lines[2].text)
     }
 
     @Test
-    fun `route without arrival falls back to no info`() {
+    fun `route without arrival leaves all ETA fields empty`() {
         val snapshot = StopArrivals(
             stop = StopSummary(StopId("s1"), "中心站"),
             routes = listOf(
@@ -51,7 +57,13 @@ class WidgetCacheDataSpec {
             ),
         )
 
-        assertEquals("无信息", WidgetCacheData.fromDomain(snapshot, 0L).lines.single().badge)
+        val line = WidgetCacheData.fromDomain(snapshot, routeId = null, fetchedAt = 0L).lines.single()
+
+        assertEquals("1路", line.routeName)
+        assertNull(line.etaMinutes)
+        assertNull(line.scheduledAtEpochMs)
+        assertNull(line.text)
+        assertEquals(false, line.atStop)
     }
 
     private fun route(id: String, name: String, eta: Eta) = RouteArrivals(

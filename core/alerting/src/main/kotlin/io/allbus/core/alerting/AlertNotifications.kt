@@ -49,9 +49,11 @@ object AlertNotifications {
         contentIntent: PendingIntent?,
     ) {
         if (!canNotify(context)) return
+        ensureChannel(context)
+        val notificationId = notificationId(ruleId)
         val stopAction = PendingIntent.getBroadcast(
             context,
-            ruleId.toInt(),
+            notificationId,
             Intent(context, AlertActionReceiver::class.java).setAction(ACTION_STOP).putExtra("ruleId", ruleId),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -64,8 +66,11 @@ object AlertNotifications {
             .setContentIntent(contentIntent)
             .addAction(0, context.getString(R.string.alert_notification_stop), stopAction)
             .build()
-        context.getSystemService(NotificationManager::class.java).notify(ruleId.toInt(), notification)
+        context.getSystemService(NotificationManager::class.java).notify(notificationId, notification)
     }
+
+    /** 规则通知 id 与前台 Service(42)及彼此隔离。 */
+    fun notificationId(ruleId: Long): Int = 1_000 + (ruleId % 100_000).toInt()
 }
 
 /** 「停止提醒」动作接收器:禁用对应规则并撤销通知。 */
@@ -74,11 +79,18 @@ class AlertActionReceiver : BroadcastReceiver() {
         if (intent.action != AlertNotifications.ACTION_STOP) return
         val ruleId = intent.getLongExtra("ruleId", -1)
         if (ruleId <= 0) return
+        val pending = goAsync()
         val db = io.allbus.core.database.AllBusDatabase.create(context)
         CoroutineScope(Dispatchers.IO).launch {
-            val rule = db.alertRuleDao().byId(ruleId)
-            if (rule != null) db.alertRuleDao().upsert(rule.copy(enabled = false))
-            context.getSystemService(NotificationManager::class.java).cancel(ruleId.toInt())
+            try {
+                val rule = db.alertRuleDao().byId(ruleId)
+                if (rule != null) db.alertRuleDao().upsert(rule.copy(enabled = false))
+                context.getSystemService(NotificationManager::class.java)
+                    .cancel(AlertNotifications.notificationId(ruleId))
+            } finally {
+                db.close()
+                pending.finish()
+            }
         }
     }
 }

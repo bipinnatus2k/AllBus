@@ -19,9 +19,17 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 
 /** 宿主函数拒绝原因(经 PLUGIN_ERROR: 前缀归一到协议错误码)。 */
-enum class HostRejectKind { NETWORK, TIMEOUT, ALLOWLIST }
+enum class HostRejectKind(val wire: String) {
+    NETWORK("network"),
+    TIMEOUT("timeout"),
+    ALLOWLIST("allowlist"),
+    INVALID("invalid"),
+}
 
-class PluginHostException(val kind: HostRejectKind, message: String) : Exception(message)
+class PluginHostException(
+    val kind: HostRejectKind,
+    message: String,
+) : Exception("PLUGIN_ERROR:${kind.wire}:$message")
 
 /**
  * 沙箱宿主函数实现:插件唯一 I/O 面。
@@ -42,7 +50,8 @@ class SandboxHostFunctions(
 ) : HostFunctions {
 
     override suspend fun httpRequest(spec: HostHttpRequest): HostHttpResponse {
-        if (netAllowlist.isNotEmpty() && netAllowlist.none { globMatches(it, spec.url) }) {
+        // 空白名单 = deny-all(插件必须显式声明 net);这是沙箱的默认拒绝策略
+        if (netAllowlist.none { globMatches(it, spec.url) }) {
             throw PluginHostException(
                 HostRejectKind.ALLOWLIST,
                 "URL 不在网络白名单内: ${spec.url}(白名单: $netAllowlist)",
@@ -64,6 +73,8 @@ class SandboxHostFunctions(
 
     private suspend fun execute(spec: HostHttpRequest): HostHttpResponse {
         val response = httpClient.request(spec.url) {
+            // 重定向可绕过初始 URL 的白名单校验;PluginLoader 的 HttpClient 必须配置
+            // followRedirects = false(见 :app / :widget 组合根),让 3xx 原样返回给插件。
             this.method = httpMethodOf(spec.method)
             spec.headers.forEach { (k, v) -> header(k, v) }
             if (spec.body != null) setBody(spec.body)
@@ -82,7 +93,7 @@ class SandboxHostFunctions(
 
     override suspend fun hmacSha256(secretName: String, data: ByteArray): ByteArray {
         val secret = secrets[secretName]
-            ?: throw PluginHostException(HostRejectKind.ALLOWLIST, "未知密钥名: $secretName")
+            ?: throw PluginHostException(HostRejectKind.INVALID, "未知密钥名: $secretName")
         val mac = Mac.getInstance("HmacSHA256")
         mac.init(SecretKeySpec(secret.toByteArray(Charsets.UTF_8), "HmacSHA256"))
         return mac.doFinal(data)
@@ -96,11 +107,13 @@ class SandboxHostFunctions(
             manifest: BackendManifest,
             httpClient: HttpClient,
             secrets: Map<String, String> = emptyMap(),
+            logSink: (HostLogLevel, String) -> Unit = { _, _ -> },
         ): SandboxHostFunctions = SandboxHostFunctions(
             backendId = manifest.id.raw,
             httpClient = httpClient,
             secrets = secrets,
             netAllowlist = manifest.netAllowlist,
+            logSink = logSink,
         )
     }
 }

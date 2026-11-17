@@ -56,11 +56,4 @@ class StopTimelineLogicTest {
         assertTrue(views.all { it.buses.isEmpty() })
     }
 
-    @Test
-    fun `临近标签_AT_STOP或两分钟内`() {
-        assertTrue(busProximityLabel(bus("v", 2, status = VehicleStatus.AT_STOP), seq = 2) == "at_stop")
-        assertTrue(busProximityLabel(bus("v", 2, eta = Eta.AtStop), seq = 2) == "at_stop")
-        assertTrue(busProximityLabel(bus("v", 3, eta = Eta.In(1)), seq = 3) == "imminent")
-        assertEquals(null, busProximityLabel(bus("v", 5), seq = 3))
     }
-}

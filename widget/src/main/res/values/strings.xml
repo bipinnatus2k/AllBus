@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_no_pin">暂无钉选站点</string>
+    <string name="widget_no_arrivals">暂无到站</string>
+    <string name="widget_refresh">刷新</string>
+    <string name="widget_minutes">%1$d 分钟</string>
+    <string name="widget_at_stop">即将进站</string>
+    <string name="widget_no_info">无信息</string>
+</resources>

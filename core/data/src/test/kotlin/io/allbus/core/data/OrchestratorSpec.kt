@@ -20,6 +20,7 @@ import io.allbus.core.testing.FakeBackend
 import io.allbus.core.testing.FakeStreamingArrivalsBackend
 import io.allbus.core.testing.fakeManifest
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -62,6 +63,19 @@ class OrchestratorSpec {
             val ready = awaitItem() as Realtime.Ready<StopArrivals>
             assertEquals("s-1", ready.data.stop.id.raw)
             assertEquals(0, backend.pollFallbackCalls) // 未走轮询
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `推模式_手动刷新触发重新订阅`() = runTest {
+        val backend = FakeStreamingArrivalsBackend(fakeManifest(capabilities = setOf(Capability.STOP_ARRIVALS)))
+        orchestrator.stopArrivals(backend, StopArrivalsQuery(StopId("s-1")), policy).test {
+            runCurrent()
+            assertEquals(1, backend.observations)
+            orchestrator.refresh(PollKey.Arrivals(StopId("s-1")))
+            runCurrent()
+            assertEquals(2, backend.observations)
             cancelAndIgnoreRemainingEvents()
         }
     }

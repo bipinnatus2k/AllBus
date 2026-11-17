@@ -22,6 +22,7 @@ import io.allbus.core.model.TransitOutcome
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.emitAll
 
 /** 测试 manifest 构造器。 */
 fun fakeManifest(
@@ -95,13 +96,17 @@ class FakeBackend(manifest: BackendManifest) : AbstractBackend(manifest) {
 class FakeStreamingArrivalsBackend(manifest: BackendManifest) : AbstractBackend(manifest), StopArrivalsStreaming {
     private val flow = MutableSharedFlow<TransitOutcome<StopArrivals>>(extraBufferCapacity = 1, replay = 0)
     var pollFallbackCalls = 0
+    var observations = 0
 
     fun emitArrivals(outcome: TransitOutcome<StopArrivals>) {
         flow.tryEmit(outcome)
     }
 
     override fun observeStopArrivals(query: StopArrivalsQuery): Flow<TransitOutcome<StopArrivals>> =
-        flow.asSharedFlow()
+        kotlinx.coroutines.flow.flow {
+            observations++
+            emitAll(flow.asSharedFlow())
+        }
 
     override suspend fun stopArrivals(stopId: StopId, routeId: RouteId?, limit: Int?): TransitOutcome<StopArrivals> {
         pollFallbackCalls++

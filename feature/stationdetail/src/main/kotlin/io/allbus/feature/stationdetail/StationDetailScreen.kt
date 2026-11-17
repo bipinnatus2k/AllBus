@@ -4,66 +4,108 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.allbus.core.designsystem.semantic.ArrivalCard
 import io.allbus.core.designsystem.semantic.RealtimeStateView
 import io.allbus.core.model.Realtime
+import io.allbus.core.model.StopSummary
+import kotlinx.coroutines.launch
 
-/** 站点到站屏:统一 Realtime 状态壳 + ArrivalCard 列表。 */
+/** 站点到站屏:统一 Realtime 状态壳 + ArrivalCard 列表 + 下拉刷新 + 钉选小组件。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StationDetailScreen(viewModel: StationDetailViewModel) {
+fun StationDetailScreen(
+    viewModel: StationDetailViewModel,
+    onPinToWidget: suspend (StopSummary, String?) -> Boolean,
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val pinnedText = stringResource(R.string.station_pinned)
+    val noWidgetText = stringResource(R.string.station_no_widget)
+    val stop = (state.arrivals as? Realtime.Ready)?.data?.stop
+    val refreshing = (state.arrivals as? Realtime.Ready)?.refreshing == true
+
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             CenterAlignedTopAppBar(
                 title = {
-                    val name = (state.arrivals as? Realtime.Ready)?.data?.stop?.name
-                    Text(name ?: stringResource(R.string.station_title))
+                    Text(stop?.name ?: stringResource(R.string.station_title))
                 },
                 actions = {
+                    IconButton(
+                        enabled = stop != null,
+                        onClick = {
+                            val target = stop ?: return@IconButton
+                            scope.launch {
+                                val pinned = onPinToWidget(target, viewModel.routeId)
+                                snackbarHostState.showSnackbar(if (pinned) pinnedText else noWidgetText)
+                            }
+                        },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Place,
+                            contentDescription = stringResource(R.string.station_pin_widget),
+                        )
+                    }
                     IconButton(onClick = viewModel::toggleFavorite) {
                         Icon(
                             imageVector = if (state.favorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                            contentDescription = stringResource(R.string.station_favorite),
+                            contentDescription = stringResource(
+                                if (state.favorite) R.string.station_unfavorite else R.string.station_favorite,
+                            ),
                         )
                     }
                 },
             )
         },
     ) { padding ->
-        RealtimeStateView(
-            state = state.arrivals,
-            nowMs = state.nowMs,
-            onRetry = viewModel::refresh,
-            emptyText = stringResource(R.string.station_no_arrivals),
-            modifier = Modifier.padding(padding),
-            readyContent = { arrivals, _ ->
-                LazyColumn(Modifier.fillMaxSize()) {
-                    arrivals.routes.forEach { routeArrivals ->
-                        items(
-                            routeArrivals.arrivals,
-                            key = { (it.vehicleId?.raw ?: "walk") + it.eta.hashCode() },
-                        ) { arrival ->
-                            ArrivalCard(arrival = arrival, routeLabel = routeArrivals.route.name)
+        PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = viewModel::refresh,
+            modifier = Modifier.padding(padding).fillMaxSize(),
+        ) {
+            RealtimeStateView(
+                state = state.arrivals,
+                nowMs = state.nowMs,
+                onRetry = viewModel::refresh,
+                modifier = Modifier.fillMaxWidth(),
+                readyContent = { arrivals, _ ->
+                    LazyColumn(Modifier.fillMaxSize()) {
+                        arrivals.routes.forEach { routeArrivals ->
+                            itemsIndexed(
+                                routeArrivals.arrivals,
+                                key = { index, arrival ->
+                                    "${routeArrivals.route.id.raw}:${arrival.vehicleId?.raw ?: "idx"}:$index"
+                                },
+                            ) { _, arrival ->
+                                ArrivalCard(arrival = arrival, routeLabel = routeArrivals.route.name)
+                            }
                         }
                     }
-                }
-            },
-        )
+                },
+            )
+        }
     }
 }

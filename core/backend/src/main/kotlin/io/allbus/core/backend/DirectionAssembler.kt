@@ -6,6 +6,7 @@ import io.allbus.core.model.StopOnRoute
 import io.allbus.core.model.TransitError
 import io.allbus.core.model.TransitOutcome
 import java.time.LocalTime
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -34,7 +35,18 @@ class DirectionAssembler {
         fetchStops: suspend (DirectionId) -> TransitOutcome<List<StopOnRoute>>,
     ): TransitOutcome<List<RouteDirection>> = coroutineScope {
         val results: List<TransitOutcome<List<StopOnRoute>>> = directions
-            .map { d -> async { fetchStops(d.id) } }
+            .map { d ->
+                async {
+                    try {
+                        fetchStops(d.id)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // 适配器异常归一为可重试 Network,不让异常穿过接缝
+                        TransitOutcome.Err(TransitError.Network(message = e.message))
+                    }
+                }
+            }
             .awaitAll()
         val firstError = results.firstOrNull { it is TransitOutcome.Err }
         if (firstError != null) {

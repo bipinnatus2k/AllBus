@@ -2,6 +2,7 @@ package io.allbus.core.model
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RefreshPolicySpec {
@@ -22,6 +23,15 @@ class RefreshPolicySpec {
         assertEquals(240_000L, p.backoffFor(3))
         assertEquals(300_000L, p.backoffFor(4))
         assertEquals(300_000L, p.backoffFor(10))
+    }
+
+    @Test
+    fun `极端重试次数不溢出且封顶`() {
+        val p = RefreshPolicy(initialBackoffMs = 30_000, maxBackoffMs = 300_000)
+        assertEquals(300_000L, p.backoffFor(49))
+        assertEquals(300_000L, p.backoffFor(1_000))
+        assertEquals(300_000L, p.backoffFor(Int.MAX_VALUE))
+        assertTrue(p.backoffFor(63) > 0)
     }
 
     @Test

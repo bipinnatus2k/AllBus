@@ -5,7 +5,7 @@
   "protocol": "allbus.transit/1",
   "capabilities": ["route_catalog", "route_detail", "stop_arrivals", "route_realtime", "stop_search", "notices"],
   "pollHintSeconds": { "stop_arrivals": 10, "route_realtime": 15 },
-  "net": ["http://*:8080/*"],
+  "net": ["http://localhost:8080/*", "http://10.0.2.2:8080/*", "http://192.168.*:8080/*"],
   "settings": [
     { "key": "endpoint", "title": "API 地址", "kind": "ENDPOINT", "required": true, "default": "http://localhost:8080" }
   ],

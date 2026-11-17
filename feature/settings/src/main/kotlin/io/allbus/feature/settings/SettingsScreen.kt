@@ -20,6 +20,8 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,14 +35,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.allbus.core.alerting.AlertMonitorWorker
 import io.allbus.core.alerting.startArrivalAlertService
 import io.allbus.core.alerting.stopArrivalAlertService
+import io.allbus.core.backend.BackendManifest
 import io.allbus.core.backend.BackendState
+import io.allbus.core.backend.SettingKind
+import io.allbus.core.backend.SettingSpec
 import io.allbus.core.database.AlertRuleEntity
 
 /** 设置屏:后端管理 + 到站提醒规则(docs/architecture.md §10/§12)。 */
@@ -49,9 +58,25 @@ import io.allbus.core.database.AlertRuleEntity
 fun SettingsScreen(viewModel: SettingsViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    val installPluginLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri -> uri?.let(viewModel::installPlugin) }
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { }
+
+    LaunchedEffect(Unit) {
+        viewModel.events.collect { event ->
+            val text = when (event) {
+                is SettingsEvent.PluginInstalled ->
+                    context.getString(R.string.settings_install_success, event.id)
+                is SettingsEvent.PluginInstallFailed ->
+                    context.getString(R.string.settings_install_failed, event.reason)
+            }
+            snackbarHostState.showSnackbar(text)
+        }
+    }
     val requestNotificationsIfNeeded = {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
@@ -61,28 +86,78 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
         }
     }
 
-    // 有启用规则时保持前台 Service(细轮询);全部停用/删除后停止。
+    // 空闲期走 15 分钟 WorkManager 粗轮询;窗口内有车时由 Worker 拉起前台 Service。
     LaunchedEffect(state.alertRules.any { it.enabled }) {
-        if (state.alertRules.any { it.enabled }) startArrivalAlertService(context)
-        else stopArrivalAlertService(context)
+        if (state.alertRules.any { it.enabled }) {
+            AlertMonitorWorker.schedule(context)
+            // Activity 在前台时允许启动 FGS;Service 空闲时会自行 stopSelf
+            startArrivalAlertService(context)
+        } else {
+            AlertMonitorWorker.cancel(context)
+            stopArrivalAlertService(context)
+        }
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = { CenterAlignedTopAppBar(title = { Text(stringResource(R.string.settings_title)) }) },
     ) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
             item {
                 Text(stringResource(R.string.settings_backends), style = MaterialTheme.typography.titleMedium)
             }
-            items(state.backends, key = { it::class.simpleName + (it as? BackendState.Active)?.manifest?.id?.raw }) { item ->
+            items(
+                state.backends,
+                key = { item ->
+                    when (item) {
+                        is BackendState.Active -> "active:${item.manifest.id.raw}"
+                        is BackendState.Disabled -> "disabled:${item.id.raw}"
+                    }
+                },
+            ) { item ->
                 BackendCard(
                     item = item,
                     active = when (item) {
                         is BackendState.Active -> item.manifest.id.raw == state.activeId
                         is BackendState.Disabled -> false
                     },
+                    configValues = (item as? BackendState.Active)
+                        ?.let { state.configs[it.manifest.id.raw] }
+                        .orEmpty(),
                     onActivate = { item.let { if (it is BackendState.Active) viewModel.activate(it.manifest.id.raw) } },
+                    onSaveConfig = viewModel::saveConfig,
                 )
+            }
+
+            item {
+                Text(
+                    stringResource(R.string.settings_plugins_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(top = 24.dp),
+                )
+            }
+            items(state.pluginToggles, key = { "plugin:${it.id}" }) { toggle ->
+                PluginToggleCard(
+                    toggle = toggle,
+                    onEnabledChange = { enabled -> viewModel.setPluginEnabled(toggle.id, enabled) },
+                )
+            }
+            item {
+                Button(
+                    onClick = {
+                        installPluginLauncher.launch(
+                            arrayOf(
+                                "application/zip",
+                                "application/x-zip-compressed",
+                                "application/octet-stream",
+                                "*/*",
+                            ),
+                        )
+                    },
+                    modifier = Modifier.padding(top = 8.dp).testTag("settings/install-plugin"),
+                ) {
+                    Text(stringResource(R.string.settings_install_plugin))
+                }
             }
 
             item {
@@ -112,7 +187,13 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
 }
 
 @Composable
-private fun BackendCard(item: BackendState, active: Boolean, onActivate: () -> Unit) {
+private fun BackendCard(
+    item: BackendState,
+    active: Boolean,
+    configValues: Map<String, String>,
+    onActivate: () -> Unit,
+    onSaveConfig: (BackendManifest, Map<String, String>) -> Unit,
+) {
     Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Column(Modifier.padding(12.dp)) {
             when (item) {
@@ -151,6 +232,29 @@ private fun BackendCard(item: BackendState, active: Boolean, onActivate: () -> U
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    if (item.manifest.settings.isNotEmpty()) {
+                        var local by remember(item.manifest.id.raw, configValues) {
+                            mutableStateOf(configValues)
+                        }
+                        Text(
+                            stringResource(R.string.settings_config_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.padding(top = 12.dp),
+                        )
+                        item.manifest.settings.forEach { spec ->
+                            SettingField(
+                                spec = spec,
+                                value = local[spec.key] ?: spec.default.orEmpty(),
+                                onValueChange = { value -> local = local + (spec.key to value) },
+                            )
+                        }
+                        Button(
+                            onClick = { onSaveConfig(item.manifest, local) },
+                            modifier = Modifier.padding(top = 8.dp).testTag("settings/config-save"),
+                        ) {
+                            Text(stringResource(R.string.settings_save_config))
+                        }
+                    }
                 }
                 is BackendState.Disabled -> {
                     Text(item.id.raw, style = MaterialTheme.typography.titleMedium)
@@ -162,6 +266,55 @@ private fun BackendCard(item: BackendState, active: Boolean, onActivate: () -> U
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PluginToggleCard(toggle: PluginToggle, onEnabledChange: (Boolean) -> Unit) {
+    val cd = stringResource(R.string.settings_plugin_toggle, toggle.id)
+    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Row(Modifier.fillMaxWidth().padding(12.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(toggle.id, style = MaterialTheme.typography.bodyLarge)
+            }
+            Switch(
+                checked = toggle.enabled,
+                onCheckedChange = onEnabledChange,
+                modifier = Modifier
+                    .testTag("settings/plugin-toggle")
+                    .semantics { contentDescription = cd },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingField(spec: SettingSpec, value: String, onValueChange: (String) -> Unit) {
+    when (spec.kind) {
+        SettingKind.TOGGLE -> Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            Text(spec.title, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            Switch(checked = value.toBoolean(), onCheckedChange = { onValueChange(it.toString()) })
+        }
+        SettingKind.SECRET, SettingKind.PASSWORD -> OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            label = { Text(spec.title) },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        )
+        SettingKind.ENDPOINT, SettingKind.TEXT -> OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            label = { Text(spec.title + if (spec.required) " *" else "") },
+            singleLine = true,
+            keyboardOptions = if (spec.kind == SettingKind.ENDPOINT) {
+                KeyboardOptions(keyboardType = KeyboardType.Uri)
+            } else {
+                KeyboardOptions.Default
+            },
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        )
     }
 }
 
@@ -226,7 +379,12 @@ private fun AlertRuleCard(
                     Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            Switch(checked = rule.enabled, onCheckedChange = onEnabledChange)
+            val toggleCd = stringResource(R.string.settings_alert_toggle, rule.stopId)
+            Switch(
+                checked = rule.enabled,
+                onCheckedChange = onEnabledChange,
+                modifier = Modifier.semantics { contentDescription = toggleCd },
+            )
             TextButton(onClick = onDelete) { Text(stringResource(R.string.settings_alert_delete)) }
         }
     }

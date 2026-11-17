@@ -91,6 +91,8 @@ class MockServerSpec {
 
         val (_, limited) = client.getJson("/v1/stops/s-001/arrivals?limit=2")
         assertEquals(2, limited.arr("routes")[0].jsonObject.arr("arrivals").size)
+        // 负数 limit 视为不限,不能把 take(-1) 抛成 500
+        assertEquals(HttpStatusCode.OK, client.getJson("/v1/stops/s-001/arrivals?limit=-1").first)
 
         assertEquals(HttpStatusCode.NotFound, client.getJson("/v1/stops/s-999/arrivals").first)
     }

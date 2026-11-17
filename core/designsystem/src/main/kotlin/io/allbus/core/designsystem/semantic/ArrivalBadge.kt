@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -72,7 +73,7 @@ fun ArrivalBadge(
         ArrivalBadgeSpec.AtStop -> stringResource(R.string.arrival_badge_at_stop)
         is ArrivalBadgeSpec.Scheduled -> spec.time.format(scheduledFormatter)
         is ArrivalBadgeSpec.Text -> spec.raw
-        is ArrivalBadgeSpec.StopsAway -> stringResource(R.string.arrival_badge_stops_away, spec.stops)
+        is ArrivalBadgeSpec.StopsAway -> pluralStringResource(R.plurals.arrival_badge_stops_away, spec.stops, spec.stops)
         ArrivalBadgeSpec.Dash -> stringResource(R.string.arrival_badge_no_info)
     }
     val cd = stringResource(R.string.cd_arrival_badge)
@@ -82,7 +83,7 @@ fun ArrivalBadge(
             .background(bg, MaterialTheme.shapes.small)
             .padding(horizontal = 8.dp, vertical = 4.dp)
             .testTag("arrival/badge")
-            .semantics { contentDescription = cd },
+            .semantics { contentDescription = "$cd $text" },
         style = MaterialTheme.typography.labelMedium,
         fontWeight = FontWeight.SemiBold,
         color = fg,

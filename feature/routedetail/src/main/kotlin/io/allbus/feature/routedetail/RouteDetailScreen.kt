@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -14,6 +16,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -21,6 +24,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.allbus.core.designsystem.semantic.DirectionSwitcher
+import io.allbus.core.designsystem.semantic.ErrorState
 import io.allbus.core.designsystem.semantic.RealtimeStateView
 import io.allbus.core.designsystem.semantic.StopTimeline
 import io.allbus.core.designsystem.semantic.stopRealtimeViews
@@ -48,7 +52,9 @@ fun RouteDetailScreen(
                     IconButton(onClick = viewModel::toggleFavorite) {
                         Icon(
                             imageVector = if (state.favorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                            contentDescription = stringResource(R.string.route_favorite),
+                            contentDescription = stringResource(
+                                if (state.favorite) R.string.route_unfavorite else R.string.route_favorite,
+                            ),
                         )
                     }
                 },
@@ -56,10 +62,10 @@ fun RouteDetailScreen(
         },
     ) { padding ->
         when (val detail = state.detail) {
-            is TransitOutcome.Err -> Text(
-                errorText(detail.error),
+            is TransitOutcome.Err -> ErrorState(
+                message = errorText(detail.error),
+                onRetry = viewModel::reloadDetail,
                 modifier = Modifier.padding(padding).padding(16.dp),
-                color = MaterialTheme.colorScheme.error,
             )
             is TransitOutcome.Ok -> RouteDetailContent(
                 detail = detail.value,
@@ -84,28 +90,39 @@ private fun RouteDetailContent(
     modifier: Modifier = Modifier,
 ) {
     val dir = state.directionId ?: detail.directions.first().id
-    Column(modifier = modifier.fillMaxSize()) {
-        DirectionSwitcher(
-            directions = detail.directions,
-            selected = dir,
-            onSelect = onDirectionSelect,
-            modifier = Modifier.padding(16.dp),
-        )
-        RealtimeStateView(
-            state = state.realtime,
-            nowMs = state.nowMs,
-            onRetry = onRefresh,
-            modifier = Modifier.fillMaxWidth(),
-            readyContent = { realtime, _ ->
-                StopTimeline(
-                    direction = detail.directions.first { it.id == dir },
-                    realtimeViews = stopRealtimeViews(
+    val refreshing = (state.realtime as? Realtime.Ready)?.refreshing == true
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = onRefresh,
+        modifier = modifier.fillMaxSize(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState()),
+        ) {
+            DirectionSwitcher(
+                directions = detail.directions,
+                selected = dir,
+                onSelect = onDirectionSelect,
+                modifier = Modifier.padding(16.dp),
+            )
+            RealtimeStateView(
+                state = state.realtime,
+                nowMs = state.nowMs,
+                onRetry = onRefresh,
+                modifier = Modifier.fillMaxWidth(),
+                readyContent = { realtime, _ ->
+                    StopTimeline(
                         direction = detail.directions.first { it.id == dir },
-                        realtime = realtime,
-                    ),
-                    onStopClick = { stopId -> onStopClick(stopId, detail.route.id) },
-                )
-            },
-        )
+                        realtimeViews = stopRealtimeViews(
+                            direction = detail.directions.first { it.id == dir },
+                            realtime = realtime,
+                        ),
+                        onStopClick = { stopId -> onStopClick(stopId, detail.route.id) },
+                    )
+                },
+            )
+        }
     }
 }

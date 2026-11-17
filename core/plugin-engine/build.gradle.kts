@@ -10,8 +10,8 @@ dependencies {
     implementation(libs.quickjs.kt)
     implementation(platform(libs.ktor.bom))
     implementation(libs.ktor.client.core)
-    implementation(libs.ktor.client.mock)
     implementation(libs.kotlinx.serialization.json)
+    testImplementation(libs.ktor.client.mock)
     testImplementation(project(":fixtures"))
 }
 

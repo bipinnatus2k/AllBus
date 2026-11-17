@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+
+    <!-- debug 构建允许 LAN 明文,便于连接本机 mockserver(192.168.x.x) -->
+    <base-config cleartextTrafficPermitted="true" />
+
+</network-security-config>

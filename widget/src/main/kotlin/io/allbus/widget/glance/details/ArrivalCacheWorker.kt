@@ -5,17 +5,35 @@ import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import io.allbus.core.database.AllBusDatabase
 import io.allbus.core.database.ArrivalCacheEntity
+import io.allbus.core.model.Realtime
 import io.allbus.core.model.RouteId
+import io.allbus.core.model.StopArrivals
 import io.allbus.core.model.StopId
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
+
+/** 小组件取数的领域状态(纯函数,便于 JVM 测试)。 */
+internal sealed interface WidgetFetch {
+    data class Ready(val snapshot: StopArrivals) : WidgetFetch
+    data object Empty : WidgetFetch
+    data class Failure(val retryable: Boolean) : WidgetFetch
+}
+
+/** Loading 之外的首个状态即本次结果;Loading 不应被当作终态。 */
+internal fun Realtime<StopArrivals>.toWidgetFetch(): WidgetFetch = when (this) {
+    Realtime.Loading -> error("Loading 不是终态")
+    is Realtime.Ready -> WidgetFetch.Ready(data)
+    Realtime.Empty -> WidgetFetch.Empty
+    is Realtime.Error -> WidgetFetch.Failure(error.retryable)
+}
 
 /** 小部件刷新 worker:钉选站 → TransitClient → Room arrival_cache → 更新 Glance。 */
 class ArrivalCacheWorker(
@@ -27,27 +45,43 @@ class ArrivalCacheWorker(
         val appWidgetId = inputData.getInt(KEY_WIDGET_ID, -1)
         if (appWidgetId < 0) return Result.failure()
         val db = AllBusDatabase.create(applicationContext)
-        val pin = db.widgetPinDao().byWidgetId(appWidgetId) ?: return Result.success()
-        val transit = WidgetGraph.transitClient(applicationContext)
-        val outcome = transit.observeStopArrivals(
-            StopId(pin.stopId),
-            routeId = pin.routeId?.let { RouteId(it) },
-        ).first()
-        val snapshot = (outcome as? io.allbus.core.model.TransitOutcome.Ok<*>)?.value as? io.allbus.core.model.StopArrivals
-            ?: return Result.retry()
-        val cacheData = WidgetCacheData.fromDomain(snapshot, System.currentTimeMillis())
-        db.arrivalCacheDao().upsert(
-            ArrivalCacheEntity(
-                stopKey = "${pin.stopId}:${pin.routeId ?: ""}",
-                json = Json.encodeToString(WidgetCacheData.serializer(), cacheData),
-                fetchedAt = cacheData.fetchedAt,
-            ),
-        )
-        val manager = androidx.glance.appwidget.GlanceAppWidgetManager(applicationContext)
-        manager.getGlanceIds(RouteDetailsGlanceWidget::class.java).forEach { id ->
-            RouteDetailsGlanceWidget().update(applicationContext, id)
+        try {
+            val pin = db.widgetPinDao().byWidgetId(appWidgetId) ?: return Result.success()
+            val transit = WidgetGraph.transitClient(applicationContext)
+            val realtime = transit.observeStopArrivals(
+                StopId(pin.stopId),
+                routeId = pin.routeId?.let { RouteId(it) },
+            ).first { it !is Realtime.Loading }
+            val stopKey = "${pin.stopId}:${pin.routeId ?: ""}"
+            when (val fetch = realtime.toWidgetFetch()) {
+                is WidgetFetch.Ready -> {
+                    val cacheData = WidgetCacheData.fromDomain(
+                        snapshot = fetch.snapshot,
+                        routeId = pin.routeId,
+                        fetchedAt = System.currentTimeMillis(),
+                    )
+                    db.arrivalCacheDao().upsert(
+                        ArrivalCacheEntity(
+                            stopKey = stopKey,
+                            json = Json.encodeToString(WidgetCacheData.serializer(), cacheData),
+                            fetchedAt = cacheData.fetchedAt,
+                        ),
+                    )
+                }
+                WidgetFetch.Empty -> db.arrivalCacheDao().deleteByKey(stopKey)
+                is WidgetFetch.Failure -> {
+                    // 终态错误重试无益;可重试错误交给 WorkManager 退避
+                    if (fetch.retryable) return Result.retry()
+                }
+            }
+            val manager = androidx.glance.appwidget.GlanceAppWidgetManager(applicationContext)
+            manager.getGlanceIds(RouteDetailsGlanceWidget::class.java).forEach { id ->
+                RouteDetailsGlanceWidget().update(applicationContext, id)
+            }
+            return Result.success()
+        } finally {
+            db.close()
         }
-        return Result.success()
     }
 
     companion object {
@@ -64,17 +98,21 @@ class ArrivalCacheWorker(
         }
 
         fun refreshNow(context: Context, appWidgetId: Int) {
+            val request = OneTimeWorkRequestBuilder<ArrivalCacheWorker>()
+                .setInputData(workDataOf(KEY_WIDGET_ID to appWidgetId))
+                // 手动刷新按 expedited 排队;配额不足时降级为普通任务
+                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                .build()
             WorkManager.getInstance(context).enqueueUniqueWork(
                 "arrival-cache-once.$appWidgetId",
                 ExistingWorkPolicy.REPLACE,
-                OneTimeWorkRequestBuilder<ArrivalCacheWorker>()
-                    .setInputData(workDataOf(KEY_WIDGET_ID to appWidgetId))
-                    .build(),
+                request,
             )
         }
 
         fun cancel(context: Context, appWidgetId: Int) {
             WorkManager.getInstance(context).cancelUniqueWork("arrival-cache-periodic.$appWidgetId")
+            WorkManager.getInstance(context).cancelUniqueWork("arrival-cache-once.$appWidgetId")
         }
     }
 }

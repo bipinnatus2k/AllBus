@@ -22,6 +22,14 @@ data class RefreshPolicy(
         }
     }
 
-    fun backoffFor(retryCount: Int): Long = (initialBackoffMs * (1L shl retryCount.coerceIn(0, 62)))
-        .coerceAtMost(maxBackoffMs)
+    fun backoffFor(retryCount: Int): Long {
+        // shift 30 已远超 maxBackoffMs 的量级;先饱和乘法,避免 Long 溢出成负数
+        val multiplier = 1L shl retryCount.coerceIn(0, 30)
+        val saturated = if (initialBackoffMs > Long.MAX_VALUE / multiplier) {
+            Long.MAX_VALUE
+        } else {
+            initialBackoffMs * multiplier
+        }
+        return saturated.coerceAtMost(maxBackoffMs)
+    }
 }

@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -105,7 +106,11 @@ fun StopTimeline(
                     val nearest = view?.buses?.firstOrNull()
                     if (nearest != null && nearest.atStopSeq > stop.seq) {
                         Text(
-                            stringResource(R.string.arrival_badge_stops_away, nearest.atStopSeq - stop.seq),
+                            pluralStringResource(
+                                R.plurals.arrival_badge_stops_away,
+                                nearest.atStopSeq - stop.seq,
+                                nearest.atStopSeq - stop.seq,
+                            ),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -185,7 +190,6 @@ fun <T> RealtimeStateView(
     onRetry: () -> Unit,
     readyContent: @Composable (T, refreshing: Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    emptyText: String = stringResource(R.string.state_no_vehicles),
 ) {
     when (state) {
         is Realtime.Loading -> Column(
@@ -231,8 +235,11 @@ fun <T> RealtimeStateView(
 @Composable
 private fun UpdatedCaption(fetchedAtMs: Long, nowMs: Long) {
     val seconds = ((nowMs - fetchedAtMs).coerceAtLeast(0)) / 1000
-    val text = if (seconds < 60) stringResource(R.string.updated_seconds_ago, seconds)
-    else stringResource(R.string.updated_minutes_ago, seconds / 60)
+    val text = if (seconds < 60) {
+        pluralStringResource(R.plurals.updated_seconds_ago, seconds.toInt(), seconds)
+    } else {
+        pluralStringResource(R.plurals.updated_minutes_ago, (seconds / 60).toInt(), seconds / 60)
+    }
     Text(
         text,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),

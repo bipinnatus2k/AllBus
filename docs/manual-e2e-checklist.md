@@ -56,7 +56,7 @@ done
 ## 4. 小组件
 
 - [ ] 长按桌面 → 小组件 → 拖入 AllBus 小组件；未钉选时显示「暂无钉选站点」。
-- [ ] 在 StationDetail 钉选站点（若该版本以 Settings/深链实现，请按实际 UI 操作）→ 小组件显示站名、线路与「N 秒/分钟前更新」。
+- [ ] StationDetail 顶栏「钉选到小组件」→ 小组件显示站名、线路与「N 秒/分钟前更新」；未添加组件时提示先添加。
 - [ ] 小组件「刷新」按钮：立即触发（expedited）并更新相对时间。
 - [ ] WorkManager 周期 15 分钟：等待/用 `adb shell cmd jobscheduler run -f io.allbus <jobId>` 强制触发。
 - [ ] 点击小组件深链进入对应 StationDetail。
@@ -67,8 +67,8 @@ done
 前置：API 33+ 首次开启提醒时授予 `POST_NOTIFICATIONS`。
 
 - [ ] Settings/StationDetail 新建规则（站点 + 可选线路 + 提前 N 分钟）；
-- [ ] 无车在窗：后台使用 WorkManager 粗轮询（2–5 分钟），无前台 Service 常驻通知。
-- [ ] 某车 `eta ≤ 15 分钟`：启动 `ArrivalAlertService`（前台，`dataSync`，通知渠道 `arrival_alerts`），轮询 30–60s。
+- [ ] 无车在窗：使用 WorkManager 粗轮询（平台最小 15 分钟），前台 Service 自行停止，无常驻通知。
+- [ ] 某车 `eta ≤ 15 分钟`：启动 `ArrivalAlertService`（前台，`dataSync`，通知渠道 `arrival_alerts`），45s 细轮询。
 - [ ] 车辆 `eta ≤ leadMinutes` 且未提醒过：收到「X路 预计 N 分钟到站·站点」通知；操作含「查看/停止提醒」。
 - [ ] 同一车辆不重复通知（vehicleId 去重）；车辆到站/过窗后 re-arm。
 - [ ] 重启设备/杀进程后：已提醒车辆不会重复通知（armed 状态持久化）。
@@ -77,10 +77,10 @@ done
 
 ## 6. 后端插件安装与安全
 
-- [ ] Settings 经 SAF 安装 `.js` 插件（FILE 源）→ 列表出现并校验 manifest。
+- [ ] Settings 经 SAF 安装 `.zip` 插件包（plugin.json 在 zip 根）→ 列表出现并校验 manifest。
 - [ ] 协议 major 不匹配 / `minHostApi` 过高 → Disabled 且显示原因，不崩溃。
-- [ ] 插件 `host.http` 访问白名单外域名 → 归一为 network 错误（无真实请求发出）。
-- [ ] 在 mock 插件中 `console.log` 前缀带插件 id；SECRET 值不出现在 JS 堆（可在插件里尝试读取，应拿不到）。
+- [ ] 插件 `host.http` 访问白名单外域名或空白名单 → 归一为 parse 错误（无真实请求发出）。
+- [ ] `host.log` 前缀带插件 id；SECRET 只经 `host.crypto` 按名解析、不出现在 JS 堆；PASSWORD 登录值经 `p.config` 注入。
 
 ## 7. 验收产物
 

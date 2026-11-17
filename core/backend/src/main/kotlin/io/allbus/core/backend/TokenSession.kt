@@ -24,15 +24,17 @@ class TokenSession(
     )
 
     private val mutex = Mutex()
+
+    @Volatile
     private var current: TokenState? = null
 
     suspend fun <T> withToken(block: suspend (String) -> TransitOutcome<T>): TransitOutcome<T> {
         var retry = false
         while (true) {
-            val token = current?.takeIf { !expired(it) } ?: refresh().getOrNull()
-            if (token == null) {
-                // 刷新失败:上抛刷新错误(通常是 Auth/Network)
-                return refreshFailure ?: TransitOutcome.Err(TransitError.Auth("无法获取 token"))
+            val token = current?.takeIf { !expired(it) } ?: when (val refreshed = refresh()) {
+                is TransitOutcome.Ok -> refreshed.value
+                // 直接返回本次刷新观察到的真实错误(Auth/Network),不读共享字段
+                is TransitOutcome.Err -> return refreshed
             }
             return when (val result = block(token.token)) {
                 is TransitOutcome.Ok -> result
@@ -54,13 +56,9 @@ class TokenSession(
         when (val fresh = acquire()) {
             is TransitOutcome.Ok -> {
                 current = fresh.value
-                refreshFailure = null
                 fresh
             }
-            is TransitOutcome.Err -> {
-                refreshFailure = fresh
-                fresh
-            }
+            is TransitOutcome.Err -> fresh
         }
     }
 
@@ -70,6 +68,4 @@ class TokenSession(
     private fun invalidate() {
         current = null
     }
-
-    private var refreshFailure: TransitOutcome.Err? = null
 }

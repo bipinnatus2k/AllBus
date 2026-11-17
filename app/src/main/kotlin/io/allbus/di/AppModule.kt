@@ -1,17 +1,26 @@
 package io.allbus.di
 
+import android.app.PendingIntent
+import android.content.Intent
+import android.net.Uri
+import io.allbus.MainActivity
+import io.allbus.core.alerting.AlertNavigation
 import io.allbus.core.backend.BackendId
 import io.allbus.core.backend.BackendState
 import io.allbus.core.backend.CapabilityResolver
+import io.allbus.core.backend.Negotiation
 import io.allbus.core.backend.PluginEngine
+import io.allbus.core.backend.PluginSource
 import io.allbus.core.backend.RouteDetailCache
 import io.allbus.core.backend.TransitBackend
 import io.allbus.core.data.BackendRegistry
 import io.allbus.core.data.BackendSelector
 import io.allbus.core.data.FavoriteRepository
 import io.allbus.core.data.HistoryRepository
+import io.allbus.core.data.ManifestOnlyBackend
 import io.allbus.core.data.PollEngine
 import io.allbus.core.data.RealtimeOrchestrator
+import io.allbus.core.data.RegisteredPlugin
 import io.allbus.core.data.SearchRepository
 import io.allbus.core.data.TransitClient
 import io.allbus.core.database.AllBusDatabase
@@ -19,15 +28,25 @@ import io.allbus.core.datastore.SettingsStore
 import io.allbus.core.plugin.PluginContentReader
 import io.allbus.core.plugin.PluginLoader
 import io.allbus.core.plugin.QuickJsEngine
-import io.allbus.plugin.AndroidAssetReader
+import io.allbus.feature.settings.BackendSettingsGateway
+import io.allbus.plugin.AndroidPluginReader
+import io.allbus.plugin.PluginZipInstaller
+import io.allbus.widget.glance.details.WidgetGraph
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
+import java.io.File
 import java.time.Clock
 import org.koin.android.ext.koin.androidContext
 import org.koin.dsl.module
 
 /** 默认激活:离线演示插件(reference 需 mockserver/LAN)。 */
 const val DEFAULT_BACKEND_ID = "io.allbus.demo"
+
+/** 资产目录名 → manifest id(启停键以 manifest id 为准)。 */
+private val BUNDLED_PLUGINS = listOf(
+    "demo" to DEFAULT_BACKEND_ID,
+    "reference" to "io.allbus.reference",
+)
 
 val appModule = module {
     val clock = Clock.systemDefaultZone()
@@ -39,12 +58,34 @@ val appModule = module {
     single { get<AllBusDatabase>().arrivalCacheDao() }
     single { SettingsStore(androidContext()) }
 
+    // 提醒通知点击 → 站点详情深链(allbus://station?stopId=...&routeId=...)
+    single<AlertNavigation> {
+        AlertNavigation { context, rule ->
+            val uri = Uri.Builder()
+                .scheme("allbus")
+                .authority("station")
+                // type-safe navDeepLink(basePath) 生成 station/{stopId};stopId 必须走 path
+                .appendPath(rule.stopId)
+                .apply { rule.routeId?.let { appendQueryParameter("routeId", it) } }
+                .build()
+            val intent = Intent(Intent.ACTION_VIEW, uri).setClass(context, MainActivity::class.java)
+            PendingIntent.getActivity(
+                context,
+                rule.id.toInt(),
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
+    }
+
     single {
         HttpClient(OkHttp) {
+            // 沙箱白名单只校验初始 URL:重定向交给插件显式处理,避免 3xx 绕过 net 白名单
+            followRedirects = false
             engine { config { callTimeout(30_000, java.util.concurrent.TimeUnit.MILLISECONDS) } }
         }
     }
-    single<PluginContentReader> { AndroidAssetReader(androidContext()) }
+    single<PluginContentReader> { AndroidPluginReader(androidContext()) }
     // 必须按接口类型注册:Koin 按精确类型解析,PluginLoader 依赖 PluginEngine 而非 QuickJsEngine
     single<PluginEngine> { QuickJsEngine(get()) }
     single {
@@ -64,12 +105,40 @@ val appModule = module {
     single {
         val settings = get<SettingsStore>()
         val loader = get<PluginLoader>()
+        val appContext = androidContext()
         BackendRegistry(
             nativeBackends = emptyList<TransitBackend>(),
             pluginProvider = {
-                listOf("demo", "reference")
-                    .filter { settings.isPluginEnabled(it) }
-                    .mapNotNull { ref -> loader.loadAsset(ref).getOrNull()?.backend }
+                val installedRefs = File(appContext.filesDir, "plugins")
+                    .listFiles()
+                    ?.filter { it.isDirectory && !it.name.startsWith(".") }
+                    ?.map { it.name }
+                    .orEmpty()
+                val sources = BUNDLED_PLUGINS.map { (ref, _) ->
+                    PluginSource(PluginSource.SourceKind.ASSET, ref)
+                } + installedRefs.map { ref ->
+                    PluginSource(PluginSource.SourceKind.FILE, ref)
+                }
+                val seenIds = mutableSetOf<String>()
+                sources.mapNotNull { source ->
+                    // 先读 manifest:不兼容插件也能以 Disabled 出现在设置页,且不执行 JS
+                    val manifest = loader.peekManifest(source).getOrNull()
+                        ?: return@mapNotNull null
+                    if (!seenIds.add(manifest.id.raw)) return@mapNotNull null
+                    if (!settings.isPluginEnabled(manifest.id.raw)) return@mapNotNull null
+                    val incompatible =
+                        manifest.protocol.substringAfterLast('/') != Negotiation.HOST_PROTOCOL_MAJOR.toString() ||
+                            manifest.minHostApi > Negotiation.HOST_API
+                    if (incompatible) {
+                        RegisteredPlugin(ManifestOnlyBackend(manifest))
+                    } else {
+                        val install = when (source.kind) {
+                            PluginSource.SourceKind.ASSET -> loader.loadAsset(source.ref)
+                            PluginSource.SourceKind.FILE -> loader.loadFile(source.ref)
+                        }.getOrNull() ?: return@mapNotNull null
+                        RegisteredPlugin(install.backend, install::close)
+                    }
+                }
             },
         )
     }
@@ -90,6 +159,57 @@ val appModule = module {
             selector = get(),
             clock = clock,
         )
+    }
+
+    // 设置页只依赖接口;这里把 SettingsStore + Registry 组装成网关
+    single<BackendSettingsGateway> {
+        val settings = get<SettingsStore>()
+        val transit = get<TransitClient>()
+        val appContext = androidContext()
+        val installer = PluginZipInstaller(appContext, reservedIds = BUNDLED_PLUGINS.map { it.second }.toSet())
+        object : BackendSettingsGateway {
+            override suspend fun activeBackendId(): String? = settings.activeBackendId()
+
+            override suspend fun setActiveBackendId(id: String) = settings.setActiveBackendId(id)
+
+            override suspend fun isPluginEnabled(pluginId: String): Boolean =
+                settings.isPluginEnabled(pluginId)
+
+            override suspend fun setPluginEnabled(pluginId: String, enabled: Boolean) =
+                settings.setPluginEnabled(pluginId, enabled)
+
+            override suspend fun backendConfig(manifest: io.allbus.core.backend.BackendManifest) =
+                settings.backendConfig(manifest)
+
+            override suspend fun setBackendValue(
+                backendId: String,
+                key: String,
+                value: String,
+                secret: Boolean,
+            ) {
+                if (secret) settings.setBackendSecret(backendId, key, value)
+                else settings.setBackendValue(backendId, key, value)
+            }
+
+            override suspend fun reloadBackends() {
+                transit.reloadBackends()
+                WidgetGraph.invalidate()
+            }
+
+            override fun bundledPluginIds(): List<String> =
+                (BUNDLED_PLUGINS.map { it.second } +
+                    File(appContext.filesDir, "plugins")
+                        .listFiles()
+                        ?.filter { it.isDirectory && !it.name.startsWith(".") }
+                        ?.map { it.name }
+                        .orEmpty()).distinct()
+
+            override suspend fun installPlugin(uri: Uri): Result<String> {
+                val result = installer.install(uri)
+                if (result.isSuccess) reloadBackends()
+                return result
+            }
+        }
     }
 
     single { SearchRepository(get()) }

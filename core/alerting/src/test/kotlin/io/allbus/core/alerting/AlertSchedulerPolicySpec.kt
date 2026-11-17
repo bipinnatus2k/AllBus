@@ -41,4 +41,19 @@ class AlertSchedulerPolicySpec {
         assertEquals(PollMode.APPROACH_FAST, AlertSchedulerPolicy.modeFor(arrivals(Eta.In(14))))
         assertEquals(PollMode.APPROACH_FAST, AlertSchedulerPolicy.modeFor(arrivals(Eta.In(30), Eta.AtStop)))
     }
+
+    @Test
+    fun `时刻表到站进入窗口_细轮询`() {
+        val now = java.time.Instant.parse("2026-01-01T08:00:00Z")
+        val within = Eta.Scheduled(now.plusSeconds(10 * 60))
+        val outside = Eta.Scheduled(now.plusSeconds(30 * 60))
+        assertEquals(
+            PollMode.APPROACH_FAST,
+            AlertSchedulerPolicy.modeFor(arrivals(within), now = now),
+        )
+        assertEquals(
+            PollMode.IDLE_SLOW,
+            AlertSchedulerPolicy.modeFor(arrivals(outside), now = now),
+        )
+    }
 }

@@ -26,6 +26,9 @@ class AppModuleGraphSpec {
         }.koin
         try {
             assertTrue(koin.get<PluginEngine>() is QuickJsEngine)
+            // 解析即验证装配;解析失败会抛异常
+            koin.get<io.allbus.core.plugin.PluginLoader>()
+            koin.get<io.allbus.core.alerting.AlertNavigation>()
         } finally {
             koin.close()
         }

@@ -90,6 +90,28 @@ class CapabilityResolverSpec {
     }
 
     @Test
+    fun `推导_只含驶向该站的MOVING与正好停靠的AT_STOP`() = runTest {
+        val b = TestBackend(
+            manifestOf(capabilities = setOf(Capability.ROUTE_REALTIME, Capability.ROUTE_DETAIL)),
+            detail = detail,
+            realtime = { _, _ ->
+                TransitOutcome.Ok(
+                    RouteRealtime(
+                        RouteId("r-101"), DirectionId("r-101.outbound"), listOf(
+                            vehicle("v-dwelling", 3, VehicleStatus.AT_STOP, Eta.AtStop), // 别站停靠 → 排除
+                            vehicle("v-approaching", 2, VehicleStatus.MOVING, Eta.In(1)),
+                        ),
+                    ),
+                )
+            },
+        )
+        val out = resolver.stopArrivals(b, StopArrivalsQuery(StopId("s-002"), RouteId("r-101"))) as TransitOutcome.Ok
+        val route = out.value.routes.first { it.directionId == DirectionId("r-101.outbound") }
+        assertEquals(listOf("v-approaching"), route.arrivals.map { it.vehicleId?.raw })
+        assertEquals(1, route.arrivals.single().stopsAway)
+    }
+
+    @Test
     fun `推导_站点不在该线路_合法空`() = runTest {
         val b = TestBackend(
             manifestOf(capabilities = setOf(Capability.ROUTE_REALTIME, Capability.ROUTE_DETAIL)),

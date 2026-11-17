@@ -1,5 +1,6 @@
 package io.allbus.feature.stationdetail
 
+import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -17,6 +18,7 @@ import io.allbus.core.data.PollEngine
 import io.allbus.core.data.RealtimeOrchestrator
 import io.allbus.core.data.TransitClient
 import io.allbus.core.database.AllBusDatabase
+import io.allbus.core.designsystem.R as DsR
 import io.allbus.core.model.Arrival
 import io.allbus.core.model.Capability
 import io.allbus.core.model.Eta
@@ -70,12 +72,15 @@ class StationDetailScreenTest {
             savedStateHandle = SavedStateHandle(mapOf("stopId" to "s1")),
         )
 
-        compose.setContent { StationDetailScreen(viewModel = vm) }
+        compose.setContent {
+            StationDetailScreen(viewModel = vm, onPinToWidget = { _, _ -> true })
+        }
         compose.waitUntil(5_000) {
             compose.onAllNodes(androidx.compose.ui.test.hasTestTag("arrival/card")).fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithTag("arrival/card").assertIsDisplayed()
-        compose.onNodeWithText("4 分钟").assertIsDisplayed()
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        compose.onNodeWithText(context.getString(DsR.string.arrival_badge_minutes, 4)).assertIsDisplayed()
         compose.onNodeWithText("1路").assertIsDisplayed()
     }
 
@@ -89,9 +94,13 @@ class StationDetailScreenTest {
             savedStateHandle = SavedStateHandle(mapOf("stopId" to "s1")),
         )
 
-        compose.setContent { StationDetailScreen(viewModel = vm) }
+        compose.setContent {
+            StationDetailScreen(viewModel = vm, onPinToWidget = { _, _ -> true })
+        }
+        val context = ApplicationProvider.getApplicationContext<Context>()
         compose.waitUntil(5_000) {
-            compose.onAllNodes(androidx.compose.ui.test.hasText("已收班")).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodes(androidx.compose.ui.test.hasText(context.getString(DsR.string.state_empty_service)))
+                .fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithTag("state/empty").assertIsDisplayed()
     }

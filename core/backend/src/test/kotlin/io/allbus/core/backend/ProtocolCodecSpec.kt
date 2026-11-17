@@ -158,6 +158,29 @@ class ProtocolCodecSpec {
     }
 
     @Test
+    fun `缺routes数组_Parse而不是空目录`() {
+        val err = codec.routeCatalog(envelope(data = buildJsonObject { }), pluginId).errorOrNull()
+        assertTrue(err is TransitError.Parse)
+    }
+
+    @Test
+    fun `缺vehicles数组_Parse`() {
+        val data = buildJsonObject {
+            put("routeId", "r-1")
+            put("directionId", "d1")
+        }
+        val err = codec.routeRealtime(envelope(data = data), pluginId).errorOrNull()
+        assertTrue(err is TransitError.Parse)
+    }
+
+    @Test
+    fun `缺hasMore_Parse而不是默认末页`() {
+        val data = buildJsonObject { put("items", buildJsonArray { }) }
+        val err = codec.notices(envelope(data = data), pluginId, cursor = 0).errorOrNull()
+        assertTrue(err is TransitError.Parse)
+    }
+
+    @Test
     fun `v 不匹配_Parse`() {
         val data = TestJson.fixture("route-catalog.json")
         val err = codec.routeCatalog(envelope(v = 2, data = data), pluginId).errorOrNull()

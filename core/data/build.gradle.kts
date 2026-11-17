@@ -12,7 +12,4 @@ dependencies {
     implementation(project(":core:database"))
     implementation(libs.kotlinx.coroutines.core)
     testImplementation(project(":core:testing"))
-    testImplementation(platform(libs.koin.bom))
-    testImplementation(libs.koin.test)
-    testImplementation(libs.koin.test.junit4)
 }

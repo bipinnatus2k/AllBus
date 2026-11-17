@@ -10,6 +10,7 @@ import io.allbus.core.model.TransitError
 import io.allbus.core.model.TransitOutcome
 import java.time.Clock
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
@@ -26,22 +27,17 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.selects.onTimeout
 import kotlinx.coroutines.selects.select
 
-/** 轮询键:Realtime 状态与刷新信号的标识。 */
+/**
+ * 轮询键:Realtime 状态与刷新信号的标识。
+ * 直接用 data class 相等性做键——不接受字符串拼接(不透明 id 含分隔符时会碰撞)。
+ */
 sealed interface PollKey {
-    val id: String
+    data class Arrivals(val stopId: StopId, val routeId: RouteId? = null) : PollKey
 
-    data class Arrivals(val stopId: StopId, val routeId: RouteId? = null) : PollKey {
-        override val id: String = "arrivals:${stopId.raw}:${routeId?.raw ?: "-"}"
-    }
-
-    data class Realtime(val routeId: RouteId, val directionId: DirectionId) : PollKey {
-        override val id: String = "realtime:${routeId.raw}:${directionId.raw}"
-    }
+    data class Realtime(val routeId: RouteId, val directionId: DirectionId) : PollKey
 
     /** 按能力生成轮询键(data 层内部用于通知等一次性能力占位)。 */
-    data class Op(val capability: Capability) : PollKey {
-        override val id: String = "op:${capability.wireName}"
-    }
+    data class Op(val capability: Capability) : PollKey
 }
 
 /**
@@ -60,11 +56,15 @@ sealed interface PollKey {
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class PollEngine(private val clock: Clock) {
 
-    private val signals = ConcurrentHashMap<String, MutableSharedFlow<Unit>>()
+    private class Signal(val flow: MutableSharedFlow<Unit>) {
+        val refs = AtomicInteger(0)
+    }
 
-    /** 请求立即刷新某键;信号 conflated,至多积压一次。 */
+    private val signals = ConcurrentHashMap<PollKey, Signal>()
+
+    /** 请求立即刷新某键;信号 conflated,至多积压一次。无订阅者时直接丢弃。 */
     fun refresh(key: PollKey) {
-        signalFor(key.id).tryEmit(Unit)
+        signals[key]?.flow?.tryEmit(Unit)
     }
 
     fun <T> observe(
@@ -73,53 +73,95 @@ class PollEngine(private val clock: Clock) {
         fetch: suspend () -> TransitOutcome<T>,
     ): Flow<Realtime<T>> = flow {
         coroutineScope {
-            val events: ReceiveChannel<Unit> = signalFor(key.id).conflate().produceIn(this)
-            // 丢弃收集前遗留的旧信号
-            events.tryReceive()
-            var last: T? = null
-            var lastAt = 0L
-            var retries = 0
+            val signal = acquireSignal(key)
+            try {
+                val events: ReceiveChannel<Unit> = signal.flow.conflate().produceIn(this)
+                // 丢弃收集前遗留的旧信号
+                events.tryReceive()
+                var last: T? = null
+                var lastAt = 0L
+                var retries = 0
 
-            while (currentCoroutineContext().isActive) {
-                if (last == null) emit(Realtime.Loading)
-                var waitMs = policy.intervalMs
+                while (currentCoroutineContext().isActive) {
+                    if (last == null) emit(Realtime.Loading)
+                    var waitMs = policy.intervalMs
 
-                when (val outcome = fetch()) {
-                    is TransitOutcome.Ok -> {
-                        last = outcome.value
-                        lastAt = clock.millis()
-                        retries = 0
-                        emit(Realtime.Ready(outcome.value, lastAt))
-                        waitMs = policy.intervalMs + jitter(policy)
-                    }
-                    is TransitOutcome.Err -> {
-                        val error = outcome.error
-                        if (error is TransitError.Empty) emit(Realtime.Empty)
-                        else emit(Realtime.Error(error, last))
-                        waitMs = when {
-                            !error.retryable -> PAUSE_UNTIL_REFRESH
-                            else -> {
-                                retries++
-                                error.retryAfterMs ?: policy.backoffFor(retries - 1)
+                    when (val outcome = fetchSafely(fetch)) {
+                        is TransitOutcome.Ok -> {
+                            last = outcome.value
+                            lastAt = clock.millis()
+                            retries = 0
+                            emit(Realtime.Ready(outcome.value, lastAt))
+                            waitMs = policy.intervalMs + jitter(policy)
+                        }
+                        is TransitOutcome.Err -> {
+                            val error = outcome.error
+                            if (error is TransitError.Empty) {
+                                // 「已收班」是终态快照:清掉旧数据,避免下次刷新/错误把收班前数据复活
+                                last = null
+                                lastAt = 0L
+                                emit(Realtime.Empty)
+                            } else {
+                                emit(Realtime.Error(error, last))
+                            }
+                            waitMs = when {
+                                !error.retryable -> PAUSE_UNTIL_REFRESH
+                                else -> {
+                                    retries++
+                                    // 负值/0 会让 onTimeout 立刻触发形成热循环;下限 1 秒
+                                    error.retryAfterMs?.coerceAtLeast(1_000L)
+                                        ?: policy.backoffFor(retries - 1)
+                                }
                             }
                         }
                     }
-                }
 
-                val signalled = select {
-                    events.onReceive { true }
-                    onTimeout(waitMs) { false }
+                    val signalled = select {
+                        events.onReceive { true }
+                        onTimeout(waitMs) { false }
+                    }
+                    if (signalled) {
+                        // 手动刷新:立即取数并重置退避(docs §7)
+                        retries = 0
+                        if (last != null) {
+                            emit(Realtime.Ready(last, lastAt, refreshing = true))
+                        }
+                    }
                 }
-                if (signalled && last != null) {
-                    // Ready 期手动刷新:以旧数据打底进入刷新态,随后立即重拉
-                    emit(Realtime.Ready(last!!, lastAt, refreshing = true))
-                }
+            } finally {
+                releaseSignal(key, signal)
             }
         }
     }
 
-    private fun signalFor(id: String): MutableSharedFlow<Unit> = signals.getOrPut(id) {
-        MutableSharedFlow(replay = 0, extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    private suspend fun <T> fetchSafely(fetch: suspend () -> TransitOutcome<T>): TransitOutcome<T> =
+        try {
+            fetch()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // 后端/适配器缺陷不得终止整条轮询流;视为可重试的内部错误
+            TransitOutcome.Err(TransitError.Backend("engine_exception", message = e.message))
+        }
+
+    // acquire/release 都用 ConcurrentHashMap.compute:引用计数与增删在同一原子操作内,
+// 新订阅者不会 attach 到刚被移除的 Signal 上而永久丢失 refresh 信号。
+    private fun acquireSignal(key: PollKey): Signal = signals.compute(key) { _, existing ->
+        val signal = existing ?: Signal(
+            MutableSharedFlow(replay = 0, extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST),
+        )
+        signal.refs.incrementAndGet()
+        signal
+    }!!
+
+    private fun releaseSignal(key: PollKey, signal: Signal) {
+        signals.compute(key) { _, existing ->
+            when {
+                existing !== signal -> existing
+                signal.refs.decrementAndGet() == 0 -> null
+                else -> existing
+            }
+        }
     }
 
     private fun jitter(policy: RefreshPolicy): Long =

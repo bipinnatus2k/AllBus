@@ -20,6 +20,10 @@ class PluginManifestParser {
 
     fun parse(raw: JsonObject): TransitOutcome<BackendManifest> = runCatching {
         val id = raw.str("id") ?: throw IllegalArgumentException("缺少 id")
+        // 首字符必须是字母/数字/下划线:拒绝 "."、".."、前导点/横线,防止安装目录逃逸
+        if (!id.matches(Regex("[A-Za-z0-9_][A-Za-z0-9._-]*"))) {
+            throw IllegalArgumentException("id 含非法字符: $id")
+        }
         val name = raw.str("name") ?: throw IllegalArgumentException("缺少 name")
         val version = raw.str("version") ?: throw IllegalArgumentException("缺少 version")
         val protocol = raw.str("protocol") ?: throw IllegalArgumentException("缺少 protocol")
@@ -32,7 +36,9 @@ class PluginManifestParser {
 
         val pollHints = raw.obj("pollHintSeconds")?.entries.orEmpty()
             .mapNotNull { (wire, v) ->
-                Capability.fromWire(wire)?.let { cap -> v.intOf()?.let { cap to it } }
+                Capability.fromWire(wire)?.let { cap ->
+                    v.intOf()?.takeIf { it > 0 }?.let { seconds -> cap to seconds }
+                }
             }
             .toMap()
 
@@ -43,6 +49,7 @@ class PluginManifestParser {
             val kind = when (s.str("kind")) {
                 "TEXT" -> SettingKind.TEXT
                 "SECRET" -> SettingKind.SECRET
+                "PASSWORD" -> SettingKind.PASSWORD
                 "ENDPOINT" -> SettingKind.ENDPOINT
                 "TOGGLE" -> SettingKind.TOGGLE
                 else -> return@mapNotNull null
@@ -57,6 +64,11 @@ class PluginManifestParser {
             )
         }
 
+        val entry = raw.str("entry") ?: "main.js"
+        if (entry.startsWith("/") || entry.split('/').any { it == ".." } || !entry.endsWith(".js")) {
+            throw IllegalArgumentException("entry 必须是包内相对 .js 路径: $entry")
+        }
+
         BackendManifest(
             id = BackendId(id),
             name = name,
@@ -68,7 +80,7 @@ class PluginManifestParser {
             netAllowlist = net,
             settings = settings,
             minHostApi = raw.int("minHostApi") ?: 1,
-            entry = raw.str("entry") ?: "main.js",
+            entry = entry,
         )
     }.fold(
         onSuccess = { TransitOutcome.Ok(it) },

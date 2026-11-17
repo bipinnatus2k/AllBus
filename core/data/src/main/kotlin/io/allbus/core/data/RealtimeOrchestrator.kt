@@ -14,8 +14,14 @@ import io.allbus.core.model.StopArrivalsQuery
 import io.allbus.core.model.TransitError
 import io.allbus.core.model.TransitOutcome
 import java.time.Clock
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 
 /**
  * 推拉统一(docs/architecture.md §4):后端实现流式能力接口 → 订阅冷流(取消即断连);
@@ -26,29 +32,51 @@ class RealtimeOrchestrator(
     private val poller: PollEngine,
     private val clock: Clock,
 ) {
+
+    // 推模式没有轮询信号:手动刷新 = 取消当前订阅并重新订阅一次
+    private val streamRefresh = MutableSharedFlow<PollKey>(
+        extraBufferCapacity = 1,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+
+    /** 推模式刷新信号;拉模式由 PollEngine 自己处理,这里无副作用。 */
+    fun refresh(key: PollKey) {
+        streamRefresh.tryEmit(key)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun stopArrivals(
         backend: TransitBackend,
         query: StopArrivalsQuery,
         policy: RefreshPolicy,
     ): Flow<Realtime<StopArrivals>> {
+        val key = PollKey.Arrivals(query.stopId, query.routeId)
         if (backend is StopArrivalsStreaming) {
-            return backend.observeStopArrivals(query).map { it.toRealtime() }
+            return streamRefresh
+                .filter { it == key }
+                .onStart { emit(key) }
+                .flatMapLatest { backend.observeStopArrivals(query).map { outcome -> outcome.toRealtime() } }
         }
-        return poller.observe(policy, PollKey.Arrivals(query.stopId, query.routeId)) {
+        return poller.observe(policy, key) {
             resolver.stopArrivals(backend, query)
         }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun routeRealtime(
         backend: TransitBackend,
         routeId: RouteId,
         directionId: DirectionId,
         policy: RefreshPolicy,
     ): Flow<Realtime<RouteRealtime>> {
+        val key = PollKey.Realtime(routeId, directionId)
         if (backend is RouteRealtimeStreaming) {
-            return backend.observeRouteRealtime(routeId, directionId).map { it.toRealtime() }
+            return streamRefresh
+                .filter { it == key }
+                .onStart { emit(key) }
+                .flatMapLatest { backend.observeRouteRealtime(routeId, directionId).map { outcome -> outcome.toRealtime() } }
         }
-        return poller.observe(policy, PollKey.Realtime(routeId, directionId)) {
+        return poller.observe(policy, key) {
             resolver.routeRealtime(backend, routeId, directionId)
         }
     }

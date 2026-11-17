@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -40,12 +41,13 @@ class SearchViewModel(
     private val history: HistoryRepository,
 ) : ViewModel() {
 
-    private val query = MutableStateFlow("")
+    // 输入值立即可见;只有搜索请求走 200ms 防抖
+    private val queryInput = MutableStateFlow("")
     private val event = MutableSharedFlow<SearchEvent>(extraBufferCapacity = 1)
 
     val events: SharedFlow<SearchEvent> = event
 
-    val state: StateFlow<SearchUiState> = query
+    private val results = queryInput
         .debounce(200)
         .flatMapLatest { q ->
             flow {
@@ -54,6 +56,7 @@ class SearchViewModel(
                 } else {
                     emit(SearchUiState(query = q, searching = true))
                     val outcome = search.searchRoutes(q)
+                    if (outcome.getOrNull() != null) history.recordQuery(q.trim())
                     emit(
                         SearchUiState(
                             query = q,
@@ -65,11 +68,20 @@ class SearchViewModel(
                 }
             }
         }
-        .combine(history.recent()) { ui, hist -> ui.copy(history = hist) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SearchUiState())
+        // combine 需要每个上游先发一次值;否则输入变化要等 200ms 才会反映到 state
+        .onStart { emit(SearchUiState()) }
+
+    val state: StateFlow<SearchUiState> = combine(queryInput, results, history.recent()) { input, result, hist ->
+        result.copy(
+            query = input,
+            history = hist,
+            // 防抖等待期内也显示搜索中,避免旧结果看起来像新查询的结果
+            searching = result.searching || (input.isNotBlank() && input != result.query),
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SearchUiState())
 
     fun onQueryChange(value: String) {
-        query.value = value
+        queryInput.value = value
     }
 
     fun onRouteSelected(route: RouteSummary) {

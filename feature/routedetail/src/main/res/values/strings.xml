@@ -2,4 +2,5 @@
 <resources>
     <string name="route_title">线路详情</string>
     <string name="route_favorite">收藏线路</string>
+    <string name="route_unfavorite">取消收藏线路</string>
 </resources>

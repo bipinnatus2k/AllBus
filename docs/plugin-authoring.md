@@ -10,6 +10,8 @@
   main.js         # 代码（manifest.entry 指定）
 ```
 
+SAF 安装包 = 把上述目录**内容**打成 zip（`plugin.json` 位于 zip 根），在设置页「安装插件(.zip)」选择；宿主校验 manifest/路径/入口后落盘到 `files/plugins/<id>/`。
+
 ## 2. manifest（plugin.json）
 
 ```json
@@ -30,8 +32,10 @@
 ```
 
 - `capabilities`：能力白名单，宿主只派发已声明能力，多余 op 不会被调用。
-- `net`：网络白名单（glob），`host.http` 强制执行——请求目标不匹配即拒绝。
-- `settings`：用户可配置项。`kind: TEXT|SECRET|ENDPOINT|TOGGLE`；SECRET 值由宿主持久化并按名解析，**不进入 JS 明文日志**；用户在设置页填写的密码属于此类。
+- `net`：网络白名单（glob），`host.http` 强制执行——请求目标不匹配即拒绝；**空数组 = 禁止一切网络**（默认拒绝）。重定向不自动跟随，3xx 原样返回给插件处理。
+- `settings`：用户可配置项。`kind: TEXT|ENDPOINT|TOGGLE|SECRET|PASSWORD`。
+  - `SECRET`：宿主专用密钥，只经 `host.crypto.hmacSha256(名字, …)` 按名解析，**绝不进入插件 JS 堆**；
+  - `PASSWORD`：登录类插件需要原值的凭据，会经 `p.config` 注入，但仍按密码掩码显示；二者都不明文落日志。
 - `pollHintSeconds`：建议轮询间隔（宿主拥有全部定时，插件无定时器）。
 
 ## 3. 注册与调用约定
@@ -124,7 +128,7 @@ let token = null;                        // 模块级会话状态；进程重启
 async function login(p) {
   const r = await host.http.request({ url: `${p.config.endpoint}/login`, method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ user: p.config.username, pass: p.config.password }) });   // SECRET 宿主注入
+    body: JSON.stringify({ user: p.config.username, pass: p.config.password }) });   // 对应 kind=PASSWORD
   if (r.status !== 200) throw { code: "auth", message: "login failed " + r.status };
   token = JSON.parse(r.body).token;
 }

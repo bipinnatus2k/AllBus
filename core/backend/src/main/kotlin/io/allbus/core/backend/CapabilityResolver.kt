@@ -17,6 +17,9 @@ import io.allbus.core.model.TransitOutcome
 import io.allbus.core.model.VehicleStatus
 import io.allbus.core.model.flatMap
 import io.allbus.core.model.map
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 
 /**
  * 异构实时形态的宿主侧推导(docs/architecture.md §4):
@@ -69,21 +72,27 @@ class CapabilityResolver(
             // 该线路不经过此站:对该线路而言是合法空
             return@flatMap TransitOutcome.Ok(
                 StopArrivals(
-                    stop = StopSummary(stopId, name = "", position = null),
+                    // 无站点元数据时用 id 兜底展示,避免空站名
+                    stop = StopSummary(stopId, name = stopId.raw, position = null),
                     routes = listOf(
                         RouteArrivals(detail.route, directionId = null, arrivals = emptyList()),
                     ),
                 ),
             )
         }
-        val perDirection: List<TransitOutcome<RouteArrivals>> = directions.map { direction ->
-            backend.routeRealtime(routeId, direction.id).map { realtime ->
-                RouteArrivals(
-                    route = detail.route,
-                    directionId = direction.id,
-                    arrivals = deriveDirectionArrivals(direction, realtime, stopId, limit),
-                )
-            }
+        // 各方向并行取数;失败由首个 Err 归一(与 DirectionAssembler 语义一致)
+        val perDirection: List<TransitOutcome<RouteArrivals>> = coroutineScope {
+            directions.map { direction ->
+                async {
+                    backend.routeRealtime(routeId, direction.id).map { realtime ->
+                        RouteArrivals(
+                            route = detail.route,
+                            directionId = direction.id,
+                            arrivals = deriveDirectionArrivals(direction, realtime, stopId, limit),
+                        )
+                    }
+                }
+            }.awaitAll()
         }
         val firstError = perDirection.firstOrNull { it is TransitOutcome.Err }
         if (firstError != null) return@flatMap (firstError as TransitOutcome.Err).let { TransitOutcome.Err(it.error) }
@@ -104,7 +113,15 @@ class CapabilityResolver(
     ): List<Arrival> {
         val stopSeq = direction.stop(stopId)!!.seq
         return realtime.vehicles
-            .filter { it.status != VehicleStatus.OFFLINE && it.atStopSeq >= stopSeq }
+            .filter { v ->
+                when (v.status) {
+                    // 文档不变量:驶向该站的车必须还有剩余站数
+                    VehicleStatus.MOVING -> v.atStopSeq > stopSeq
+                    // 已停靠:只有正好在当前站才算「到站」
+                    VehicleStatus.AT_STOP -> v.atStopSeq == stopSeq
+                    VehicleStatus.OFFLINE -> false
+                }
+            }
             .sortedBy { it.atStopSeq }
             .map { v ->
                 val vEta: Eta? = v.eta

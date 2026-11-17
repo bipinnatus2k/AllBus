@@ -31,14 +31,3 @@ fun stopRealtimeViews(
         StopRealtimeView(stop.seq, buses)
     }
 }
-
-/** 该站最近车辆的简洁标签:「即将进站」/「两分钟内」。 */
-fun busProximityLabel(bus: BusOnRoute, seq: Int): String? {
-    val eta = bus.eta
-    return when {
-        bus.atStopSeq == seq && bus.status == VehicleStatus.AT_STOP -> "at_stop"
-        bus.atStopSeq == seq && eta is io.allbus.core.model.Eta.AtStop -> "at_stop"
-        eta is io.allbus.core.model.Eta.In && eta.minutes <= 2 -> "imminent"
-        else -> null // 渲染层显示 (atStopSeq - seq) 站外
-    }
-}

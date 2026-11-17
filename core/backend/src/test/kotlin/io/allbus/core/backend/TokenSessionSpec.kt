@@ -108,4 +108,28 @@ class TokenSessionSpec {
         assertTrue(results.all { it is TransitOutcome.Ok })
         assertEquals(1, acquireCalls)
     }
+
+    @Test
+    fun `并发调用_挂起中的acquire仍只执行一次`() = runTest {
+        val clock = MutableClock()
+        var acquireCalls = 0
+        val session = TokenSession(clock) {
+            acquireCalls++
+            kotlinx.coroutines.delay(10)
+            TransitOutcome.Ok(TokenSession.TokenState("tok-$acquireCalls"))
+        }
+        val results = (1..5).map { async { session.withToken { TransitOutcome.Ok(it) } } }.awaitAll()
+        assertTrue(results.all { it is TransitOutcome.Ok })
+        assertEquals(1, acquireCalls)
+    }
+
+    @Test
+    fun `acquire失败_透传Network而不是Auth`() = runTest {
+        val session = TokenSession(MutableClock()) {
+            TransitOutcome.Err(TransitError.Network())
+        }
+        val err = session.withToken { TransitOutcome.Ok(Unit) }.errorOrNull()
+        assertTrue(err is TransitError.Network)
+        assertTrue(err!!.retryable)
+    }
 }

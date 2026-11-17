@@ -1,6 +1,7 @@
 package io.allbus.core.plugin
 
 import io.allbus.core.backend.Negotiation
+import io.allbus.core.backend.ProviderConfig
 import io.ktor.client.engine.mock.respond
 import io.allbus.core.plugin.PluginLoader
 import io.allbus.core.backend.PluginManifestParser
@@ -142,7 +143,7 @@ class QuickJsEngineTests {
 
         val err = install.backend.notices(0, 20).errorOrNull()
         assertTrue(err is TransitError.Auth)
-        assertEquals("key rejected", (err as TransitError.Auth).message)
+        assertTrue((err as TransitError.Auth).message!!.contains("key rejected"))
     }
 
     @Test
@@ -173,5 +174,122 @@ class QuickJsEngineTests {
         val install = inlineLoader(code).loadAsset("inline").getOrNull()!!
         val err = install.backend.notices(0, 20).errorOrNull()
         assertTrue(err is TransitError.Parse && err.message!!.contains("boom-escaped"))
+    }
+
+    // ── 宿主网络边界 ──────────────────────────────────────────────────────────
+
+    private fun httpCallingCode(): String = inlinePluginCode(
+        """notices: async (p) => {
+            await host.http.request({ url: "http://localhost:8080/x" });
+            return { items: [], hasMore: false };
+        }""",
+    )
+
+    private fun throwingHttpClient(): io.ktor.client.HttpClient = io.ktor.client.HttpClient(
+        io.ktor.client.engine.mock.MockEngine { throw java.io.IOException("connection reset") },
+    )
+
+    @Test
+    fun `宿主传输失败_归一为可重试Network`() = runTest {
+        val reader = inlinePluginReader(httpCallingCode(), net = listOf("http://*/*"))
+        val loader = PluginLoader(QuickJsEngine(reader), reader, throwingHttpClient())
+        val install = loader.loadAsset("inline").getOrNull()!!
+
+        val err = install.backend.notices(0, 20).errorOrNull()
+
+        assertTrue("实际错误: $err", err is TransitError.Network)
+        assertTrue(err!!.retryable)
+    }
+
+    @Test
+    fun `空白名单请求_归一为Parse而不是放行`() = runTest {
+        val reader = inlinePluginReader(httpCallingCode()) // net = []
+        val loader = PluginLoader(QuickJsEngine(reader), reader, throwingHttpClient())
+        val install = loader.loadAsset("inline").getOrNull()!!
+
+        val err = install.backend.notices(0, 20).errorOrNull()
+
+        assertTrue("实际错误: $err", err is TransitError.Parse)
+    }
+
+    @Test
+    fun `协议major不匹配_拒载且不执行插件代码`() = runTest {
+        val reader = inlinePluginReader(
+            code = inlinePluginCode("""notices: async (p) => ({ items: [], hasMore: false })"""),
+            protocol = "allbus.transit/99",
+        )
+        val loader = PluginLoader(QuickJsEngine(reader), reader, mockHttpClient())
+
+        val err = loader.loadAsset("inline").errorOrNull()
+
+        assertTrue(err is TransitError.Parse && err.message!!.contains("协议版本"))
+    }
+
+    @Test
+    fun `必填SECRET从配置注入_并能被插件读取`() = runTest {
+        val code = inlinePluginCode(
+            """notices: async (p) => ({ items: [{ id: "1", title: p.config.password, body: "b" }], hasMore: false })""",
+        )
+        val settings =
+            """[{"key":"password","title":"密码","kind":"PASSWORD","required":true}]"""
+        val reader = inlinePluginReader(code, settingsJson = settings)
+        val loader = PluginLoader(
+            engine = QuickJsEngine(reader),
+            contentReader = reader,
+            httpClient = mockHttpClient(),
+            configResolver = { ProviderConfig(configSecrets = mapOf("password" to "s3cret")) },
+        )
+
+        val install = loader.loadAsset("inline").getOrNull()!!
+        val page = install.backend.notices(0, 20).getOrNull()!!
+
+        assertEquals("s3cret", page.items.single().title)
+    }
+
+    @Test
+    fun `插件可用require读取plugin_json注册`() = runTest {
+        val code = """
+            allbus.plugin({
+              manifest: require("./plugin.json"),
+              ops: { notices: async (p) => ({ items: [], hasMore: false }) }
+            });
+        """.trimIndent()
+        val reader = inlinePluginReader(code)
+        val loader = PluginLoader(QuickJsEngine(reader), reader, mockHttpClient())
+
+        val install = loader.loadAsset("inline").getOrNull()!!
+
+        assertTrue(install.backend.notices(0, 20).getOrNull()!!.items.isEmpty())
+    }
+
+    @Test
+    fun `SECRET只给hostcrypto_不进入插件config`() = runTest {
+        val code = inlinePluginCode(
+            """notices: async (p) => ({ items: [{ id: "1", title: String(p.config.apiKey || "hidden"), body: "b" }], hasMore: false })""",
+        )
+        val settings = """[{"key":"apiKey","title":"密钥","kind":"SECRET","required":true}]"""
+        val reader = inlinePluginReader(code, settingsJson = settings)
+        val loader = PluginLoader(
+            engine = QuickJsEngine(reader),
+            contentReader = reader,
+            httpClient = mockHttpClient(),
+            configResolver = { ProviderConfig(secrets = mapOf("apiKey" to "host-secret")) },
+        )
+
+        val install = loader.loadAsset("inline").getOrNull()!!
+        val page = install.backend.notices(0, 20).getOrNull()!!
+
+        assertEquals("hidden", page.items.single().title)
+    }
+
+    @Test
+    fun `必填SECRET缺失_仍装载以允许设置页补全`() = runTest {
+        val reader = inlinePluginReader(
+            code = inlinePluginCode("""notices: async (p) => ({ items: [], hasMore: false })"""),
+            settingsJson = """[{"key":"password","title":"密码","kind":"SECRET","required":true}]""",
+        )
+        val loader = PluginLoader(QuickJsEngine(reader), reader, mockHttpClient())
+
+        assertTrue(loader.loadAsset("inline").getOrNull() != null)
     }
 }

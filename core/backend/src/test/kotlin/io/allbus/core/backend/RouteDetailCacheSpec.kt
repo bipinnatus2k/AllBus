@@ -4,6 +4,9 @@ import io.allbus.core.model.Capability
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.TransitError
 import io.allbus.core.model.TransitOutcome
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -44,6 +47,23 @@ class RouteDetailCacheSpec {
         assertTrue(cache.getOrFetch(backend, RouteId("r-1")).errorOrNull() is TransitError.Parse)
         assertTrue(cache.getOrFetch(backend, RouteId("r-1")).errorOrNull() is TransitError.Parse)
         assertEquals(2, backend.detailCalls)
+    }
+
+    @Test
+    fun `并发同一线路_单飞只取一次`() = runTest {
+        val clock = MutableClock()
+        var calls = 0
+        val backend = object : AbstractBackend(manifestOf(capabilities = setOf(Capability.ROUTE_DETAIL))) {
+            override suspend fun routeDetail(routeId: RouteId): TransitOutcome<io.allbus.core.model.RouteDetail> {
+                calls++
+                delay(10)
+                return TransitOutcome.Ok(detail(routeId))
+            }
+        }
+        val cache = RouteDetailCache(clock)
+        val results = (1..5).map { async { cache.getOrFetch(backend, RouteId("r-1")) } }.awaitAll()
+        assertTrue(results.all { it is TransitOutcome.Ok })
+        assertEquals(1, calls)
     }
 
     @Test

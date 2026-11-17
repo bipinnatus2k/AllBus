@@ -60,18 +60,25 @@ class SettingsStoreSpec {
                 SettingSpec("baseUrl", "API 地址", SettingKind.ENDPOINT),
                 SettingSpec("user", "用户名", SettingKind.TEXT),
                 SettingSpec("token", "令牌", SettingKind.SECRET),
+                SettingSpec("password", "密码", SettingKind.PASSWORD),
             ),
         )
         assertTrue(settings.backendConfig(manifest).values.isEmpty())
 
         settings.setBackendValue("io.allbus.reference", "baseUrl", "http://10.0.2.2:8080")
         settings.setBackendSecret("io.allbus.reference", "token", "s3cret")
+        settings.setBackendSecret("io.allbus.reference", "password", "pw")
 
         val config = settings.backendConfig(manifest)
         assertEquals("http://10.0.2.2:8080", config.values["baseUrl"])
         assertEquals(setOf("baseUrl"), config.values.keys)
         assertEquals("s3cret", config.secrets["token"])
         assertEquals(setOf("token"), config.secrets.keys)
+        assertEquals("pw", config.configSecrets["password"])
+
+        // 空值 = 清除(回退 manifest 默认值)
+        settings.setBackendValue("io.allbus.reference", "baseUrl", "")
+        assertNull(settings.backendConfig(manifest).values["baseUrl"])
     }
 
     @Test

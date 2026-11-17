@@ -114,14 +114,20 @@ class ProtocolCodec {
 
     private fun ErrorWire?.toError(pluginId: String, op: Capability): TransitError {
         val err = this ?: return TransitError.Parse("ok=false 且缺少 error: $pluginId/${op.wireName}")
+        fun located(message: String?): String =
+            if (message.isNullOrBlank()) "$pluginId/${op.wireName}"
+            else "$message ($pluginId/${op.wireName})"
         return when (err.code) {
-            "auth" -> TransitError.Auth(err.message)
-            "network" -> TransitError.Network(retryAfterMs = err.retryAfterMs?.coerceAtLeast(0), message = err.message)
-            "parse" -> TransitError.Parse(err.message ?: "插件报 parse: $pluginId/${op.wireName}")
+            "auth" -> TransitError.Auth(located(err.message))
+            "network" -> TransitError.Network(
+                retryAfterMs = err.retryAfterMs?.coerceAtLeast(0),
+                message = located(err.message),
+            )
+            "parse" -> TransitError.Parse(located(err.message))
             "empty" -> TransitError.Empty
-            "unsupported" -> TransitError.Unsupported(op, err.message)
+            "unsupported" -> TransitError.Unsupported(op, located(err.message))
             // backend 与未知错误码:视为插件自定义码,可重试(测试文档化该语义)
-            else -> TransitError.Backend(err.code, err.retryAfterMs?.coerceAtLeast(0), err.message)
+            else -> TransitError.Backend(err.code, err.retryAfterMs?.coerceAtLeast(0), located(err.message))
         }
     }
 }
@@ -140,7 +146,7 @@ internal data class EnvelopeWire(
 internal data class ErrorWire(val code: String, val message: String? = null, val retryAfterMs: Long? = null)
 
 @Serializable
-internal data class CatalogData(val routes: List<RouteWire> = emptyList())
+internal data class CatalogData(val routes: List<RouteWire>)
 
 @Serializable
 internal data class RouteWire(val id: String, val name: String, val longName: String? = null)
@@ -166,7 +172,7 @@ internal data class StopOnRouteWire(val id: String, val name: String, val seq: I
 internal data class RealtimeData(
     val routeId: String,
     val directionId: String,
-    val vehicles: List<VehicleWire> = emptyList(),
+    val vehicles: List<VehicleWire>,
 )
 
 @Serializable
@@ -182,7 +188,7 @@ internal data class VehicleWire(
 )
 
 @Serializable
-internal data class ArrivalsData(val stop: StopWire, val routes: List<RouteArrivalsWire> = emptyList())
+internal data class ArrivalsData(val stop: StopWire, val routes: List<RouteArrivalsWire>)
 
 @Serializable
 internal data class StopWire(val id: String, val name: String, val lat: Double? = null, val lon: Double? = null)
@@ -191,7 +197,7 @@ internal data class StopWire(val id: String, val name: String, val lat: Double? 
 internal data class RouteArrivalsWire(
     val route: RouteWire,
     val directionId: String? = null,
-    val arrivals: List<ArrivalWire> = emptyList(),
+    val arrivals: List<ArrivalWire>,
 )
 
 @Serializable
@@ -206,10 +212,10 @@ internal data class ArrivalWire(
 )
 
 @Serializable
-internal data class SearchData(val stops: List<StopWire> = emptyList())
+internal data class SearchData(val stops: List<StopWire>)
 
 @Serializable
-internal data class NoticesData(val items: List<NoticeWire> = emptyList(), val hasMore: Boolean = false)
+internal data class NoticesData(val items: List<NoticeWire>, val hasMore: Boolean)
 
 @Serializable
 internal data class NoticeWire(

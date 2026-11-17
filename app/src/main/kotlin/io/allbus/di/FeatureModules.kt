@@ -6,7 +6,6 @@ import io.allbus.feature.routedetail.RouteDetailViewModel
 import io.allbus.feature.search.SearchViewModel
 import io.allbus.feature.settings.SettingsViewModel
 import io.allbus.feature.stationdetail.StationDetailViewModel
-import io.allbus.core.datastore.SettingsStore
 import org.koin.core.module.dsl.*
 import org.koin.dsl.module
 
@@ -21,7 +20,7 @@ val featureModules = module {
         SettingsViewModel(
             client = get(),
             alertRuleDao = get(),
-            onActivate = { backendId -> get<SettingsStore>().setActiveBackendId(backendId) },
+            gateway = get(),
         )
     }
 }

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_no_pin">No pinned stop</string>
+    <string name="widget_no_arrivals">No arrivals</string>
+    <string name="widget_refresh">Refresh</string>
+    <string name="widget_minutes">%1$d min</string>
+    <string name="widget_at_stop">Arriving</string>
+    <string name="widget_no_info">No info</string>
+</resources>

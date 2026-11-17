@@ -4,12 +4,16 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import io.allbus.core.backend.BackendManifest
 import io.allbus.core.backend.ProviderConfig
 import io.allbus.core.backend.SettingKind
+import io.allbus.core.backend.SettingSpec
+import java.io.IOException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
@@ -25,12 +29,17 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
 
     private fun key(name: String) = stringPreferencesKey(name)
 
+    /** 读失败(损坏/不可读)降级为空配置,不让设置页或后端加载崩溃。 */
+    private val safeData: Flow<Preferences> = dataStore.data.catch { e ->
+        if (e is IOException) emit(emptyPreferences()) else throw e
+    }
+
     /** 激活后端 id(BackendId.raw)。 */
     suspend fun activeBackendId(): String? =
-        dataStore.data.first()[key(KEY_ACTIVE_BACKEND)]
+        safeData.first()[key(KEY_ACTIVE_BACKEND)]
 
     fun activeBackendIdFlow(): Flow<String?> =
-        dataStore.data.map { it[key(KEY_ACTIVE_BACKEND)] }
+        safeData.map { it[key(KEY_ACTIVE_BACKEND)] }
 
     suspend fun setActiveBackendId(id: String) {
         dataStore.edit { it[key(KEY_ACTIVE_BACKEND)] = id }
@@ -38,7 +47,7 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
 
     /** 插件启用状态(未记录 = 启用)。 */
     suspend fun isPluginEnabled(pluginId: String): Boolean =
-        dataStore.data.first()[key("$KEY_PLUGIN_ENABLED.$pluginId")] != "false"
+        safeData.first()[key("$KEY_PLUGIN_ENABLED.$pluginId")] != "false"
 
     suspend fun setPluginEnabled(pluginId: String, enabled: Boolean) {
         dataStore.edit {
@@ -49,31 +58,42 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
 
     /** 每后端配置(values/SECRETS 均为明文 DataStore;Keystore 加密为 hardening 后续项)。 */
     suspend fun backendConfig(manifest: BackendManifest): ProviderConfig {
-        val prefs = dataStore.data.first()
+        val prefs = safeData.first()
+        fun stored(spec: SettingSpec) =
+            prefs[key("${KEY_CONFIG_PREFIX}${manifest.id.raw}.${spec.key}")] ?: ""
         val values = manifest.settings
-            .filter { it.kind != SettingKind.SECRET }
-            .associate { spec ->
-                spec.key to (prefs[key("${KEY_CONFIG_PREFIX}${manifest.id.raw}.${spec.key}")] ?: "")
-            }
+            .filter { it.kind != SettingKind.SECRET && it.kind != SettingKind.PASSWORD }
+            .associate { it.key to stored(it) }
         val secrets = manifest.settings
             .filter { it.kind == SettingKind.SECRET }
-            .associate { spec ->
-                spec.key to (prefs[key("${KEY_CONFIG_PREFIX}${manifest.id.raw}.${spec.key}")] ?: "")
-            }
-        return ProviderConfig(values = values.filterValues { it.isNotEmpty() }, secrets = secrets.filterValues { it.isNotEmpty() })
+            .associate { it.key to stored(it) }
+        val configSecrets = manifest.settings
+            .filter { it.kind == SettingKind.PASSWORD }
+            .associate { it.key to stored(it) }
+        return ProviderConfig(
+            values = values.filterValues { it.isNotEmpty() },
+            secrets = secrets.filterValues { it.isNotEmpty() },
+            configSecrets = configSecrets.filterValues { it.isNotEmpty() },
+        )
     }
 
     suspend fun setBackendValue(backendId: String, key: String, value: String) {
-        dataStore.edit { it[key("$KEY_CONFIG_PREFIX$backendId.$key")] = value }
+        dataStore.edit {
+            val k = key("$KEY_CONFIG_PREFIX$backendId.$key")
+            if (value.isBlank()) it.remove(k) else it[k] = value
+        }
     }
 
     suspend fun setBackendSecret(backendId: String, key: String, value: String) {
-        // SECRET 与普通值同库明文存储(Keystore 加密为后续 hardening);键名区分前缀以便审计
-        dataStore.edit { it[key("$KEY_CONFIG_PREFIX$backendId.$key")] = value }
+        // SECRET/PASSWORD 与普通值同库明文存储(Keystore 加密为后续 hardening);键名区分前缀以便审计
+        dataStore.edit {
+            val k = key("$KEY_CONFIG_PREFIX$backendId.$key")
+            if (value.isBlank()) it.remove(k) else it[k] = value
+        }
     }
 
     suspend fun refreshIntervalOverrideMs(): Long? =
-        dataStore.data.first()[key(KEY_REFRESH_OVERRIDE)]?.toLongOrNull()
+        safeData.first()[key(KEY_REFRESH_OVERRIDE)]?.toLongOrNull()
 
     suspend fun setRefreshIntervalOverrideMs(ms: Long?) {
         dataStore.edit {
