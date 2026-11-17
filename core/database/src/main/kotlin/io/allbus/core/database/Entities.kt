@@ -4,12 +4,22 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
-/** 搜索历史:query 线路/站点搜索词,或直接点击过的线路/站点。 */
+/** 搜索关键词历史(搜索页)。 */
 @Entity(tableName = "search_history", indices = [Index("ts")])
 data class SearchHistoryEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val kind: String, // "route" | "stop" | "query"
-    val refId: String?, // RouteId/StopId raw
+    val refId: String?, // RouteId/StopId raw / query text for query kind
+    val name: String,
+    val ts: Long,
+)
+
+/** 浏览过的站点/路线历史(主页)。 */
+@Entity(tableName = "browse_history", indices = [Index("ts")])
+data class BrowseHistoryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val kind: String, // "route" | "stop"
+    val refId: String,
     val name: String,
     val ts: Long,
 )

@@ -56,7 +56,7 @@ class SearchViewModel(
                 } else {
                     emit(SearchUiState(query = q, searching = true))
                     val outcome = search.searchRoutes(q)
-                    if (outcome.getOrNull() != null) history.recordQuery(q.trim())
+                    if (outcome.getOrNull() != null) history.recordSearchQuery(q.trim())
                     emit(
                         SearchUiState(
                             query = q,
@@ -71,7 +71,7 @@ class SearchViewModel(
         // combine 需要每个上游先发一次值;否则输入变化要等 200ms 才会反映到 state
         .onStart { emit(SearchUiState()) }
 
-    val state: StateFlow<SearchUiState> = combine(queryInput, results, history.recent()) { input, result, hist ->
+    val state: StateFlow<SearchUiState> = combine(queryInput, results, history.recentSearches()) { input, result, hist ->
         result.copy(
             query = input,
             history = hist,
@@ -85,7 +85,15 @@ class SearchViewModel(
     }
 
     fun onRouteSelected(route: RouteSummary) {
-        viewModelScope.launch { history.recordRoute(route) }
+        viewModelScope.launch { history.recordSearchRoute(route) }
         event.tryEmit(SearchEvent.NavigateRoute(route))
+    }
+
+    fun deleteHistory(entry: HistoryEntry) {
+        viewModelScope.launch { history.deleteSearchEntry(entry) }
+    }
+
+    fun clearHistory() {
+        viewModelScope.launch { history.clearSearchHistory() }
     }
 }

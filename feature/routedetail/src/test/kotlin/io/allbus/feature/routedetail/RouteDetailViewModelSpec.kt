@@ -15,6 +15,8 @@ import io.allbus.core.data.RealtimeOrchestrator
 import io.allbus.core.data.TransitClient
 import io.allbus.core.database.FavoriteDao
 import io.allbus.core.database.FavoriteEntity
+import io.allbus.core.database.BrowseHistoryDao
+import io.allbus.core.database.BrowseHistoryEntity
 import io.allbus.core.database.SearchHistoryDao
 import io.allbus.core.database.SearchHistoryEntity
 import io.allbus.core.model.BusOnRoute
@@ -83,7 +85,7 @@ class RouteDetailViewModelSpec {
         }
         val vm = RouteDetailViewModel(
             transit = client(fake),
-            history = HistoryRepository(FakeHistoryDao()),
+            history = HistoryRepository(FakeSearchHistoryDao(), FakeBrowseHistoryDao()),
             favorites = FavoriteRepository(FakeFavoriteDao()),
             savedStateHandle = SavedStateHandle(mapOf("routeId" to "1")),
         )
@@ -122,7 +124,7 @@ class RouteDetailViewModelSpec {
         val favorites = FakeFavoriteDao()
         val vm = RouteDetailViewModel(
             transit = client(fake),
-            history = HistoryRepository(FakeHistoryDao()),
+            history = HistoryRepository(FakeSearchHistoryDao(), FakeBrowseHistoryDao()),
             favorites = FavoriteRepository(favorites, clock = { 7L }),
             savedStateHandle = SavedStateHandle(mapOf("routeId" to "1")),
         )
@@ -197,20 +199,58 @@ class RouteDetailViewModelSpec {
     }
 }
 
-internal class FakeHistoryDao : SearchHistoryDao {
+internal class FakeSearchHistoryDao : SearchHistoryDao {
     val items = mutableListOf<SearchHistoryEntity>()
     private val state = MutableStateFlow<List<SearchHistoryEntity>>(emptyList())
+    private var nextId = 1L
 
     override fun recent(limit: Int): Flow<List<SearchHistoryEntity>> =
         state.map { list -> list.sortedByDescending { it.ts }.take(limit) }
 
     override suspend fun insert(entry: SearchHistoryEntity) {
-        items += entry
+        items += entry.copy(id = nextId++)
+        state.value = items.toList()
+    }
+
+    override suspend fun deleteByRef(kind: String, refId: String?) {
+        items.removeAll { it.kind == kind && it.refId == refId }
+        state.value = items.toList()
+    }
+
+    override suspend fun deleteById(id: Long) {
+        items.removeAll { it.id == id }
+        state.value = items.toList()
+    }
+
+    override suspend fun clear() {
+        items.clear()
+        state.value = emptyList()
+    }
+}
+
+internal class FakeBrowseHistoryDao : BrowseHistoryDao {
+    val items = mutableListOf<BrowseHistoryEntity>()
+    private val state = MutableStateFlow<List<BrowseHistoryEntity>>(emptyList())
+    private var nextId = 1L
+
+    override fun recent(limit: Int): Flow<List<BrowseHistoryEntity>> =
+        state.map { list -> list.sortedByDescending { it.ts }.take(limit) }
+
+    override fun recentRoutes(limit: Int): Flow<List<BrowseHistoryEntity>> =
+        state.map { list -> list.filter { it.kind == "route" }.sortedByDescending { it.ts }.take(limit) }
+
+    override suspend fun insert(entry: BrowseHistoryEntity) {
+        items += entry.copy(id = nextId++)
         state.value = items.toList()
     }
 
     override suspend fun deleteByRef(kind: String, refId: String) {
         items.removeAll { it.kind == kind && it.refId == refId }
+        state.value = items.toList()
+    }
+
+    override suspend fun deleteById(id: Long) {
+        items.removeAll { it.id == id }
         state.value = items.toList()
     }
 

@@ -16,14 +16,14 @@ data class HomeUiState(
     val favorites: List<FavoriteEntry> = emptyList(),
 )
 
-/** 主页:真实历史/收藏(docs/architecture.md §12);附近 Tab 占位。 */
+/** 主页:浏览历史路线/收藏(docs/architecture.md §12);附近 Tab 占位。 */
 class HomeViewModel(
     history: HistoryRepository,
     favorites: FavoriteRepository,
 ) : ViewModel() {
 
     val state: StateFlow<HomeUiState> = combine(
-        history.recent(),
+        history.recentBrowsedRoutes(),
         favorites.favorites(),
     ) { hist, favs ->
         HomeUiState(history = hist, favorites = favs)

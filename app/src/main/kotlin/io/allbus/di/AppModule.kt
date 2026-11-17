@@ -53,6 +53,7 @@ val appModule = module {
 
     single { AllBusDatabase.create(androidContext()) }
     single { get<AllBusDatabase>().searchHistoryDao() }
+    single { get<AllBusDatabase>().browseHistoryDao() }
     single { get<AllBusDatabase>().favoriteDao() }
     single { get<AllBusDatabase>().alertRuleDao() }
     single { get<AllBusDatabase>().arrivalCacheDao() }
@@ -213,6 +214,6 @@ val appModule = module {
     }
 
     single { SearchRepository(get()) }
-    single { HistoryRepository(get()) }
+    single { HistoryRepository(get(), get()) }
     single { FavoriteRepository(get()) }
 }

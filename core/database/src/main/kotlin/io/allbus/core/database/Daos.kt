@@ -15,10 +15,34 @@ interface SearchHistoryDao {
     @Insert
     suspend fun insert(entry: SearchHistoryEntity)
 
-    @Query("DELETE FROM search_history WHERE kind = :kind AND refId = :refId")
-    suspend fun deleteByRef(kind: String, refId: String)
+    @Query("DELETE FROM search_history WHERE kind = :kind AND ((:refId IS NULL AND refId IS NULL) OR refId = :refId)")
+    suspend fun deleteByRef(kind: String, refId: String?)
+
+    @Query("DELETE FROM search_history WHERE id = :id")
+    suspend fun deleteById(id: Long)
 
     @Query("DELETE FROM search_history")
+    suspend fun clear()
+}
+
+@Dao
+interface BrowseHistoryDao {
+    @Query("SELECT * FROM browse_history ORDER BY ts DESC LIMIT :limit")
+    fun recent(limit: Int = 20): Flow<List<BrowseHistoryEntity>>
+
+    @Query("SELECT * FROM browse_history WHERE kind = 'route' ORDER BY ts DESC LIMIT :limit")
+    fun recentRoutes(limit: Int = 20): Flow<List<BrowseHistoryEntity>>
+
+    @Insert
+    suspend fun insert(entry: BrowseHistoryEntity)
+
+    @Query("DELETE FROM browse_history WHERE kind = :kind AND refId = :refId")
+    suspend fun deleteByRef(kind: String, refId: String)
+
+    @Query("DELETE FROM browse_history WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM browse_history")
     suspend fun clear()
 }
 

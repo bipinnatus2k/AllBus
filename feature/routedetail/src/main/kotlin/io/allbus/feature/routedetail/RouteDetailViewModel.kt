@@ -83,7 +83,7 @@ class RouteDetailViewModel(
                 is TransitOutcome.Ok -> {
                     detail.value = outcome
                     direction.value = outcome.value.directions.firstOrNull()?.id
-                    history.recordRoute(outcome.value.route)
+                    history.recordBrowseRoute(outcome.value.route)
                     favorite.value = favorites.isFavorite(routeFavoriteKey(outcome.value.route.id))
                 }
                 is TransitOutcome.Err -> detail.value = outcome
