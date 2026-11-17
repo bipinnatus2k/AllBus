@@ -22,4 +22,5 @@
     <string name="settings_alert_delete">Delete</string>
     <string name="settings_alert_rule">%1$s · %2$d min before</string>
     <string name="settings_alert_toggle">Enable alert for %1$s</string>
+    <string name="settings_about">About</string>
 </resources>

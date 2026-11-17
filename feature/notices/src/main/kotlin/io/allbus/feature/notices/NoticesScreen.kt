@@ -7,19 +7,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Card
-import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemKey
+import io.allbus.core.component.layout.ProvideTopBarConfig
+import io.allbus.core.component.layout.TopBarConfig
 import io.allbus.core.designsystem.semantic.errorText
 import io.allbus.core.model.TransitError
 
@@ -27,41 +26,38 @@ import io.allbus.core.model.TransitError
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NoticesScreen(viewModel: NoticesViewModel) {
+    ProvideTopBarConfig(TopBarConfig(title = stringResource(R.string.notices_title)))
     val items = viewModel.notices.collectAsLazyPagingItems()
-    Scaffold(
-        topBar = { CenterAlignedTopAppBar(title = { Text(stringResource(R.string.notices_title)) }) },
-    ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
-            when (val error = items.loadState.refresh) {
-                is androidx.paging.LoadState.Error -> Text(
-                    errorText((error.error as? TransitError) ?: TransitError.Network()),
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(16.dp),
-                )
-                androidx.paging.LoadState.Loading -> Text(
-                    stringResource(R.string.notices_loading),
-                    modifier = Modifier.padding(16.dp),
-                )
-                else -> Unit
-            }
-            LazyColumn(Modifier.fillMaxSize()) {
-                items(count = items.itemCount, key = items.itemKey { it.id }) { index ->
-                    val notice = items[index] ?: return@items
-                    Card(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
-                            .testTag("notice/${notice.id}"),
-                    ) {
-                        Column(Modifier.padding(12.dp)) {
-                            Text(
-                                (if (notice.pinned) "📌 " else "") + notice.title,
-                                style = MaterialTheme.typography.titleMedium,
-                            )
-                            Text(
-                                notice.body,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+    Column(Modifier.fillMaxSize()) {
+        when (val error = items.loadState.refresh) {
+            is androidx.paging.LoadState.Error -> Text(
+                errorText((error.error as? TransitError) ?: TransitError.Network()),
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(16.dp),
+            )
+            androidx.paging.LoadState.Loading -> Text(
+                stringResource(R.string.notices_loading),
+                modifier = Modifier.padding(16.dp),
+            )
+            else -> Unit
+        }
+        LazyColumn(Modifier.fillMaxSize()) {
+            items(count = items.itemCount, key = items.itemKey { it.id }) { index ->
+                val notice = items[index] ?: return@items
+                Card(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+                        .testTag("notice/${notice.id}"),
+                ) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(
+                            (if (notice.pinned) "📌 " else "") + notice.title,
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Text(
+                            notice.body,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }

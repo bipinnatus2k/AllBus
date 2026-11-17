@@ -7,6 +7,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":core:component"))
     implementation(project(":core:alerting"))
     implementation(project(":core:database"))
     implementation(libs.activity.compose)

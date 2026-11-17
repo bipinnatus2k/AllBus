@@ -1,8 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="search_title">Search</string>
     <string name="search_hint">Search routes / stops</string>
-    <string name="search_history">Recent</string>
+    <string name="search_history">Search history</string>
     <string name="search_kind_route">Route</string>
     <string name="search_kind_stop">Stop</string>
     <string name="search_kind_query">Query</string>
+    <string name="search_delete_all">Delete all</string>
+    <string name="search_done">Done</string>
+    <string name="search_expand">Expand</string>
+    <string name="search_collapse">Collapse</string>
 </resources>

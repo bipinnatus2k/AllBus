@@ -63,12 +63,16 @@ class SearchScreenTest {
         }
         val vm = SearchViewModel(
             search = SearchRepository(client(fake)),
-            history = HistoryRepository(db.searchHistoryDao(), clock = { 1L }),
+            history = HistoryRepository(db.searchHistoryDao(), db.browseHistoryDao(), clock = { 1L }),
         )
         var navigated: RouteSummary? = null
 
         compose.setContent {
-            SearchScreen(onNavigateRoute = { navigated = it }, viewModel = vm)
+            SearchScreen(
+                onNavigateRoute = { navigated = it },
+                onNavigateStop = {},
+                viewModel = vm,
+            )
         }
 
         compose.onNodeWithTag("search/input").performTextInput("1")

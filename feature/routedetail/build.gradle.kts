@@ -7,6 +7,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":core:component"))
     testImplementation(project(":core:testing"))
     testImplementation(project(":core:database"))
     androidTestImplementation(project(":core:testing"))

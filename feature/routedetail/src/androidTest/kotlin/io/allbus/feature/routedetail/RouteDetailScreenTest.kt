@@ -71,7 +71,7 @@ class RouteDetailScreenTest {
         }
         val vm = RouteDetailViewModel(
             transit = client(fake),
-            history = HistoryRepository(db.searchHistoryDao()),
+            history = HistoryRepository(db.searchHistoryDao(), db.browseHistoryDao()),
             favorites = FavoriteRepository(db.favoriteDao()),
             savedStateHandle = SavedStateHandle(mapOf("routeId" to "1")),
         )

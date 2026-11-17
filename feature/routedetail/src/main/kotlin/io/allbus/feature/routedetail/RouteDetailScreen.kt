@@ -7,15 +7,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -23,6 +20,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.allbus.core.component.layout.ProvideTopBarConfig
+import io.allbus.core.component.layout.TopBarConfig
 import io.allbus.core.designsystem.semantic.DirectionSwitcher
 import io.allbus.core.designsystem.semantic.ErrorState
 import io.allbus.core.designsystem.semantic.RealtimeStateView
@@ -38,45 +37,45 @@ import io.allbus.core.model.TransitOutcome
 @Composable
 fun RouteDetailScreen(
     onNavigateStop: (io.allbus.core.model.StopId, io.allbus.core.model.RouteId) -> Unit,
+    onNavigateUp: () -> Unit = {},
     viewModel: RouteDetailViewModel,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    Scaffold(
-        topBar = {
-            CenterAlignedTopAppBar(
-                title = {
-                    val name = state.detail?.getOrNull()?.route?.name
-                    Text(name ?: stringResource(R.string.route_title))
-                },
-                actions = {
-                    IconButton(onClick = viewModel::toggleFavorite) {
-                        Icon(
-                            imageVector = if (state.favorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                            contentDescription = stringResource(
-                                if (state.favorite) R.string.route_unfavorite else R.string.route_favorite,
-                            ),
-                        )
-                    }
-                },
-            )
-        },
-    ) { padding ->
-        when (val detail = state.detail) {
-            is TransitOutcome.Err -> ErrorState(
-                message = errorText(detail.error),
-                onRetry = viewModel::reloadDetail,
-                modifier = Modifier.padding(padding).padding(16.dp),
-            )
-            is TransitOutcome.Ok -> RouteDetailContent(
-                detail = detail.value,
-                state = state,
-                onDirectionSelect = viewModel::switchDirection,
-                onRefresh = viewModel::refresh,
-                onStopClick = onNavigateStop,
-                modifier = Modifier.padding(padding),
-            )
-            null -> Unit
-        }
+    val name = state.detail?.getOrNull()?.route?.name ?: stringResource(R.string.route_title)
+    ProvideTopBarConfig(
+        TopBarConfig(
+            title = name,
+            navigationIcon = {
+                IconButton(onClick = onNavigateUp) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
+                }
+            },
+            actions = {
+                IconButton(onClick = viewModel::toggleFavorite) {
+                    Icon(
+                        imageVector = if (state.favorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                        contentDescription = stringResource(
+                            if (state.favorite) R.string.route_unfavorite else R.string.route_favorite,
+                        ),
+                    )
+                }
+            },
+        ),
+    )
+    when (val detail = state.detail) {
+        is TransitOutcome.Err -> ErrorState(
+            message = errorText(detail.error),
+            onRetry = viewModel::reloadDetail,
+            modifier = Modifier.padding(16.dp),
+        )
+        is TransitOutcome.Ok -> RouteDetailContent(
+            detail = detail.value,
+            state = state,
+            onDirectionSelect = viewModel::switchDirection,
+            onRefresh = viewModel::refresh,
+            onStopClick = onNavigateStop,
+        )
+        null -> Unit
     }
 }
 

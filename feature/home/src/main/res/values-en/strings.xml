@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="home_tab_history">History</string>
+    <string name="home_tab_history">Route history</string>
     <string name="home_tab_favorites">Favorites</string>
     <string name="home_tab_nearby">Nearby</string>
     <string name="home_empty_history">No browsing history</string>
     <string name="home_empty_favorites">No favorites</string>
     <string name="home_nearby_placeholder">Nearby stops need location permission; coming later</string>
+    <string name="home_more">More</string>
+    <string name="home_collapse">Collapse</string>
     <string name="home_title">Home</string>
     <string name="search_kind_route">Route</string>
     <string name="search_kind_stop">Stop</string>

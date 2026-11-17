@@ -3,20 +3,33 @@ package io.allbus.feature.settings
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.Alignment
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -26,10 +39,13 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import io.allbus.core.component.layout.ProvideTopBarConfig
+import io.allbus.core.component.layout.TopBarConfig
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -40,7 +56,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.allbus.core.alerting.AlertMonitorWorker
@@ -52,13 +67,20 @@ import io.allbus.core.backend.SettingKind
 import io.allbus.core.backend.SettingSpec
 import io.allbus.core.database.AlertRuleEntity
 
-/** 设置屏:后端管理 + 到站提醒规则(docs/architecture.md §10/§12)。 */
+private enum class SettingsPage { Main, Backends, Plugins, Alerts }
+
+/** 设置屏: 多级样式入口, 底部导航至关于页(docs/architecture.md §10/§12)。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(viewModel: SettingsViewModel) {
+fun SettingsScreen(
+    viewModel: SettingsViewModel,
+    onNavigateToAbout: () -> Unit = {},
+) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+    var page by rememberSaveable { mutableStateOf(SettingsPage.Main) }
+
     val installPluginLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri -> uri?.let(viewModel::installPlugin) }
@@ -77,6 +99,7 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
             snackbarHostState.showSnackbar(text)
         }
     }
+
     val requestNotificationsIfNeeded = {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
@@ -90,7 +113,6 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
     LaunchedEffect(state.alertRules.any { it.enabled }) {
         if (state.alertRules.any { it.enabled }) {
             AlertMonitorWorker.schedule(context)
-            // Activity 在前台时允许启动 FGS;Service 空闲时会自行 stopSelf
             startArrivalAlertService(context)
         } else {
             AlertMonitorWorker.cancel(context)
@@ -98,92 +120,151 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
         }
     }
 
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = { CenterAlignedTopAppBar(title = { Text(stringResource(R.string.settings_title)) }) },
-    ) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
-            item {
-                Text(stringResource(R.string.settings_backends), style = MaterialTheme.typography.titleMedium)
-            }
-            items(
-                state.backends,
-                key = { item ->
-                    when (item) {
-                        is BackendState.Active -> "active:${item.manifest.id.raw}"
-                        is BackendState.Disabled -> "disabled:${item.id.raw}"
-                    }
-                },
-            ) { item ->
-                BackendCard(
-                    item = item,
-                    active = when (item) {
-                        is BackendState.Active -> item.manifest.id.raw == state.activeId
-                        is BackendState.Disabled -> false
-                    },
-                    configValues = (item as? BackendState.Active)
-                        ?.let { state.configs[it.manifest.id.raw] }
-                        .orEmpty(),
-                    onActivate = { item.let { if (it is BackendState.Active) viewModel.activate(it.manifest.id.raw) } },
-                    onSaveConfig = viewModel::saveConfig,
-                )
-            }
+    BackHandler(enabled = page != SettingsPage.Main) { page = SettingsPage.Main }
 
-            item {
-                Text(
-                    stringResource(R.string.settings_plugins_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(top = 24.dp),
-                )
-            }
-            items(state.pluginToggles, key = { "plugin:${it.id}" }) { toggle ->
-                PluginToggleCard(
-                    toggle = toggle,
-                    onEnabledChange = { enabled -> viewModel.setPluginEnabled(toggle.id, enabled) },
-                )
-            }
-            item {
-                Button(
-                    onClick = {
-                        installPluginLauncher.launch(
-                            arrayOf(
-                                "application/zip",
-                                "application/x-zip-compressed",
-                                "application/octet-stream",
-                                "*/*",
-                            ),
-                        )
-                    },
-                    modifier = Modifier.padding(top = 8.dp).testTag("settings/install-plugin"),
-                ) {
-                    Text(stringResource(R.string.settings_install_plugin))
-                }
-            }
-
-            item {
-                Text(
-                    stringResource(R.string.settings_alerts_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(top = 24.dp),
-                )
-            }
-            item {
-                AlertRuleEditor(
-                    onAdd = { stopId, routeId, lead ->
-                        requestNotificationsIfNeeded()
-                        viewModel.addAlertRule(stopId, routeId, lead)
-                    },
-                )
-            }
-            items(state.alertRules, key = { it.id }) { rule ->
-                AlertRuleCard(
-                    rule = rule,
-                    onEnabledChange = { enabled -> viewModel.setAlertEnabled(rule, enabled) },
-                    onDelete = { viewModel.deleteAlertRule(rule) },
-                )
+    val topBarTitle = when (page) {
+        SettingsPage.Main -> stringResource(R.string.settings_title)
+        SettingsPage.Backends -> stringResource(R.string.settings_backends)
+        SettingsPage.Plugins -> stringResource(R.string.settings_plugins_title)
+        SettingsPage.Alerts -> stringResource(R.string.settings_alerts_title)
+    }
+    val navIcon: (@Composable () -> Unit)? = if (page != SettingsPage.Main) {
+        {
+            IconButton(onClick = { page = SettingsPage.Main }) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
             }
         }
+    } else null
+    ProvideTopBarConfig(TopBarConfig(title = topBarTitle, navigationIcon = navIcon))
+
+    Box(Modifier.fillMaxSize()) {
+        when (page) {
+            SettingsPage.Main -> SettingsMainPage(
+                onOpenBackends = { page = SettingsPage.Backends },
+                onOpenPlugins = { page = SettingsPage.Plugins },
+                onOpenAlerts = { page = SettingsPage.Alerts },
+                onNavigateToAbout = onNavigateToAbout,
+            )
+            SettingsPage.Backends -> LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+                items(
+                    state.backends,
+                    key = { item ->
+                        when (item) {
+                            is BackendState.Active -> "active:${item.manifest.id.raw}"
+                            is BackendState.Disabled -> "disabled:${item.id.raw}"
+                        }
+                    },
+                ) { item ->
+                    BackendCard(
+                        item = item,
+                        active = when (item) {
+                            is BackendState.Active -> item.manifest.id.raw == state.activeId
+                            is BackendState.Disabled -> false
+                        },
+                        configValues = (item as? BackendState.Active)
+                            ?.let { state.configs[it.manifest.id.raw] }
+                            .orEmpty(),
+                        onActivate = { if (item is BackendState.Active) viewModel.activate(item.manifest.id.raw) },
+                        onSaveConfig = viewModel::saveConfig,
+                    )
+                }
+                item { Spacer(Modifier.height(16.dp)) }
+            }
+            SettingsPage.Plugins -> LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+                items(state.pluginToggles, key = { "plugin:${it.id}" }) { toggle ->
+                    PluginToggleCard(
+                        toggle = toggle,
+                        onEnabledChange = { enabled -> viewModel.setPluginEnabled(toggle.id, enabled) },
+                    )
+                }
+                item {
+                    Button(
+                        onClick = {
+                            installPluginLauncher.launch(
+                                arrayOf(
+                                    "application/zip",
+                                    "application/x-zip-compressed",
+                                    "application/octet-stream",
+                                    "*/*",
+                                ),
+                            )
+                        },
+                        modifier = Modifier.padding(top = 8.dp).testTag("settings/install-plugin"),
+                    ) {
+                        Text(stringResource(R.string.settings_install_plugin))
+                    }
+                    Spacer(Modifier.height(16.dp))
+                }
+            }
+            SettingsPage.Alerts -> LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+                item {
+                    AlertRuleEditor(
+                        onAdd = { stopId, routeId, lead ->
+                            requestNotificationsIfNeeded()
+                            viewModel.addAlertRule(stopId, routeId, lead)
+                        },
+                    )
+                }
+                items(state.alertRules, key = { it.id }) { rule ->
+                    AlertRuleCard(
+                        rule = rule,
+                        onEnabledChange = { enabled -> viewModel.setAlertEnabled(rule, enabled) },
+                        onDelete = { viewModel.deleteAlertRule(rule) },
+                    )
+                }
+                item { Spacer(Modifier.height(16.dp)) }
+            }
+        }
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
     }
+}
+
+@Composable
+private fun SettingsMainPage(
+    onOpenBackends: () -> Unit,
+    onOpenPlugins: () -> Unit,
+    onOpenAlerts: () -> Unit,
+    onNavigateToAbout: () -> Unit,
+) {
+    Column(Modifier.fillMaxSize()) {
+        SettingsCategoryItem(
+            title = stringResource(R.string.settings_backends),
+            onClick = onOpenBackends,
+        )
+        SettingsCategoryItem(
+            title = stringResource(R.string.settings_plugins_title),
+            onClick = onOpenPlugins,
+        )
+        SettingsCategoryItem(
+            title = stringResource(R.string.settings_alerts_title),
+            onClick = onOpenAlerts,
+        )
+//        Spacer(Modifier.weight(1f))
+//        HorizontalDivider()
+        SettingsCategoryItem(
+            title = stringResource(R.string.settings_about),
+            onClick = onNavigateToAbout,
+        )
+    }
+}
+
+@Composable
+private fun SettingsCategoryItem(title: String, onClick: () -> Unit) {
+    ListItem(
+        headlineContent = { Text(title) },
+        trailingContent = {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+            )
+        },
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+    )
 }
 
 @Composable
