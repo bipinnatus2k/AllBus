@@ -10,4 +10,5 @@ android {
 dependencies {
     implementation(project(":core:backend"))
     implementation(libs.androidx.datastore.preferences)
+    testImplementation(project(":core:testing"))
 }

@@ -43,6 +43,11 @@ internal class AndroidFeatureConventionPlugin : Plugin<Project> {
             addDep("implementation", "androidx-navigation-compose", catalog)
             addDep("implementation", "androidx-lifecycle-viewmodel-compose", catalog)
             addDep("implementation", "androidx-lifecycle-runtime-compose", catalog)
+
+            // Compose UI 测试(androidTest,他机执行;禁 Robolectric)
+            addPlatform("androidTestImplementation", "compose-bom", catalog)
+            addDep("androidTestImplementation", "ui-test-junit4", catalog)
+            addDep("debugImplementation", "ui-test-manifest", catalog)
         }
         Unit
     }

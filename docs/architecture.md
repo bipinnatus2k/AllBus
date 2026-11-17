@@ -30,7 +30,7 @@ UI 层: :feature:* + :widget + :app(装配/导航)   ← 只见 core:model + cor
         ├─ :core:plugin-engine(QuickJS) ← :plugins:reference / :plugins:demo
         └─ 未来原生内置后端（FakeBackend 同形）
 :core:model(纯Kotlin,零依赖) ← 被所有层依赖
-横切: :core:network / :core:database / :core:datastore / :core:designsystem / :core:testing
+横切: :core:database / :core:datastore / :core:designsystem / :core:testing
 :fixtures(纯资源) ← mockserver/插件直测/codec测试/预览 共用
 ```
 

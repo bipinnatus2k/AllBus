@@ -5,3 +5,10 @@ plugins {
 android {
     namespace = "io.allbus.feature.routedetail"
 }
+
+dependencies {
+    testImplementation(project(":core:testing"))
+    testImplementation(project(":core:database"))
+    androidTestImplementation(project(":core:testing"))
+    androidTestImplementation(project(":core:database"))
+}

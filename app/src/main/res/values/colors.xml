@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="purple_700">#FF3700B3</color>
+    <!-- 启动窗口用品牌绿(与 core:designsystem BrandGreen 一致) -->
+    <color name="brand_green">#FF1B7F5C</color>
 </resources>

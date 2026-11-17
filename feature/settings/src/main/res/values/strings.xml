@@ -7,4 +7,11 @@
     <string name="settings_capabilities">能力</string>
     <string name="settings_net_allowlist">网络白名单</string>
     <string name="settings_backend_disabled">已禁用</string>
+    <string name="settings_alerts_title">到站提醒</string>
+    <string name="settings_alert_stop">站点 ID</string>
+    <string name="settings_alert_route">线路 ID(可空)</string>
+    <string name="settings_alert_lead">提前分钟数</string>
+    <string name="settings_alert_add">添加提醒</string>
+    <string name="settings_alert_delete">删除</string>
+    <string name="settings_alert_rule">%1$s · 提前 %2$d 分钟</string>
 </resources>

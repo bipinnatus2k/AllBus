@@ -7,4 +7,11 @@
     <string name="settings_capabilities">Capabilities</string>
     <string name="settings_net_allowlist">Network allowlist</string>
     <string name="settings_backend_disabled">Disabled</string>
+    <string name="settings_alerts_title">Arrival alerts</string>
+    <string name="settings_alert_stop">Stop ID</string>
+    <string name="settings_alert_route">Route ID (optional)</string>
+    <string name="settings_alert_lead">Lead minutes</string>
+    <string name="settings_alert_add">Add alert</string>
+    <string name="settings_alert_delete">Delete</string>
+    <string name="settings_alert_rule">%1$s · %2$d min before</string>
 </resources>

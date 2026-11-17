@@ -1,8 +1,11 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.io.File
+import java.util.Properties
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.TaskAction
@@ -53,15 +56,53 @@ val syncPluginAssets = tasks.register<SyncPluginAssetsTask>("syncPluginAssets") 
     outputDir.set(layout.buildDirectory.dir("generated/pluginAssets"))
 }
 
+// aboutlibraries 10.8.3 的 Android 扩展仍走旧 AppExtension,AGP 9 下不会自动把
+// aboutlibraries.json 挂进 res/raw;这里经 Variant API 显式接入生成结果。
+abstract class SyncAboutLibrariesTask : DefaultTask() {
+    @get:InputFile
+    val sourceJson: RegularFileProperty = project.objects.fileProperty()
+
+    @get:OutputDirectory
+    val outputDir: DirectoryProperty = project.objects.directoryProperty()
+
+    @TaskAction
+    fun sync() {
+        val raw = File(outputDir.get().asFile, "raw").apply { mkdirs() }
+        sourceJson.get().asFile.copyTo(File(raw, "aboutlibraries.json"), overwrite = true)
+    }
+}
+
+val syncAboutLibraries = tasks.register<SyncAboutLibrariesTask>("syncAboutLibrariesRes") {
+    dependsOn("exportLibraryDefinitions")
+    sourceJson.set(layout.buildDirectory.file("generated/aboutLibraries/aboutlibraries.json"))
+    outputDir.set(layout.buildDirectory.dir("generated/aboutLibrariesRes"))
+}
+
 androidComponents {
     onVariants { variant ->
         variant.sources.assets?.addGeneratedSourceDirectory(syncPluginAssets, SyncPluginAssetsTask::outputDir)
+        variant.sources.res?.addGeneratedSourceDirectory(syncAboutLibraries, SyncAboutLibrariesTask::outputDir)
     }
 }
+
+// 本地签名材料不入库(.gitignore);存在时 release 用真实 keystore,否则回退 debug 签名。
+val localKeystore = File(rootProject.projectDir, "keystore.properties")
+    .takeIf { it.exists() }
+    ?.let { file -> Properties().apply { file.inputStream().use { load(it) } } }
 
 android {
     namespace = "io.allbus"
     compileSdk = 37
+    signingConfigs {
+        if (localKeystore != null) {
+            create("release") {
+                storeFile = rootProject.file(localKeystore.getProperty("storeFile"))
+                storePassword = localKeystore.getProperty("storePassword")
+                keyAlias = localKeystore.getProperty("keyAlias")
+                keyPassword = localKeystore.getProperty("keyPassword")
+            }
+        }
+    }
     defaultConfig {
         applicationId = "io.allbus"
         // navigation 2.10.2 要求 minSdk >= 24(参照工程 Messaging 用 26)
@@ -85,7 +126,7 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             isDebuggable = false
             isJniDebuggable = false
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (localKeystore != null) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
             multiDexEnabled = true
         }
         debug {
@@ -118,9 +159,9 @@ android {
             excludes += "**/*.proto"
         }
     }
-    // 旧 UI 代码(P9 整体删除)存在既有 lint 错误,不作为构建门槛;新模块代码保持 lint 严格
+    // 旧 UI 已删除;新代码保持 lint 严格(警告不阻断,错误阻断)
     lint {
-        abortOnError = false
+        abortOnError = true
     }
 }
 
@@ -134,17 +175,15 @@ tasks.withType<KotlinJvmCompile>().configureEach {
 dependencies {
     coreLibraryDesugaring(libs.core.jdk.desugaring)
 
-    implementation(fileTree(mapOf("include" to listOf("*.jar", "*.aar"), "dir" to "libs")))
-
     implementation(project(":widget"))
-    // ── 新架构组合根依赖(P9 将删除旧 :component:*) ──
+    // ── 组合根:装配 core + feature(UI 只见 model/data 的 Flow/Outcome) ──
     implementation(project(":core:model"))
     implementation(project(":core:designsystem"))
     implementation(project(":core:data"))
+    implementation(project(":core:alerting"))
     implementation(project(":core:datastore"))
     implementation(project(":core:database"))
     implementation(project(":core:plugin-engine"))
-    implementation(project(":core:network"))
     implementation(project(":feature:home"))
     implementation(project(":feature:search"))
     implementation(project(":feature:routedetail"))
@@ -155,62 +194,20 @@ dependencies {
     implementation(platform(libs.koin.bom))
     implementation(libs.koin.android)
     implementation(libs.koin.androidx.compose)
-    implementation(libs.kotlinx.serialization.json)
-    // ── 旧组件(过渡期保留) ──
-    implementation(project(":component:common"))
-    implementation(project(":component:collapse"))
-    implementation(project(":component:animationNumber"))
-    implementation(project(":component:annotatedtext"))
-    implementation(project(":component:steps"))
-    implementation(project(":component:expandablecard"))
-    implementation(project(":component:textfield"))
-    implementation(project(":component:dev"))
-
-    implementation("com.github.tiann:FreeReflection:3.2.0")
-    implementation(libs.kotlin.stdlib)
-    runtimeOnly(libs.kotlin.reflect)
 
     implementation(platform(libs.compose.bom))
-    implementation(libs.androidx.constraintlayout.compose)
-    implementation("androidx.compose.material3:material3-window-size-class")
-
-    implementation(libs.splitties.systemservices)
+    implementation(libs.material3)
+    implementation(libs.ui)
+    implementation(libs.material.icons.core)
+    implementation(libs.activity.compose)
 
     implementation(libs.androidx.navigation.compose)
-
-    implementation(libs.androidx.paging.runtime.ktx)
-    implementation(libs.androidx.paging.compose)
-
-    implementation(platform("io.coil-kt:coil-bom:2.7.0"))
-    implementation("io.coil-kt:coil")
-    implementation("io.coil-kt:coil-gif")
-    implementation("io.coil-kt:coil-compose")
-
-    implementation(libs.accompanist.drawablepainter)
-
-    implementation(libs.aboutlibraries.core)
-    implementation(libs.aboutlibraries.compose)
+    implementation(libs.lifecycle.runtime.ktx)
 
     implementation(platform(libs.ktor.bom))
     implementation(libs.ktor.client.core)
     implementation(libs.ktor.client.okhttp)
-    implementation(libs.ktor.client.android)
-    implementation(libs.ktor.client.cio)
-    implementation("io.ktor:ktor-serialization-gson")
-    implementation("io.ktor:ktor-serialization-kotlinx-json")
-    implementation("io.ktor:ktor-client-content-negotiation")
-    implementation("io.ktor:ktor-client-logging")
     implementation(libs.slf4j.nop)
 
     implementation(libs.kotlinx.serialization.json)
-
-    implementation(platform("com.squareup.okhttp3:okhttp-bom:5.5.0"))
-    implementation("com.squareup.okhttp3:okhttp")
-    implementation("com.squareup.okhttp3:logging-interceptor")
-
-    testImplementation(libs.junit)
-    androidTestImplementation(libs.androidx.test.ext.junit)
-    androidTestImplementation(libs.espresso.core)
-
-    releaseImplementation(libs.pandora.no.op)
 }

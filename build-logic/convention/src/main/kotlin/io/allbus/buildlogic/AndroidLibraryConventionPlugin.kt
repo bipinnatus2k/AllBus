@@ -23,6 +23,8 @@ internal class AndroidLibraryConventionPlugin : Plugin<Project> {
             compileSdk = 37
             defaultConfig {
                 minSdk = 24
+                // instrumented 测试统一用 AndroidJUnit4(本机无模拟器,他机执行)
+                testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
             }
             compileOptions {
                 sourceCompatibility = JavaVersion.VERSION_17
@@ -46,6 +48,7 @@ internal class AndroidLibraryConventionPlugin : Plugin<Project> {
             addDep("testImplementation", "turbine", catalog)
             addDep("androidTestImplementation", "androidx-test-ext-junit", catalog)
             addDep("androidTestImplementation", "espresso-core", catalog)
+            addDep("androidTestImplementation", "kotlinx-coroutines-test", catalog)
         }
         Unit
     }

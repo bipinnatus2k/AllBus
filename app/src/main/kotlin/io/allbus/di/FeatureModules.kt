@@ -7,7 +7,7 @@ import io.allbus.feature.search.SearchViewModel
 import io.allbus.feature.settings.SettingsViewModel
 import io.allbus.feature.stationdetail.StationDetailViewModel
 import io.allbus.core.datastore.SettingsStore
-import org.koin.androidx.viewmodel.dsl.viewModel
+import org.koin.core.module.dsl.*
 import org.koin.dsl.module
 
 /** feature ViewModels(koinViewModel 在 NavBackStackEntry 作用域注入 SavedStateHandle)。 */
@@ -20,6 +20,7 @@ val featureModules = module {
     viewModel {
         SettingsViewModel(
             client = get(),
+            alertRuleDao = get(),
             onActivate = { backendId -> get<SettingsStore>().setActiveBackendId(backendId) },
         )
     }

@@ -5,4 +5,5 @@
     <string name="about_description">Real-time transit info with dynamic JS plugin backends (QuickJS sandbox).</string>
     <string name="about_architecture">Architecture: Clean Architecture · clean seams (TransitBackend/PluginEngine) · host-owned polling · Koin DI · TDD.</string>
     <string name="about_license">GPLv3 · upstream author Bohdan Kolvakh / AllBus rewrite</string>
+    <string name="about_open_source">Open source libraries</string>
 </resources>

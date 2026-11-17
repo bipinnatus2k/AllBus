@@ -5,3 +5,12 @@ plugins {
 android {
     namespace = "io.allbus.feature.settings"
 }
+
+dependencies {
+    implementation(project(":core:alerting"))
+    implementation(project(":core:database"))
+    implementation(libs.activity.compose)
+    implementation(libs.core.ktx)
+    testImplementation(project(":core:testing"))
+    testImplementation(project(":core:database"))
+}

@@ -5,3 +5,7 @@ plugins {
 android {
     namespace = "io.allbus.feature.home"
 }
+
+dependencies {
+    testImplementation(project(":core:database"))
+}
