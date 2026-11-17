@@ -1,0 +1,316 @@
+package io.allbus.core.gtfs.query
+
+import io.allbus.core.gtfs.index.GtfsStaticIndex
+import io.allbus.core.gtfs.index.ScheduledDeparture
+import io.allbus.core.gtfs.rt.RtAlert
+import io.allbus.core.gtfs.rt.RtTripUpdate
+import io.allbus.core.gtfs.rt.RtVehicle
+import io.allbus.core.gtfs.time.GtfsTime
+import io.allbus.core.model.Arrival
+import io.allbus.core.model.DirectionId
+import io.allbus.core.model.Eta
+import io.allbus.core.model.Notice
+import io.allbus.core.model.Occupancy
+import io.allbus.core.model.Page
+import io.allbus.core.model.RouteArrivals
+import io.allbus.core.model.RouteDetail
+import io.allbus.core.model.RouteId
+import io.allbus.core.model.RouteRealtime
+import io.allbus.core.model.RouteSummary
+import io.allbus.core.model.StopArrivals
+import io.allbus.core.model.StopId
+import io.allbus.core.model.StopSummary
+import io.allbus.core.model.TransitError
+import io.allbus.core.model.TransitOutcome
+import io.allbus.core.model.VehicleStatus
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import kotlin.math.ceil
+
+/** 实体需求(L8 按 PollKey 取 feed:routeRealtime→VEHICLES、stopArrivals→TRIP_UPDATES、notices→ALERTS)。 */
+enum class RtNeed { VEHICLES, TRIP_UPDATES, ALERTS }
+
+/** RT 快照注入点(docs/gtfs-native.md §7/§8):设备=按需 TTL 缓存 / devserver=主动轮询 / 测试=脚本序列。 */
+fun interface RtSource {
+    suspend fun snapshot(needs: Set<RtNeed>): GtfsRtSnapshot?
+}
+
+class GtfsRtSnapshot(
+    val vehicles: List<RtVehicle>,
+    val tripUpdates: List<RtTripUpdate>,
+    val alerts: List<RtAlert>,
+    val fetchedAtMs: Long,
+    val stale: Boolean,
+)
+
+/**
+ * 六 op GTFS 语义的唯一所在(docs/gtfs-native.md §7):全部映射决策与错误矩阵集中于此;
+ * GtfsBackend(设备壳)与 devserver 的 GtfsTransitApi 都是它外面的薄适配器。
+ * 时间归宿主:引擎只读注入的 [clock],无定时器;RT 新鲜度由壳(stale 标记)裁定。
+ */
+class GtfsQueryEngine(
+    private val index: GtfsStaticIndex,
+    private val rt: RtSource,
+    private val clock: Clock,
+    private val arrivalsHorizon: Duration = Duration.ofMinutes(180),
+) {
+
+    // ── 静态类 op ──
+
+    suspend fun routeCatalog(query: String?): TransitOutcome<List<RouteSummary>> =
+        TransitOutcome.Ok(index.routes(query))
+
+    suspend fun routeDetail(routeId: RouteId): TransitOutcome<RouteDetail> {
+        val detail = index.routeDetail(routeId) ?: return TransitOutcome.Err(TransitError.Empty)
+        return TransitOutcome.Ok(detail)
+    }
+
+    suspend fun stopSearch(query: String): TransitOutcome<List<StopSummary>> =
+        TransitOutcome.Ok(index.stops(query))
+
+    // ── routeRealtime:VP → BusOnRoute(投影/剔除/映射) ──
+
+    suspend fun routeRealtime(routeId: RouteId, directionId: DirectionId): TransitOutcome<RouteRealtime> {
+        val routeIdx = index.routeIdxByRawId[routeId.raw] ?: return TransitOutcome.Err(TransitError.Empty)
+        val dirIdx = index.routes[routeIdx].directions.indexOfFirst { it.label == directionId.raw }
+        if (dirIdx < 0) return TransitOutcome.Err(TransitError.Empty)
+        val snap = rt.snapshot(setOf(RtNeed.VEHICLES)) ?: return errRealtimeUnavailable()
+        if (snap.stale) return errRealtimeUnavailable()
+        val nowMs = clock.millis()
+        val vehicles = snap.vehicles.mapNotNull { v -> mapVehicle(v, routeId.raw, directionId.raw, nowMs) }
+        return TransitOutcome.Ok(RouteRealtime(routeId, directionId, vehicles))
+    }
+
+    private fun errRealtimeUnavailable(): TransitOutcome<RouteRealtime> =
+        TransitOutcome.Err(TransitError.Network(retryAfterMs = 30_000))
+
+    private fun mapVehicle(v: RtVehicle, routeId: String, directionId: String, nowMs: Long): io.allbus.core.model.BusOnRoute? {
+        val trip = v.trip ?: return null
+        if (trip.routeId != routeId) return null
+        // 方向匹配:GTFS direction_id 是 int;派生方向标签同为 "0"/"1"
+        if (trip.directionId != null && trip.directionId.toString() != directionId) return null
+        // 过期车剔除(docs §7.2:timestamp 超 10 分钟)
+        val tsMs = v.timestampMs
+        if (tsMs != null && nowMs - tsMs > 10 * 60_000) return null
+        val status = when (v.statusRaw) {
+            1 -> VehicleStatus.AT_STOP           // STOPPED_AT
+            0, 2 -> VehicleStatus.MOVING         // INCOMING_AT / IN_TRANSIT_TO
+            else -> VehicleStatus.OFFLINE
+        }
+        val atStopSeq = projectToPattern(trip.tripId, v.currentStopSeq) ?: return null // 未知 trip/投影未命中 → 跳过
+        return io.allbus.core.model.BusOnRoute(
+            vehicleId = io.allbus.core.model.VehicleId(v.vehicleId ?: trip.tripId ?: ""),
+            label = v.vehicleLabel ?: trip.tripId ?: v.vehicleId,
+            atStopSeq = atStopSeq,
+            status = status,
+            occupancy = mapOccupancy(v.occupancyRaw),
+            eta = null,
+        )
+    }
+
+    /** feed stop_sequence → 众数 pattern 下标(输入序 = seq 序;环线取首现,v1 文档口径)。 */
+    private fun projectToPattern(tripId: String?, feedSeq: Int?): Int? {
+        if (tripId == null || feedSeq == null || feedSeq < 0) return null
+        val tripIdx = index.tripIdxByRawId[tripId] ?: return null
+        val rec = index.trips[tripIdx]
+        if (rec.directionIdx < 0) return null
+        val from = index.tripStart[tripIdx]
+        val to = index.tripStart[tripIdx + 1]
+        if (feedSeq >= to - from) return null
+        // seq 定位:优先按 GTFS stop_sequence 原值匹配(1 基/非连续安全);否则退化为段内下标
+        val stopIdx = run {
+            var found = -1
+            for (r in from until to) {
+                if (index.rowSeq[r] == feedSeq) { found = r; break }
+            }
+            if (found >= 0) index.rowStop[found] else index.rowStop[from + feedSeq]
+        }
+        // 环线多次出现:取距 trip 自身下标最近的出现(docs §7.1)
+        var best = -1
+        var bestDist = Int.MAX_VALUE
+        val modal = index.routes[rec.routeIdx].directions[rec.directionIdx].modalStops
+        for (i in modal.indices) {
+            if (modal[i] == stopIdx) {
+                val d = Math.abs(i - feedSeq)
+                if (d < bestDist) { bestDist = d; best = i }
+            }
+        }
+        return best.takeIf { it >= 0 }
+    }
+
+    private fun mapOccupancy(raw: Int?): Occupancy? = when (raw) {
+        0, 1 -> Occupancy.EMPTY            // EMPTY / MANY_SEATS_AVAILABLE
+        2 -> Occupancy.FEW                 // FEW_SEATS_AVAILABLE
+        3 -> Occupancy.MANY                // STANDING_ROOM_ONLY
+        4, 5 -> Occupancy.FULL             // CRUSHED / FULL
+        else -> null                       // 6/7/8/未知 → null
+    }
+
+    // ── stopArrivals:TU 预测 → 降级时刻表 → 空/收班裁定 ──
+
+    suspend fun stopArrivals(stopId: StopId, routeId: RouteId?, limit: Int?): TransitOutcome<StopArrivals> {
+        val stopIdx = index.stopIdxByRawId[stopId.raw] ?: return TransitOutcome.Err(TransitError.Empty)
+        val now = clock.instant()
+        val nowMs = clock.millis()
+        val stop = index.stopByRawId(stopId)
+            ?: StopSummary(stopId, stopId.raw)
+
+        class Group(val route: RouteSummary, val directionId: DirectionId) {
+            val arrivals = LinkedHashMap<String, Arrival>() // tripId → 最早
+        }
+        val groups = LinkedHashMap<String, Group>()
+
+        fun groupFor(route: RouteSummary, dir: DirectionId): Group =
+            groups.getOrPut("${route.id.raw}|${dir.raw}") { Group(route, dir) }
+
+        val snap = rt.snapshot(setOf(RtNeed.TRIP_UPDATES))
+        if (snap != null && !snap.stale) {
+            val vPosByTrip = HashMap<String, Int>()
+            for (v in snap.vehicles) {
+                val tid = v.trip?.tripId ?: continue
+                val pos = projectToPattern(tid, v.currentStopSeq)
+                if (pos != null) vPosByTrip[tid] = pos
+            }
+            for (tu in snap.tripUpdates) {
+                val trip = tu.trip ?: continue
+                if (trip.scheduleRelationshipRaw == 3) continue // CANCELED 整行程跳过(§7.2)
+                if (routeId != null && trip.routeId != routeId.raw) continue
+                val routeIdx = index.routeIdxByRawId[trip.routeId ?: ""] ?: continue
+                val dirIdx = trip.directionId?.let { d -> index.routes[routeIdx].directions.indexOfFirst { it.label == d.toString() } } ?: -1
+                if (dirIdx < 0) continue
+                val route = index.routeSummary(routeIdx)
+                val dir = DirectionId(index.routes[routeIdx].directions[dirIdx].label)
+                val g = groupFor(route, dir)
+                val stopPatternPos = stopPatternPos(routeIdx, dirIdx, stopIdx)
+                for (st in tu.stopTimes) {
+                    if (st.stopId == null || st.stopId != stopId.raw) continue // 站点匹配以 stop_id 为准
+                    if (st.scheduleRelationshipRaw == 1) continue // SKIPPED 跳过
+                    val eta = etaOf(st, trip, nowMs, now, stopPatternPos, vPosByTrip)
+                    if (eta == null) continue
+                    val key = trip.tripId ?: "unknown"
+                    val existing = g.arrivals[key]
+                    if (existing == null || etaOrder(eta) < etaOrder(existing.eta)) {
+                        g.arrivals[key] = Arrival(
+                            vehicleId = trip.tripId?.let { io.allbus.core.model.VehicleId(it) },
+                            eta = eta,
+                            stopsAway = stopsAway(trip.tripId, stopPatternPos, vPosByTrip),
+                            occupancy = null,
+                        )
+                    }
+                }
+            }
+        }
+        // 降级时刻表:RT 缺失/过期,或预测为空时补齐时刻表班次
+        if (groups.isEmpty()) {
+            val deps: List<ScheduledDeparture> = index.scheduledDepartures(stopId, now, arrivalsHorizon, 100)
+            val filtered = routeId?.let { r -> deps.filter { it.route.id == r } } ?: deps
+            for (d in filtered) {
+                val g = groupFor(d.route, d.directionId)
+                g.arrivals["sched-${d.at}"] = Arrival(eta = Eta.Scheduled(d.at))
+            }
+        }
+        // 空/收班裁定:当日仍有班次(窗外) → Ok 空(此刻暂无);全天无 → Empty(已收班)
+        if (groups.isEmpty()) {
+            val anyToday = index.scheduledDepartures(stopId, now, Duration.ofHours(23), 1).isNotEmpty()
+            if (anyToday) return TransitOutcome.Ok(StopArrivals(stop, emptyList()))
+            return TransitOutcome.Err(TransitError.Empty)
+        }
+        val cap = limit ?: 6
+        val routeArrivals = groups.values.map { g ->
+            RouteArrivals(
+                route = g.route,
+                directionId = g.directionId,
+                arrivals = g.arrivals.values.take(cap),
+            )
+        }
+        return TransitOutcome.Ok(StopArrivals(stop, routeArrivals))
+    }
+
+    private fun etaOf(
+        st: io.allbus.core.gtfs.rt.RtStopTime,
+        trip: io.allbus.core.gtfs.rt.RtTrip,
+        nowMs: Long,
+        now: Instant,
+        stopPatternPos: Int?,
+        vPosByTrip: Map<String, Int>,
+    ): Eta? {
+        val predMs = st.arrivalTimeMs ?: st.departureTimeMs ?: predictedFromDelay(st, trip, now)
+            ?: return null
+        val minutes = ceil((predMs - nowMs) / 60_000.0).toInt().coerceAtLeast(0)
+        return if (minutes <= 0) Eta.AtStop else Eta.In(minutes)
+    }
+
+    /** 预测缺绝对时间 → 静态时刻 + delay(docs §7.2);无服务日/无时刻 → null。 */
+    private fun predictedFromDelay(st: io.allbus.core.gtfs.rt.RtStopTime, trip: io.allbus.core.gtfs.rt.RtTrip, now: Instant): Long? {
+        val delay = st.arrivalDelaySec ?: st.departureDelaySec ?: return null
+        val tripId = trip.tripId ?: return null
+        val tripIdx = index.tripIdxByRawId[tripId] ?: return null
+        val rec = index.trips[tripIdx]
+        if (rec.serviceIdx < 0 || st.stopSequence == null || st.stopSequence < 0) return null
+        val from = index.tripStart[tripIdx]
+        if (st.stopSequence >= index.tripStart[tripIdx + 1] - from) return null
+        val sec = index.rowDep[from + st.stopSequence].takeIf { it >= 0 } ?: index.rowArr[from + st.stopSequence]
+        if (sec < 0) return null
+        val zone = index.feedInfo.timezone
+        val day = now.atZone(zone).toLocalDate()
+        if (!index.calendar.operates(rec.serviceIdx, day)) return null
+        return GtfsTime.instant(day, sec, zone).toEpochMilli() + delay * 1000L
+    }
+
+    private fun etaOrder(eta: Eta): Int = when (eta) {
+        is Eta.In -> eta.minutes
+        Eta.AtStop -> 0
+        is Eta.Scheduled -> Int.MAX_VALUE / 2
+        else -> Int.MAX_VALUE
+    }
+
+    private fun stopPatternPos(routeIdx: Int, dirIdx: Int, stopIdx: Int): Int? =
+        index.routes[routeIdx].directions[dirIdx].modalStops.indexOf(stopIdx).takeIf { it >= 0 }
+
+    /** stopsAway = 站在众数 pattern 的位置 − 车当前投影位置(VP join 可得时)。 */
+    private fun stopsAway(tripId: String?, stopPatternPos: Int?, vPosByTrip: Map<String, Int>): Int? {
+        if (tripId == null || stopPatternPos == null) return null
+        val vPos = vPosByTrip[tripId] ?: return null
+        return (stopPatternPos - vPos).takeIf { it > 0 }
+    }
+
+    // ── notices:Alerts → Notice(过期过滤/SEVERE 置顶/稳定排序/内存分页) ──
+
+    suspend fun notices(cursor: Int, pageSize: Int): TransitOutcome<Page<Notice>> {
+        val snap = rt.snapshot(setOf(RtNeed.ALERTS))
+        val alerts = snap?.alerts ?: emptyList()
+        val nowMs = clock.millis()
+        val active = alerts.filter { a -> a.activeEndMs == null || a.activeEndMs >= nowMs }
+        val sorted = active
+            .map { a ->
+                val pinned = a.severityRaw == 4
+                Triple(
+                    Notice(
+                        id = a.id,
+                        title = cleanAlertText(a.title) ?: "",
+                        body = cleanAlertText(a.body) ?: "",
+                        publishedAt = a.activeStartMs?.let { Instant.ofEpochMilli(it) },
+                        pinned = pinned,
+                    ),
+                    pinned,
+                    a.id,
+                )
+            }
+            .sortedWith(compareByDescending<Triple<Notice, Boolean, String>> { it.second }
+                .thenByDescending { it.first.publishedAt?.toEpochMilli() ?: Long.MIN_VALUE }
+                .thenBy { it.third })
+            .map { it.first }
+        val from = cursor.coerceAtLeast(0)
+        val items = sorted.drop(from).take(pageSize.coerceAtLeast(1))
+        val next = from + pageSize.coerceAtLeast(1)
+        return TransitOutcome.Ok(Page(items, if (next < sorted.size) next else null))
+    }
+}
+
+/** Alert 文案净化(§7.2):去 HTML 标签、压缩空白。 */
+private fun cleanAlertText(raw: String?): String? = raw
+    ?.replace(Regex("<[^>]*>"), " ")
+    ?.replace(Regex("\\s+"), " ")
+    ?.trim()
+    ?.takeIf { it.isNotEmpty() }

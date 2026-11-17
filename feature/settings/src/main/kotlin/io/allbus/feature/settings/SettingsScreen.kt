@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -62,6 +63,7 @@ import io.allbus.core.alerting.AlertMonitorWorker
 import io.allbus.core.alerting.startArrivalAlertService
 import io.allbus.core.alerting.stopArrivalAlertService
 import io.allbus.core.backend.BackendManifest
+import io.allbus.core.backend.BackendPreparation
 import io.allbus.core.backend.BackendState
 import io.allbus.core.backend.SettingKind
 import io.allbus.core.backend.SettingSpec
@@ -166,6 +168,7 @@ fun SettingsScreen(
                             .orEmpty(),
                         onActivate = { if (item is BackendState.Active) viewModel.activate(item.manifest.id.raw) },
                         onSaveConfig = viewModel::saveConfig,
+                        onRetry = viewModel::reloadBackends,
                     )
                 }
                 item { Spacer(Modifier.height(16.dp)) }
@@ -274,6 +277,7 @@ private fun BackendCard(
     configValues: Map<String, String>,
     onActivate: () -> Unit,
     onSaveConfig: (BackendManifest, Map<String, String>) -> Unit,
+    onRetry: () -> Unit,
 ) {
     Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Column(Modifier.padding(12.dp)) {
@@ -312,6 +316,34 @@ private fun BackendCard(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                    }
+                    // 原生协议族准备态(GTFS 摄入/下载,docs/gtfs-native.md §8/§6.1)
+                    item.preparation?.let { prep ->
+                        val label = when (prep) {
+                            is BackendPreparation.Downloading ->
+                                stringResource(
+                                    R.string.settings_prep_downloading,
+                                    formatBytes(prep.bytesSoFar) + (prep.bytesTotal?.let { " / ${formatBytes(it)}" } ?: ""),
+                                )
+                            is BackendPreparation.Parsing ->
+                                stringResource(R.string.settings_prep_parsing, prep.phase)
+                            is BackendPreparation.Ready -> prep.stats
+                            is BackendPreparation.Refreshing -> stringResource(R.string.settings_prep_refreshing)
+                            is BackendPreparation.Failed ->
+                                stringResource(R.string.settings_prep_failed, prep.reason)
+                        }
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (prep is BackendPreparation.Failed) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                        if (prep is BackendPreparation.Failed && prep.retryable) {
+                            TextButton(onClick = onRetry) { Text(stringResource(R.string.settings_prep_retry)) }
+                        }
                     }
                     if (item.manifest.settings.isNotEmpty()) {
                         var local by remember(item.manifest.id.raw, configValues) {
@@ -469,4 +501,11 @@ private fun AlertRuleCard(
             TextButton(onClick = onDelete) { Text(stringResource(R.string.settings_alert_delete)) }
         }
     }
+}
+
+/** 准备态进度的人类可读字节数。 */
+private fun formatBytes(bytes: Long): String = when {
+    bytes >= 1_000_000 -> "%.1f MB".format(bytes / 1_000_000.0)
+    bytes >= 1_000 -> "%.0f KB".format(bytes / 1_000.0)
+    else -> "$bytes B"
 }

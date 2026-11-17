@@ -8,6 +8,11 @@
     <string name="settings_net_allowlist">Network allowlist</string>
     <string name="settings_backend_disabled">Disabled</string>
     <string name="settings_plugins_title">Plugins</string>
+    <string name="settings_prep_downloading">Downloading static data: %1$s</string>
+    <string name="settings_prep_parsing">Parsing: %1$s</string>
+    <string name="settings_prep_refreshing">Refreshing data…</string>
+    <string name="settings_prep_failed">Preparation failed: %1$s</string>
+    <string name="settings_prep_retry">Retry</string>
     <string name="settings_config_title">Backend configuration</string>
     <string name="settings_save_config">Save configuration</string>
     <string name="settings_install_plugin">Install plugin (.zip)</string>

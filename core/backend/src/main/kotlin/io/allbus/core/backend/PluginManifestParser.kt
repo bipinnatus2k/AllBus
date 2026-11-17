@@ -28,11 +28,19 @@ class PluginManifestParser {
         val version = raw.str("version") ?: throw IllegalArgumentException("缺少 version")
         val protocol = raw.str("protocol") ?: throw IllegalArgumentException("缺少 protocol")
 
+        // 协议族派生 engine(docs/gtfs-native.md §6.2):transit → QUICKJS;
+        // 其余(含未知族)→ NATIVE —— 未知协议永不进 QuickJS 路径,协商必然 Disabled
+        val family = protocol.substringBefore('/')
+        val engine = if (family == "allbus.transit") EngineKind.QUICKJS else EngineKind.NATIVE
+
         val caps = raw.arr("capabilities").orEmpty()
             .mapNotNull { it.strOf() }
             .mapNotNull { Capability.fromWire(it) }
             .toSet()
-        if (caps.isEmpty()) throw IllegalArgumentException("capabilities 为空或全部未知")
+        if (engine == EngineKind.QUICKJS && caps.isEmpty()) {
+            throw IllegalArgumentException("capabilities 为空或全部未知")
+        }
+        // NATIVE 族 capabilities 由工厂按声明派生(gtfs 合同禁止作者声明,由工厂 validate 拒绝)
 
         val pollHints = raw.obj("pollHintSeconds")?.entries.orEmpty()
             .mapNotNull { (wire, v) ->
@@ -64,9 +72,14 @@ class PluginManifestParser {
             )
         }
 
-        val entry = raw.str("entry") ?: "main.js"
-        if (entry.startsWith("/") || entry.split('/').any { it == ".." } || !entry.endsWith(".js")) {
-            throw IllegalArgumentException("entry 必须是包内相对 .js 路径: $entry")
+        // entry 按 engine:QUICKJS 必填(缺省 main.js);NATIVE 可空 = 纯声明式,出现时必须 .js(钩子脚本)
+        val entry: String? = when (engine) {
+            EngineKind.QUICKJS -> {
+                val e = raw.str("entry") ?: "main.js"
+                requireEntryRelativeJs(e)
+                e
+            }
+            EngineKind.NATIVE -> raw.str("entry")?.also { requireEntryRelativeJs(it) }
         }
 
         BackendManifest(
@@ -74,18 +87,25 @@ class PluginManifestParser {
             name = name,
             version = version,
             protocol = protocol,
-            engine = EngineKind.QUICKJS,
+            engine = engine,
             capabilities = caps,
             pollHintSeconds = pollHints,
             netAllowlist = net,
             settings = settings,
             minHostApi = raw.int("minHostApi") ?: 1,
             entry = entry,
+            declaration = if (engine == EngineKind.NATIVE) raw else null,
         )
     }.fold(
         onSuccess = { TransitOutcome.Ok(it) },
         onFailure = { TransitOutcome.Err(TransitError.Parse("manifest 无效: ${it.message}")) },
     )
+
+    private fun requireEntryRelativeJs(entry: String) {
+        if (entry.startsWith("/") || entry.split('/').any { it == ".." } || !entry.endsWith(".js")) {
+            throw IllegalArgumentException("entry 必须是包内相对 .js 路径: $entry")
+        }
+    }
 }
 
 private fun JsonElement.strOf(): String? = (this as? JsonPrimitive)?.contentOrNull

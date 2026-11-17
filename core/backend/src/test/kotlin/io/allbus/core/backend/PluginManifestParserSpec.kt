@@ -113,4 +113,56 @@ class PluginManifestParserSpec {
         base["minHostApi"] = kotlinx.serialization.json.JsonPrimitive(2)
         assertEquals(2, parser.parse(kotlinx.serialization.json.JsonObject(base)).getOrNull()!!.minHostApi)
     }
+
+    // ── 协议族派生(gtfs-native.md §6.2):engine 由族派生,未知族 → NATIVE(绝不进 QuickJS 路径) ──
+
+    private fun gtfsManifestJson(): kotlinx.serialization.json.JsonObject = buildJsonObject {
+        put("id", "io.allbus.gtfs.mini")
+        put("name", "Mini 城市")
+        put("version", "1.0.0")
+        put("protocol", "allbus.gtfs/1")
+        put("static", buildJsonObject { put("url", "https://example.org/gtfs.zip") })
+        put("attribution", "Data: Example")
+    }
+
+    @Test
+    fun `gtfs 族_engine派生NATIVE_declaration捕获_entry可空`() {
+        val raw = gtfsManifestJson()
+        val m = parser.parse(raw).getOrNull()!!
+        assertEquals(EngineKind.NATIVE, m.engine)
+        // declaration = 完整原文,core 不解读,由工厂解读
+        assertEquals(raw, m.declaration)
+        assertEquals(null, m.entry)
+        // capabilities 由工厂派生,解析器不要求
+        assertEquals(0, m.capabilities.size)
+    }
+
+    @Test
+    fun `gtfs 族声明entry_必须js_否则Parse`() {
+        val base = gtfsManifestJson().toMutableMap()
+        base["entry"] = JsonPrimitive("hooks.js")
+        assertEquals("hooks.js", parser.parse(kotlinx.serialization.json.JsonObject(base)).getOrNull()!!.entry)
+
+        val bad = gtfsManifestJson().toMutableMap()
+        bad["entry"] = JsonPrimitive("hooks.txt")
+        assertTrue(parser.parse(kotlinx.serialization.json.JsonObject(bad)).errorOrNull() != null)
+    }
+
+    @Test
+    fun `未知协议族_engine派生NATIVE_协商必然Disabled_永不进QuickJS`() {
+        val base = gtfsManifestJson().toMutableMap()
+        base["protocol"] = JsonPrimitive("allbus.mystery/1")
+        val m = parser.parse(kotlinx.serialization.json.JsonObject(base)).getOrNull()!!
+        assertEquals(EngineKind.NATIVE, m.engine)
+        val state = Negotiation.negotiate(m)
+        assertTrue(state is BackendState.Disabled)
+    }
+
+    @Test
+    fun `gtfs 族声明capabilities_透传由工厂校验_不拒解析`() {
+        val base = gtfsManifestJson().toMutableMap()
+        base["capabilities"] = buildJsonArray { add(JsonPrimitive("route_catalog")) }
+        val m = parser.parse(kotlinx.serialization.json.JsonObject(base)).getOrNull()!!
+        assertEquals(1, m.capabilities.size)
+    }
 }

@@ -3,6 +3,7 @@ package io.allbus.core.data
 import io.allbus.core.backend.BackendId
 import io.allbus.core.backend.BackendState
 import io.allbus.core.backend.Negotiation
+import io.allbus.core.backend.PreparationReporter
 import io.allbus.core.backend.TransitBackend
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -41,14 +42,18 @@ class BackendRegistry(
         plugins.map { it.backend }
     }
 
-    /** 全部后端协商状态(供设置页:Active(manifest, granted) / Disabled(reason))。 */
+    /** 单一协商入口(states 与 active 共用;含准备态透传,docs/gtfs-native.md §6.2)。 */
+    private fun stateOf(b: TransitBackend): BackendState =
+        Negotiation.negotiate(b.manifest, preparation = (b as? PreparationReporter)?.preparation())
+
+    /** 全部后端协商状态(供设置页:Active(manifest, granted, preparation?) / Disabled(reason))。 */
     suspend fun states(): List<BackendState> =
-        (nativeBackends + pluginBackends()).map { Negotiation.negotiate(it.manifest) }
+        (nativeBackends + pluginBackends()).map { stateOf(it) }
 
     /** 解析当前激活后端;无可用后端返回 null。选择器指向已禁用/未知后端时回退到第一个可用后端。 */
     suspend fun active(selector: BackendSelector): Pair<BackendState.Active, TransitBackend>? {
         val backends = nativeBackends + pluginBackends()
-        val negotiated = backends.associateWith { Negotiation.negotiate(it.manifest) }
+        val negotiated = backends.associateWith { stateOf(it) }
         val actives = negotiated.filterValues { it is BackendState.Active }
         if (actives.isEmpty()) return null
         val chosenId = selector.activeId(negotiated.values.toList())

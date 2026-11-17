@@ -119,6 +119,14 @@ class SettingsViewModel(
         }
     }
 
+    /** 原生协议族准备失败等场景的手动重试(幂等 reload)。 */
+    fun reloadBackends() {
+        viewModelScope.launch {
+            gateway.reloadBackends()
+            refresh()
+        }
+    }
+
     /** SAF 安装 zip 插件包;成功后重载后端并刷新列表。 */
     fun installPlugin(uri: Uri) {
         viewModelScope.launch {

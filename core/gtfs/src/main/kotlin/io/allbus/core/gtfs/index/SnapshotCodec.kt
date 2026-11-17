@@ -1,0 +1,248 @@
+package io.allbus.core.gtfs.index
+
+import io.allbus.core.gtfs.time.ServiceCalendar
+import java.io.DataInput
+import java.io.DataOutput
+
+/**
+ * 快照编解码(docs/gtfs-native.md §17 L4):磁盘格式 = 内存映像的扁平分节
+ * (字典 arena / feedInfo / routes+directions / stops / trips / 日历 bitset / 六个扁平数组),
+ * 加载 = 读入数组 + 重建少量视图,不做对象图逐字段反射反序列化 → 冷启动 <1s。
+ * 损坏/版本不符抛 IllegalArgumentException(StaticStore 捕获 → 从缓存 zip 重摄入)。
+ */
+internal object SnapshotCodec {
+
+    private const val MAGIC = 0x4147534E // "AGSN"
+    private const val VERSION = 1
+
+    fun write(index: GtfsStaticIndex, out: DataOutput) {
+        // 外壳:magic + version + payload 长度 + CRC32(校验和,docs §7)
+        val sink = java.io.ByteArrayOutputStream()
+        val data = java.io.DataOutputStream(sink)
+        writeBody(index, data)
+        data.flush()
+        val bytes = sink.toByteArray()
+        val crc = java.util.zip.CRC32().apply { update(bytes) }
+        out.writeInt(MAGIC)
+        out.writeInt(VERSION)
+        out.writeInt(bytes.size)
+        out.writeInt(crc.value.toInt())
+        out.write(bytes)
+    }
+
+    private fun writeBody(index: GtfsStaticIndex, out: DataOutput) {
+
+        // 字典(arena 单份 UTF-8)
+        val dict = index.dict
+        out.writeInt(dict.size())
+        for (i in 0 until dict.size()) out.writeUTF(dict[i])
+
+        // feedInfo
+        out.writeBoolean(index.feedInfo.agencyName != null)
+        index.feedInfo.agencyName?.let { out.writeUTF(it) }
+        out.writeUTF(index.feedInfo.timezone.id)
+        out.writeBoolean(index.feedInfo.feedVersion != null)
+        index.feedInfo.feedVersion?.let { out.writeUTF(it) }
+        out.writeInt(index.feedInfo.routeCount)
+        out.writeInt(index.feedInfo.stopCount)
+        out.writeInt(index.feedInfo.tripCount)
+
+        // routes + directions(含众数 pattern stopIdx 序列)
+        out.writeInt(index.routes.size)
+        for (r in index.routes) {
+            out.writeInt(r.idRef)
+            out.writeUTF(r.name)
+            out.writeBoolean(r.longName != null)
+            r.longName?.let { out.writeUTF(it) }
+            out.writeUTF(r.searchKey)
+            out.writeInt(r.directions.size)
+            for (d in r.directions) {
+                out.writeUTF(d.label)
+                out.writeUTF(d.name)
+                out.writeInt(d.firstSec)
+                out.writeInt(d.lastSec)
+                out.writeInt(d.modalStops.size)
+                for (s in d.modalStops) out.writeInt(s)
+            }
+        }
+
+        // stops
+        out.writeInt(index.stops.size)
+        for (s in index.stops) {
+            out.writeInt(s.idRef)
+            out.writeUTF(s.name)
+            out.writeUTF(s.searchKey)
+            out.writeBoolean(s.position != null)
+            s.position?.let { out.writeDouble(it.lat); out.writeDouble(it.lon) }
+        }
+
+        // trips
+        out.writeInt(index.trips.size)
+        for (t in index.trips) {
+            out.writeInt(t.idRef)
+            out.writeInt(t.routeIdx)
+            out.writeInt(t.directionIdx)
+            out.writeInt(t.serviceIdx)
+        }
+
+        // 日历 bitset 原样(内存映像)
+        val cal = index.calendar
+        out.writeLong(cal.windowStartEpochDay())
+        val orderedIds = cal.orderedServiceIds()
+        out.writeInt(orderedIds.size)
+        for (id in orderedIds) {
+            out.writeUTF(id)
+            val bits = cal.bitsFor(id) ?: LongArray(0)
+            out.writeInt(bits.size)
+            for (w in bits) out.writeLong(w)
+        }
+
+        // 六个扁平数组
+        writeIntArray(out, index.tripStart)
+        writeIntArray(out, index.rowStop)
+        writeIntArray(out, index.rowSeq)
+        writeIntArray(out, index.rowArr)
+        writeIntArray(out, index.rowDep)
+        writeIntArray(out, index.invOffsets)
+        writeIntArray(out, index.invTrip)
+        writeIntArray(out, index.invPos)
+    }
+
+    fun read(input: DataInput): GtfsStaticIndex {
+        if (input.readInt() != MAGIC) throw IllegalArgumentException("快照格式不符(非 AllBus GTFS 快照)")
+        val version = input.readInt()
+        if (version != VERSION) throw IllegalArgumentException("快照版本 $version 不受支持(宿主: $VERSION),将从静态包重摄入")
+        // 外壳:长度 + CRC32 校验(损坏 → 从静态包重摄入)
+        val size = input.readInt()
+        val expectedCrc = input.readInt().toLong() and 0xFFFFFFFFL
+        val bytes = ByteArray(size)
+        input.readFully(bytes)
+        val actualCrc = java.util.zip.CRC32().apply { update(bytes) }.value
+        if (actualCrc != expectedCrc) throw IllegalArgumentException("快照校验和不符(损坏),将从静态包重摄入")
+        val inner = java.io.DataInputStream(java.io.ByteArrayInputStream(bytes))
+
+        val dict = StringDictionary()
+        val dictSize = inner.readInt()
+        repeat(dictSize) { dict.intern(inner.readUTF()) }
+
+        val agencyName = if (inner.readBoolean()) inner.readUTF() else null
+        val timezone = java.time.ZoneId.of(inner.readUTF())
+        val feedVersion = if (inner.readBoolean()) inner.readUTF() else null
+        val feedInfo = GtfsFeedInfo(
+            agencyName = agencyName,
+            timezone = timezone,
+            feedVersion = feedVersion,
+            routeCount = inner.readInt(),
+            stopCount = inner.readInt(),
+            tripCount = inner.readInt(),
+        )
+
+        val routes = Array(inner.readInt()) {
+            val idRef = inner.readInt()
+            val name = inner.readUTF()
+            val longName = if (inner.readBoolean()) inner.readUTF() else null
+            val searchKey = inner.readUTF()
+            val rec = RouteRec(idRef, name, longName, searchKey)
+            repeat(inner.readInt()) {
+                val label = inner.readUTF()
+                val dirName = inner.readUTF()
+                val firstSec = inner.readInt()
+                val lastSec = inner.readInt()
+                val stops = IntArray(inner.readInt()) { inner.readInt() }
+                rec.directions.add(DirectionRec(label, dirName, stops, firstSec, lastSec))
+            }
+            rec
+        }
+
+        val stops = Array(inner.readInt()) {
+            val idRef = inner.readInt()
+            val name = inner.readUTF()
+            val searchKey = inner.readUTF()
+            val hasPos = inner.readBoolean()
+            val pos = if (hasPos) {
+                val lat = inner.readDouble()
+                val lon = inner.readDouble()
+                io.allbus.core.model.GeoPoint(lat, lon)
+            } else {
+                null
+            }
+            StopRec(idRef, name, searchKey, pos)
+        }
+
+        val trips = Array(inner.readInt()) {
+            val idRef = inner.readInt()
+            val routeIdx = inner.readInt()
+            val dirIdx = inner.readInt()
+            val svcIdx = inner.readInt()
+            TripRec(idRef, routeIdx, dirIdx, svcIdx)
+        }
+
+        // 日历 bitset 原样恢复
+        val windowStart = java.time.LocalDate.ofEpochDay(inner.readLong())
+        val idCount = inner.readInt()
+        val orderedIds = ArrayList<String>(idCount)
+        val bitsByService = HashMap<String, LongArray>()
+        repeat(idCount) {
+            val id = inner.readUTF()
+            orderedIds.add(id)
+            val words = inner.readInt()
+            bitsByService[id] = LongArray(words) { inner.readLong() }
+        }
+        val calendar = ServiceCalendar.fromSnapshot(windowStart, orderedIds, bitsByService)
+
+        val tripStart = readIntArray(inner)
+        val rowStop = readIntArray(inner)
+        val rowSeq = readIntArray(inner)
+        val rowArr = readIntArray(inner)
+        val rowDep = readIntArray(inner)
+        val invOffsets = readIntArray(inner)
+        val invTrip = readIntArray(inner)
+        val invPos = readIntArray(inner)
+
+        // 重建视图映射
+        val detailByRawId = HashMap<String, io.allbus.core.model.RouteDetail>(routes.size)
+        val routeIdxByRawId = HashMap<String, Int>(routes.size)
+        val stopIdxByRawId = HashMap<String, Int>(stops.size)
+        val tripIdxByRawId = HashMap<String, Int>(trips.size)
+        routes.forEachIndexed { idx, r ->
+            val rawId = dict[r.idRef]
+            detailByRawId[rawId] = buildRouteDetail(dict, r, stops)
+            routeIdxByRawId[rawId] = idx
+        }
+        stops.forEachIndexed { idx, s -> stopIdxByRawId[dict[s.idRef]] = idx }
+        trips.forEachIndexed { idx, t -> tripIdxByRawId[dict[t.idRef]] = idx }
+
+        return GtfsStaticIndex(
+            feedInfo = feedInfo,
+            dict = dict,
+            routes = routes,
+            stops = stops,
+            trips = trips,
+            routeDetailByRawId = detailByRawId,
+            routeIdxByRawId = routeIdxByRawId,
+            stopIdxByRawId = stopIdxByRawId,
+            tripIdxByRawId = tripIdxByRawId,
+            calendar = calendar,
+            tripStart = tripStart,
+            rowStop = rowStop,
+            rowSeq = rowSeq,
+            rowArr = rowArr,
+            rowDep = rowDep,
+            invOffsets = invOffsets,
+            invTrip = invTrip,
+            invPos = invPos,
+        )
+    }
+
+    // ── 序列化辅助 ──
+
+    private fun writeIntArray(out: DataOutput, arr: IntArray) {
+        out.writeInt(arr.size)
+        for (v in arr) out.writeInt(v)
+    }
+
+    private fun readIntArray(src: DataInput): IntArray {
+        val size = src.readInt()
+        return IntArray(size) { src.readInt() }
+    }
+}

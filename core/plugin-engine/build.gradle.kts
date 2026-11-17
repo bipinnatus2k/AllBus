@@ -7,12 +7,14 @@ plugins {
 
 dependencies {
     api(project(":core:backend"))
+    api(project(":core:gtfs"))
     implementation(libs.quickjs.kt)
     implementation(platform(libs.ktor.bom))
     implementation(libs.ktor.client.core)
     implementation(libs.kotlinx.serialization.json)
     testImplementation(libs.ktor.client.mock)
     testImplementation(project(":fixtures"))
+    testImplementation(testFixtures(project(":core:gtfs")))
 }
 
 // 插件包拷入本模块测试资源(避免依赖跨模块 jar 资源加载)

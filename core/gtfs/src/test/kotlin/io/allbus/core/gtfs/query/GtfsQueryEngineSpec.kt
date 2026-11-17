@@ -1,0 +1,261 @@
+package io.allbus.core.gtfs.query
+
+import io.allbus.core.gtfs.index.GtfsStaticIndex
+import io.allbus.core.gtfs.ingest.GtfsIngestor
+import io.allbus.core.gtfs.ingest.SnapshotZip
+import io.allbus.core.gtfs.rt.RtAlert
+import io.allbus.core.gtfs.rt.RtStopTime
+import io.allbus.core.gtfs.rt.RtTrip
+import io.allbus.core.gtfs.rt.RtTripUpdate
+import io.allbus.core.gtfs.rt.RtVehicle
+import io.allbus.core.model.DirectionId
+import io.allbus.core.model.Eta
+import io.allbus.core.model.RouteId
+import io.allbus.core.model.StopId
+import io.allbus.core.model.TransitError
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** 六 op 语义与错误矩阵(docs/gtfs-native.md §7.2);映射决策唯一所在。 */
+class GtfsQueryEngineSpec {
+
+    private class MutableClock(var nowMs: Long) : Clock() {
+        override fun getZone(): ZoneId = ZoneId.of("UTC")
+        override fun withZone(zone: ZoneId): Clock = this
+        override fun instant(): Instant = Instant.ofEpochMilli(nowMs)
+    }
+
+    private fun index(): GtfsStaticIndex = GtfsIngestor().ingest(SnapshotZip.mini()).getOrNull()!!
+
+    private fun engine(
+        index: GtfsStaticIndex,
+        snapshot: GtfsRtSnapshot? = null,
+        nowMs: Long = 1_782_950_400_000L, // 2026-07-01T00:00:00Z = 07-01 08:00+08(周三,运行日)
+    ): GtfsQueryEngine = GtfsQueryEngine(index, { _ -> snapshot }, MutableClock(nowMs))
+
+    private fun vehicle(
+        tripId: String,
+        routeId: String = "R1",
+        dir: Int = 0,
+        status: Int = 2,
+        seq: Int = 1,
+        occ: Int? = 2,
+        label: String? = "1024",
+        tsMs: Long = 1_782_950_400_000L,
+    ) = RtVehicle(
+        trip = RtTrip(tripId = tripId, routeId = routeId, directionId = dir, scheduleRelationshipRaw = 0),
+        vehicleId = "veh-$tripId",
+        vehicleLabel = label,
+        currentStopSeq = seq,
+        statusRaw = status,
+        occupancyRaw = occ,
+        timestampMs = tsMs,
+    )
+
+    private fun tuStop(seq: Int, stopId: String, arrivalMs: Long?, rel: Int? = 0) =
+        RtStopTime(stopSequence = seq, stopId = stopId, arrivalTimeMs = arrivalMs, departureTimeMs = null,
+            arrivalDelaySec = null, departureDelaySec = null, scheduleRelationshipRaw = rel)
+
+    private fun tripUpdate(tripId: String, routeId: String = "R1", dir: Int = 0, stops: List<RtStopTime>) =
+        RtTripUpdate(trip = RtTrip(tripId = tripId, routeId = routeId, directionId = dir, scheduleRelationshipRaw = 0),
+            delaySec = null, timestampMs = null, stopTimes = stops)
+
+    private val NOW = 1_782_950_400_000L
+
+    // ── 静态类 op ──
+
+    @Test
+    fun `routeCatalog_直通与过滤`() = runTest {
+        val e = engine(index())
+        assertEquals(2, e.routeCatalog(null).getOrNull()!!.size)
+        assertEquals(1, e.routeCatalog("1").getOrNull()!!.size)
+    }
+
+    @Test
+    fun `routeDetail_未知线路_Empty`() = runTest {
+        assertTrue(engine(index()).routeDetail(RouteId("NOPE")).errorOrNull() is TransitError.Empty)
+    }
+
+    @Test
+    fun `stopSearch_直通`() = runTest {
+        assertEquals(2, engine(index()).stopSearch("广场").getOrNull()!!.size)
+    }
+
+    // ── routeRealtime ──
+
+    @Test
+    fun `routeRealtime_无快照_Network30s`() = runTest {
+        val err = engine(index(), snapshot = null).routeRealtime(RouteId("R1"), DirectionId("0")).errorOrNull()
+        assertTrue(err is TransitError.Network)
+        assertEquals(30_000L, (err as TransitError.Network).retryAfterMs)
+    }
+
+    @Test
+    fun `routeRealtime_stale_Network30s_不放假数据`() = runTest {
+        val snap = GtfsRtSnapshot(listOf(vehicle("T1")), emptyList(), emptyList(), fetchedAtMs = NOW - 600_000, stale = true)
+        val err = engine(index(), snap).routeRealtime(RouteId("R1"), DirectionId("0")).errorOrNull()
+        assertTrue(err is TransitError.Network && err.retryAfterMs == 30_000L)
+    }
+
+    @Test
+    fun `routeRealtime_投影到众数pattern_占用映射_label兜底`() = runTest {
+        val snap = GtfsRtSnapshot(
+            vehicles = listOf(vehicle("T1", seq = 1, status = 2, occ = 2, label = "1024")),
+            tripUpdates = emptyList(), alerts = emptyList(), fetchedAtMs = NOW, stale = false,
+        )
+        val rt = engine(index(), snap).routeRealtime(RouteId("R1"), DirectionId("0")).getOrNull()!!
+        assertEquals(1, rt.vehicles.size)
+        val v = rt.vehicles[0]
+        assertEquals(1, v.atStopSeq) // feed seq 1 → 众数 pattern [S1,S2,S3] 位置 1
+        assertEquals(io.allbus.core.model.VehicleStatus.MOVING, v.status) // IN_TRANSIT_TO
+        assertEquals(io.allbus.core.model.Occupancy.FEW, v.occupancy) // FEW_SEATS_AVAILABLE
+        assertEquals("1024", v.label)
+        assertNull(v.eta) // 线路视图无 eta,由宿主推导/渲染 N 站外
+    }
+
+    @Test
+    fun `routeRealtime_STOPPED_AT与过期车剔除`() = runTest {
+        val snap = GtfsRtSnapshot(
+            vehicles = listOf(
+                vehicle("T1", status = 1, seq = 2),                       // STOPPED_AT → AT_STOP
+                vehicle("T2", seq = 0, tsMs = NOW - 11 * 60_000),         // 超 10 分钟 → 剔除
+            ),
+            tripUpdates = emptyList(), alerts = emptyList(), fetchedAtMs = NOW, stale = false,
+        )
+        val rt = engine(index(), snap).routeRealtime(RouteId("R1"), DirectionId("0")).getOrNull()!!
+        assertEquals(1, rt.vehicles.size)
+        assertEquals(io.allbus.core.model.VehicleStatus.AT_STOP, rt.vehicles[0].status)
+        assertEquals(2, rt.vehicles[0].atStopSeq)
+    }
+
+    @Test
+    fun `routeRealtime_线路或方向不匹配_过滤_空列表Ok`() = runTest {
+        val snap = GtfsRtSnapshot(
+            vehicles = listOf(vehicle("T5", routeId = "R2", dir = 0, seq = 0), vehicle("T4", dir = 1, seq = 0)),
+            tripUpdates = emptyList(), alerts = emptyList(), fetchedAtMs = NOW, stale = false,
+        )
+        val rt = engine(index(), snap).routeRealtime(RouteId("R1"), DirectionId("0")).getOrNull()!!
+        assertEquals(0, rt.vehicles.size) // 此刻暂无 → Ok([]) → Ready([])
+    }
+
+    @Test
+    fun `routeRealtime_未知trip_跳过`() = runTest {
+        val snap = GtfsRtSnapshot(
+            vehicles = listOf(vehicle("T999", seq = 0), vehicle("T1", seq = 1)),
+            tripUpdates = emptyList(), alerts = emptyList(), fetchedAtMs = NOW, stale = false,
+        )
+        val rt = engine(index(), snap).routeRealtime(RouteId("R1"), DirectionId("0")).getOrNull()!!
+        assertEquals(1, rt.vehicles.size)
+    }
+
+    // ── stopArrivals ──
+
+    @Test
+    fun `stopArrivals_新鲜预测_eta与AtStop_去重_线路过滤`() = runTest {
+        val snap = GtfsRtSnapshot(
+            vehicles = emptyList(),
+            tripUpdates = listOf(
+                tripUpdate("T1", stops = listOf(tuStop(1, "S2", NOW + 4 * 60_000))),
+                tripUpdate("T2", stops = listOf(tuStop(1, "S2", NOW - 15_000))),     // 预测已过 → 钳 0 → AtStop
+                tripUpdate("T2", stops = listOf(tuStop(1, "S2", NOW + 45_000))),      // 同 trip 同站 → 去重取最早
+                tripUpdate("T4", dir = 1, stops = listOf(tuStop(1, "S2", NOW + 9 * 60_000))),
+                tripUpdate("T9", routeId = "R2", stops = listOf(tuStop(1, "S2", NOW + 2 * 60_000))), // routeId 过滤
+                tripUpdate("T3", stops = listOf(tuStop(1, "S2", NOW + 60_000, rel = 1))), // SKIPPED 跳过
+            ),
+            alerts = emptyList(), fetchedAtMs = NOW, stale = false,
+        )
+        val sa = engine(index(), snap).stopArrivals(StopId("S2"), RouteId("R1"), limit = 10).getOrNull()!!
+        assertEquals(2, sa.routes.size) // dir0 + dir1 两组
+        val dir0 = sa.routes.first { it.directionId!!.raw == "0" }.arrivals
+        val dir1 = sa.routes.first { it.directionId!!.raw == "1" }.arrivals
+        assertEquals(2, dir0.size) // T1(4min) + T2(AtStop,去重取最早);T3 SKIPPED 跳过
+        assertEquals(1, dir1.size) // T4(9min)
+        assertTrue(dir0.any { it.eta is Eta.AtStop })
+        assertTrue(dir0.any { it.eta is Eta.In && (it.eta as Eta.In).minutes == 4 })
+        assertTrue(dir1.any { it.eta is Eta.In && (it.eta as Eta.In).minutes == 9 })
+    }
+
+    @Test
+    fun `stopArrivals_stale_降级时刻表`() = runTest {
+        val snap = GtfsRtSnapshot(emptyList(), emptyList(), emptyList(), fetchedAtMs = NOW - 600_000, stale = true)
+        val sa = engine(index(), snap).stopArrivals(StopId("S2"), null, limit = 10).getOrNull()!!
+        val arrivals = sa.routes.flatMap { it.arrivals }
+        assertEquals(4, arrivals.size) // T1 08:10 / T2 08:15 / T3 08:40 / T4 09:10(+08)
+        assertTrue(arrivals.all { it.eta is Eta.Scheduled })
+        // 升序
+        val times = arrivals.map { (it.eta as Eta.Scheduled).time.toEpochMilli() }
+        assertEquals(times.sorted(), times)
+    }
+
+    @Test
+    fun `stopArrivals_无快照_时刻表兜底`() = runTest {
+        val sa = engine(index(), snapshot = null).stopArrivals(StopId("S2"), null, limit = 10).getOrNull()!!
+        assertTrue(sa.routes.flatMap { it.arrivals }.isNotEmpty())
+    }
+
+    @Test
+    fun `stopArrivals_未知站_Empty_当日无班次_Empty_在班次但在窗外_Ok空`() = runTest {
+        val e = engine(index())
+        assertTrue(e.stopArrivals(StopId("NOPE"), null, null).errorOrNull() is TransitError.Empty)
+        // 07-03 例外删除:无班次 → Empty(00:00Z = 07-03 08:00+08)
+        val fri = MutableClock(1_783_036_800_000L)
+        val eFri = GtfsQueryEngine(index(), { _ -> null }, fri)
+        assertTrue(eFri.stopArrivals(StopId("S2"), null, null).errorOrNull() is TransitError.Empty)
+        // 当日有班次但窗外(09:30+08 起 10 分钟窗内无班次;T6 25:10 属当日) → Ok 空 = 此刻暂无
+        val eNarrow = GtfsQueryEngine(index(), { _ -> null }, MutableClock(1_782_953_800_000L), arrivalsHorizon = Duration.ofMinutes(10))
+        val narrow = eNarrow.stopArrivals(StopId("S2"), null, null).getOrNull()!!
+        assertTrue(narrow.routes.isEmpty())
+    }
+
+    @Test
+    fun `stopArrivals_limit_每组截断`() = runTest {
+        val sa = engine(index()).stopArrivals(StopId("S2"), null, limit = 2).getOrNull()!!
+        assertTrue(sa.routes.all { it.arrivals.size <= 2 })
+        assertEquals(3, sa.routes.sumOf { it.arrivals.size }) // dir0 3 班次截为 2 + dir1 1
+    }
+
+    // ── notices ──
+
+    @Test
+    fun `notices_过期过滤_SEVERE置顶_分页`() = runTest {
+        val snap = GtfsRtSnapshot(
+            vehicles = emptyList(), tripUpdates = emptyList(),
+            alerts = listOf(
+                RtAlert(id = "a1", title = "普通", body = "b1", activeStartMs = NOW - 300_000, activeEndMs = null, severityRaw = 2),
+                RtAlert(id = "a2", title = "严重", body = "b2", activeStartMs = NOW - 100_000, activeEndMs = null, severityRaw = 4),
+                RtAlert(id = "a3", title = "已过期", body = "b3", activeStartMs = NOW - 900_000, activeEndMs = NOW - 600_000, severityRaw = 2),
+                RtAlert(id = "a4", title = "更旧", body = "b4", activeStartMs = NOW - 400_000, activeEndMs = null, severityRaw = 2),
+            ),
+            fetchedAtMs = NOW, stale = false,
+        )
+        val page0 = engine(index(), snap).notices(0, 2).getOrNull()!!
+        assertEquals(2, page0.items.size)
+        assertEquals("a2", page0.items[0].id) // SEVERE 置顶
+        assertTrue(page0.items[0].pinned)
+        assertNotNull(page0.nextCursor)
+        val page1 = engine(index(), snap).notices(page0.nextCursor!!, 2).getOrNull()!!
+        assertEquals("a4", page1.items[0].id)
+        assertNull(page1.nextCursor) // a3 过滤后只剩 3 条
+    }
+
+    @Test
+    fun `notices_无快照_Ok空页_过期快照仍可用`() = runTest {
+        val empty = engine(index(), snapshot = null).notices(0, 20).getOrNull()!!
+        assertEquals(0, empty.items.size)
+        assertNull(empty.nextCursor)
+        val staleSnap = GtfsRtSnapshot(
+            emptyList(), emptyList(),
+            listOf(RtAlert("a1", "旧公告", "b", NOW - 300_000, null, 2)),
+            fetchedAtMs = NOW - 600_000, stale = true,
+        )
+        assertEquals(1, engine(index(), staleSnap).notices(0, 20).getOrNull()!!.items.size)
+    }
+}

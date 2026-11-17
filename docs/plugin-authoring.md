@@ -1,6 +1,8 @@
 # AllBus 插件开发指南（allbus.transit/1）
 
 > 一个 JS 插件 = 一个后端。插件运行在宿主 QuickJS 沙箱内，**不能**直接访问网络/文件/定时器；唯一 I/O 是宿主注入的 `host.*` 函数。本页即全部契约。
+>
+> **另一种后端：声明式 GTFS 包（`allbus.gtfs/1`）**——如果你的数据源是 GTFS 静态包 / GTFS-Realtime，不需要写任何 JS：一个只有 `plugin.json` 的 zip 即可（静态 URL、RT feed、鉴权、可选请求修饰钩子）。契约见 [gtfs-native.md](gtfs-native.md)。
 
 ## 1. 插件包结构
 

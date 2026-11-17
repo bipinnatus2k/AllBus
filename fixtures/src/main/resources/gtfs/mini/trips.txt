@@ -1,0 +1,7 @@
+trip_id,route_id,direction_id,trip_headsign,service_id
+T1,R1,0,东广场,WKDY
+T2,R1,0,东广场,WKDY
+T3,R1,0,东广场,WKDY
+T6,R1,0,东广场,WKDY
+T4,R1,1,西广场,WKDY
+T5,R2,,火车站,WKDY

@@ -1,6 +1,7 @@
 package io.allbus.core.backend
 
 import io.allbus.core.model.Capability
+import kotlinx.serialization.json.JsonObject
 
 /** 后端标识(不透明;原生内置或插件 id)。 */
 @JvmInline
@@ -63,7 +64,7 @@ data class BackendManifest(
     val id: BackendId,
     val name: String,
     val version: String,
-    /** 协议标识,如 "allbus.transit/1";major 钉死。 */
+    /** 协议标识,如 "allbus.transit/1"、"allbus.gtfs/1";族+major 双匹配(docs/gtfs-native.md §6.2)。 */
     val protocol: String,
     val engine: EngineKind,
     val capabilities: Set<Capability>,
@@ -74,8 +75,13 @@ data class BackendManifest(
     val settings: List<SettingSpec> = emptyList(),
     val scope: Scope = Scope(),
     val minHostApi: Int = 1,
-    /** 插件入口文件名(ASSET/FILE 包内);NATIVE 无意义。 */
-    val entry: String = "main.js",
+    /**
+     * 入口文件名(ASSET/FILE 包内)。QUICKJS 必填(缺省 "main.js");
+     * NATIVE 可空 = 纯声明式(无 JS),非空 = 请求修饰钩子脚本 .js(docs/gtfs-native.md §5/§10)。
+     */
+    val entry: String? = "main.js",
+    /** 协议族声明块原文(完整 plugin.json 对象;仅 NATIVE 族填充)。core 不解读,由对应工厂解读。 */
+    val declaration: JsonObject? = null,
 ) {
     init {
         require(protocol.substringBefore('/').isNotBlank()) { "protocol 必须形如 \"allbus.transit/1\"" }
@@ -90,6 +96,8 @@ sealed interface BackendState {
         val manifest: BackendManifest,
         /** 协商后的实际可用能力(manifest ∩ 宿主)。 */
         val granted: Set<Capability>,
+        /** 运行时准备状态(GTFS 摄入/下载);null = 就绪或不适用。设置页渲染进度卡片。 */
+        val preparation: BackendPreparation? = null,
     ) : BackendState
 
     data class Disabled(

@@ -51,8 +51,11 @@ object PluginPackages {
             is TransitOutcome.Ok -> parsed.value
             is TransitOutcome.Err -> throw IllegalArgumentException(parsed.error.message ?: "manifest 无效")
         }
-        if (!files.containsKey(manifest.entry)) {
-            throw IllegalArgumentException("插件包缺少入口文件: ${manifest.entry}")
+        // 纯声明式原生包(NATIVE、entry=null)不含 JS;QUICKJS 包必须含入口文件
+        manifest.entry?.let { entry ->
+            if (!files.containsKey(entry)) {
+                throw IllegalArgumentException("插件包缺少入口文件: $entry")
+            }
         }
         PluginPackage(manifest, files)
     }.fold(

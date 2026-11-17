@@ -7,6 +7,8 @@ import io.allbus.MainActivity
 import io.allbus.core.alerting.AlertNavigation
 import io.allbus.core.backend.BackendId
 import io.allbus.core.backend.BackendState
+import io.allbus.core.backend.EngineKind
+import io.allbus.core.model.TransitOutcome
 import io.allbus.core.backend.CapabilityResolver
 import io.allbus.core.backend.Negotiation
 import io.allbus.core.backend.PluginEngine
@@ -36,6 +38,12 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import java.io.File
 import java.time.Clock
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+
+import io.allbus.core.plugin.gtfs.GtfsBackendFactory
+import io.allbus.core.plugin.gtfs.KtorFeedFetcher
 import org.koin.android.ext.koin.androidContext
 import org.koin.dsl.module
 
@@ -89,12 +97,23 @@ val appModule = module {
     single<PluginContentReader> { AndroidPluginReader(androidContext()) }
     // 必须按接口类型注册:Koin 按精确类型解析,PluginLoader 依赖 PluginEngine 而非 QuickJsEngine
     single<PluginEngine> { QuickJsEngine(get()) }
+    // GTFS 原生协议族(docs/gtfs-native.md §8):声明即白名单;准备任务跑在独立 IO scope;
+    // Context 读取延迟到 dirFor 调用时(JVM DI 图测试不触 Android Context)
+    single<io.allbus.core.backend.NativeBackendFactory> {
+        GtfsBackendFactory(
+            fetcher = KtorFeedFetcher(get()),
+            dataDirs = { id -> File(androidContext().filesDir, "gtfs/${id.raw}") },
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+            clock = clock,
+        )
+    }
     single {
         PluginLoader(
             engine = get(),
             contentReader = get(),
             httpClient = get(),
             configResolver = { manifest -> get<SettingsStore>().backendConfig(manifest) },
+            nativeFactories = listOf(get<io.allbus.core.backend.NativeBackendFactory>()),
         )
     }
 
@@ -121,15 +140,16 @@ val appModule = module {
                     PluginSource(PluginSource.SourceKind.FILE, ref)
                 }
                 val seenIds = mutableSetOf<String>()
+                val gtfsFactory = get<GtfsBackendFactory>()
                 sources.mapNotNull { source ->
                     // 先读 manifest:不兼容插件也能以 Disabled 出现在设置页,且不执行 JS
                     val manifest = loader.peekManifest(source).getOrNull()
                         ?: return@mapNotNull null
                     if (!seenIds.add(manifest.id.raw)) return@mapNotNull null
                     if (!settings.isPluginEnabled(manifest.id.raw)) return@mapNotNull null
-                    val incompatible =
-                        manifest.protocol.substringAfterLast('/') != Negotiation.HOST_PROTOCOL_MAJOR.toString() ||
-                            manifest.minHostApi > Negotiation.HOST_API
+                    // 族+major 双匹配(docs/gtfs-native.md §6.2);原生族再跑工厂纯校验(gtfs 块错误 → Disabled 展示)
+                    val incompatible = Negotiation.negotiate(manifest) is BackendState.Disabled ||
+                        (manifest.engine == EngineKind.NATIVE && gtfsFactory.validate(manifest) is TransitOutcome.Err)
                     if (incompatible) {
                         RegisteredPlugin(ManifestOnlyBackend(manifest))
                     } else {

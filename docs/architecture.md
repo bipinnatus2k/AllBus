@@ -1,6 +1,6 @@
 # AllBus Android 架构设计说明
 
-> 状态：权威设计文档（2026-11-16 计划批准）。配套文档：[transit-api-v1.md](transit-api-v1.md)、[plugin-authoring.md](plugin-authoring.md)、[manual-e2e-checklist.md](manual-e2e-checklist.md)。
+> 状态：权威设计文档（2026-11-16 计划批准）。配套文档：[transit-api-v1.md](transit-api-v1.md)、[plugin-authoring.md](plugin-authoring.md)、[manual-e2e-checklist.md](manual-e2e-checklist.md)、[gtfs-native.md](gtfs-native.md)（原生协议族 allbus.gtfs/1）。
 > 设计语言沿用 codebase-design 术语：module（模块）/ interface（接口=调用者必须知道的一切）/ seam（接缝）/ adapter（适配器）/ depth（接口处的杠杆）/ locality（变更局部性）。
 
 ## 0. 背景与目标
@@ -138,7 +138,8 @@ data class SettingSpec(val key: String, val title: String, val kind: SettingKind
 data class ProviderConfig(val values: Map<String, String>, val secrets: Map<String, String>)
 ```
 
-- **协商**（manifest 即协商，无握手）：`BackendRegistry.negotiate(manifest)` = manifest ∩ host 能力集；protocol major ≠ host major → `Disabled(reason)`。UI 经 `client.supports(cap)` 感知。
+- **协商**（manifest 即协商，无握手）：`BackendRegistry.negotiate(manifest)` = manifest ∩ host 能力集；协议族 + major 双匹配（`allbus.transit`/`allbus.gtfs` 族表，未知族 → Disabled，**永不执行**）。UI 经 `client.supports(cap)` 感知。
+- **原生协议族（allbus.gtfs/1）**：GTFS/GTFS-RT 作为宿主原生支持的类型——插件包 = 仅 manifest 的 zip（零 JS 或仅请求修饰钩子），解析/映射由 `:core:gtfs` 纯核心完成，经 `NativeBackendFactory` SPI 装配为普通 `TransitBackend`（今天两个适配器：GTFS 工厂 + 测试 Fake）。完整设计见 [gtfs-native.md](gtfs-native.md)。
 - **CapabilityResolver（异构实时形态的宿主侧推导）**：`stopArrivals` = 直接 op → 推导（`routeRealtime` + routeDetail 缓存：该方向内 `atStopSeq > stop.seq` 且 MOVING 的车按序 → `Arrival(eta = vehicle.eta ?: Unknown, stopsAway = atStopSeq − stop.seq)`）→ Unsupported；`routeRealtime` = 直接 op → Unsupported（stop_arrivals 不可反推）。
 - **TokenSession（自愈式会话）**：`withToken(block)`：有效 token 直用；无/失效 → 互斥重取一次 → 重试 block 一次；再失败 → `Auth`（不循环自愈）。插件侧等价模式见 plugin-authoring.md。
 - **DirectionAssembler（方向归一化支点）**：逐方向传输的适配器复用——方向目录 → 并行拉各方向站点 → 合成一个 RouteDetail；任一失败归一 Network/Parse；上游把上/下行建模为两条独立线路时在适配器内按名归并（DirectionId 映射上游 routeId）。
@@ -282,7 +283,7 @@ Repository：Search（目录缓存+过滤）/ Stop / Notice（PagingSource 5 行
 
 ## 15. 明确不做（后续项）
 
-附近站点（需定位权限）、`host.io` 推送与 `host.kv`（minHostApi 2）、WASM 引擎、KMP 迁移、Keystore 加密 SECRET、验证码/OTP 登录、目录服务端分页。
+附近站点（需定位权限）、`host.io` 推送与 `host.kv`（minHostApi 2）、WASM 引擎、KMP 迁移、Keystore 加密 SECRET、验证码/OTP 登录、目录服务端分页。GTFS 侧后续项（实体映射钩子/混合后端/`host.gtfs.*` 宿主函数，均已有预设计形状）见 [gtfs-native.md](gtfs-native.md) §14。
 
 ## 16. 风险与缓解
 

@@ -1,0 +1,3 @@
+route_id,agency_id,route_short_name,route_long_name,route_type
+R1,DAX,1,示例快线,3
+R2,DAX,2,示例电车,0

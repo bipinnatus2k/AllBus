@@ -8,6 +8,11 @@
     <string name="settings_net_allowlist">网络白名单</string>
     <string name="settings_backend_disabled">已禁用</string>
     <string name="settings_plugins_title">插件</string>
+    <string name="settings_prep_downloading">正在下载静态数据: %1$s</string>
+    <string name="settings_prep_parsing">正在解析: %1$s</string>
+    <string name="settings_prep_refreshing">正在更新数据…</string>
+    <string name="settings_prep_failed">准备失败: %1$s</string>
+    <string name="settings_prep_retry">重试</string>
     <string name="settings_config_title">后端配置</string>
     <string name="settings_save_config">保存配置</string>
     <string name="settings_install_plugin">安装插件(.zip)</string>

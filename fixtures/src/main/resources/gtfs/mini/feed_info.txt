@@ -1,0 +1,2 @@
+feed_publisher_name,feed_publisher_url,feed_lang,feed_version
+示例公交,https://example.org,zh,mini-2026-07-01

@@ -41,7 +41,9 @@ class QuickJsEngine(
         manifest: BackendManifest,
         host: HostFunctions,
     ): LoadedPlugin {
-        val code = contentReader.readText(source, manifest.entry)
+        // QUICKJS 路径 manifest.entry 恒非空(parser 保证;NATIVE 可空路径不经本引擎)
+        val entry = requireNotNull(manifest.entry) { "QUICKJS manifest 缺少 entry: ${manifest.id.raw}" }
+        val code = contentReader.readText(source, entry)
         // 让文档中的 `manifest: require("./plugin.json")` 形式可用
         val manifestJson = runCatching { contentReader.readText(source, "plugin.json") }
             .getOrDefault("{}")
@@ -145,6 +147,8 @@ class QuickJsLoadedPlugin private constructor(
             host: HostFunctions,
             manifestJson: String = "{}",
         ): QuickJsLoadedPlugin {
+            // QUICKJS 路径 manifest.entry 恒非空;NATIVE(entry=null)不经本引擎
+            val entry = requireNotNull(manifest.entry) { "QUICKJS manifest 缺少 entry: ${manifest.id.raw}" }
             val executor = Executors.newSingleThreadExecutor { r -> Thread(r, "quickjs-${manifest.id.raw}") }
             val dispatcher = executor.asCoroutineDispatcher()
             var runtime: QuickJs? = null
@@ -161,7 +165,7 @@ class QuickJsLoadedPlugin private constructor(
                         filename = "manifest.js",
                     )
                     quickjs.evaluate<Unit>(ENGINE_BOOTSTRAP_JS + "\n;undefined;\n", filename = "engine-bootstrap.js")
-                    quickjs.evaluate<Unit>(code + "\n;undefined;\n", filename = manifest.entry)
+                    quickjs.evaluate<Unit>(code + "\n;undefined;\n", filename = entry)
                     QuickJsLoadedPlugin(quickjs, dispatcher, executor, manifest)
                 }
                 return plugin
@@ -254,7 +258,9 @@ globalThis.require = function (path) {
   throw new Error("require 仅支持 ./plugin.json: " + path);
 };
 globalThis.allbus = {
-  plugin: function (def) { globalThis.__registry = def; }
+  plugin: function (def) { globalThis.__registry = def; },
+  // gtfs 包请求修饰钩子(docs/gtfs-native.md §10):allbus.gtfsAuth({ request })
+  gtfsAuth: function (def) { globalThis.__gtfs_hook = def; }
 };
 globalThis.host = {
   http: {
@@ -280,12 +286,27 @@ globalThis.__allbus_result = null;
 globalThis.__allbus_call = async function () {
   // 每个出口都把信封写入 __allbus_result:宿主在 quickjs-kt 的 unhandled-rejection
   // 保护(插件 throw 会先于 catch 触发宿主钩子)打断 evaluate 时,仍能回读结果。
+  var req = JSON.parse(globalThis.__request);
+  // gtfs 请求修饰钩子的内部 op(宿主专用,插件作者不可见;docs/gtfs-native.md §10)
+  if (req.op === "gtfs_request_hook") {
+    if (!globalThis.__gtfs_hook || !globalThis.__gtfs_hook.request) {
+      globalThis.__allbus_result = JSON.stringify({ v: 1, ok: false, error: { code: "parse", message: "gtfsAuth 未注册(entry 脚本未调用 allbus.gtfsAuth)" } });
+      return globalThis.__allbus_result;
+    }
+    try {
+      var hooked = await globalThis.__gtfs_hook.request(req.q || {});
+      globalThis.__allbus_result = JSON.stringify({ v: 1, ok: true, data: hooked });
+      return globalThis.__allbus_result;
+    } catch (e) {
+      globalThis.__allbus_result = JSON.stringify({ v: 1, ok: false, error: { code: "parse", message: String((e && e.message) || e) } });
+      return globalThis.__allbus_result;
+    }
+  }
   var reg = globalThis.__registry;
   if (!reg || !reg.ops) {
     globalThis.__allbus_result = JSON.stringify({ v: 1, ok: false, error: { code: "parse", message: "插件未注册(allbus.plugin 未调用)" } });
     return globalThis.__allbus_result;
   }
-  var req = JSON.parse(globalThis.__request);
   var handler = reg.ops[req.op];
   if (!handler) {
     globalThis.__allbus_result = JSON.stringify({ v: 1, ok: false, error: { code: "unsupported", message: "op 未实现: " + req.op } });

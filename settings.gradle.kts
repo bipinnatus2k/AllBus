@@ -25,6 +25,7 @@ include(":widget")
 // ── core 分层(见 docs/architecture.md §2) ──
 include(":core:model")
 include(":core:backend")
+include(":core:gtfs")
 include(":core:plugin-engine")
 include(":core:data")
 include(":core:alerting")

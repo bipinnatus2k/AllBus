@@ -1,0 +1,35 @@
+package io.allbus.core.plugin.gtfs
+
+/** feed 抓取请求;auth 注入参数由壳按声明解析(SECRET 宿主持有)。 */
+data class FeedRequest(
+    val url: String,
+    val headers: Map<String, String> = emptyMap(),
+    val authHeader: Pair<String, String>? = null,
+    val authQuery: Pair<String, String>? = null,
+    val etag: String? = null,
+    /** 静态下载守卫:超过即中止(默认 null = 不限);docs §8.1 */
+    val maxBytes: Long? = null,
+    val timeoutMs: Long = 15_000,
+)
+
+/** feed 抓取响应;4xx/5xx 不抛(status 由壳映射错误),仅传输失败/取消抛。 */
+data class FeedResponse(
+    val status: Int,
+    val etag: String?,
+    val lastModified: String?,
+    val bytes: ByteArray,
+    /** 中间跳积累的响应头(诊断/测试用,如重定向后对端回显)。 */
+    val headers: Map<String, String> = emptyMap(),
+)
+
+/**
+ * feed 抓取端口(docs/gtfs-native.md §8.1):静态 zip(低频大文件,进度/条件请求)与
+ * RT .pb(高频小文件)共用一个端口——差异在生命周期,归两个 Store 所有者,不在 HTTP 动作。
+ * 适配器:KtorFeedFetcher(生产)+ Fake/MockEngine(测试)。
+ */
+interface GtfsFeedFetcher {
+    suspend fun fetch(
+        request: FeedRequest,
+        onProgress: ((bytesSoFar: Long, bytesTotal: Long?) -> Unit)? = null,
+    ): FeedResponse
+}

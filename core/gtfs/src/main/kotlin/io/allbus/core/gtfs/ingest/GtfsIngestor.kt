@@ -1,0 +1,469 @@
+package io.allbus.core.gtfs.ingest
+
+import io.allbus.core.gtfs.csv.CsvReader
+import io.allbus.core.gtfs.index.DirectionRec
+import io.allbus.core.gtfs.index.GtfsFeedInfo
+import io.allbus.core.gtfs.index.GtfsStaticIndex
+import io.allbus.core.gtfs.index.IntList
+import io.allbus.core.gtfs.index.RouteRec
+import io.allbus.core.gtfs.index.StopRec
+import io.allbus.core.gtfs.index.StringDictionary
+import io.allbus.core.gtfs.index.TripRec
+import io.allbus.core.gtfs.time.GtfsTime
+import io.allbus.core.gtfs.time.ServiceCalendar
+import io.allbus.core.model.GeoPoint
+import io.allbus.core.model.RouteDetail
+import io.allbus.core.model.RouteDirection
+import io.allbus.core.model.StopOnRoute
+import io.allbus.core.model.TransitError
+import io.allbus.core.model.TransitOutcome
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.util.zip.ZipFile
+
+/** 摄入守卫(docs/gtfs-native.md §17):zip 解压总量与索引内存双上限,超限确定性 Parse。 */
+class IngestLimits(
+    val maxZipBytes: Long = 200L * 1024 * 1024,
+    val maxIndexBytes: Long = 150L * 1024 * 1024,
+)
+
+/** 摄入失败载体(错误是值:在 ingest 边界归一为 TransitError.Parse)。 */
+private class IngestFailure(val detail: String) : RuntimeException(detail)
+
+/**
+ * GTFS 静态包单遍摄入 → 不可变紧凑索引(docs/gtfs-native.md §7/§17):
+ * - ZipFile 中央目录随机访问:按依赖序解析(agency/feed_info → routes → stops → trips →
+ *   calendar(+dates) → stop_times),include.routeTypes 在 trips/stop_times 解析期**下推**;
+ * - 文件级跳过:shapes/transfers/fares/frequencies 不解析(域模型无坐标);
+ * - 字典驻留 + 字节级 CSV;嵌套根目录自动定位;坏行计数、单文件跳过率超阈值 → Parse;
+ * - 众数 pattern → 预构建 RouteDetail;direction_id 缺失按 headsign 分组派生 "0"/"1"。
+ */
+class GtfsIngestor(private val limits: IngestLimits = IngestLimits()) {
+
+    fun ingest(
+        zip: ZipFile,
+        zoneOverride: ZoneId? = null,
+        includeRouteTypes: Set<Int> = emptySet(),
+    ): TransitOutcome<GtfsStaticIndex> = try {
+        TransitOutcome.Ok(ingestInner(zip, zoneOverride, includeRouteTypes))
+    } catch (e: IngestFailure) {
+        TransitOutcome.Err(TransitError.Parse(e.detail))
+    } catch (e: Exception) {
+        TransitOutcome.Err(TransitError.Parse("摄入失败: ${e.message}"))
+    }
+
+    private fun fail(msg: String): Nothing = throw IngestFailure(msg)
+
+    private fun locate(zip: ZipFile): Map<String, Pair<String, Long>> {
+        val byName = HashMap<String, Pair<String, Long>>()
+        var totalUncompressed = 0L
+        for (e in zip.entries().asSequence()) {
+            if (e.isDirectory) continue
+            val norm = e.name.replace('\\', '/')
+            val simple = norm.substringAfterLast('/')
+            totalUncompressed += e.size.takeIf { it >= 0 } ?: 0L
+            byName[simple] = norm to e.size
+        }
+        if (totalUncompressed > limits.maxZipBytes) {
+            fail("静态包解压总量 ${totalUncompressed / 1024 / 1024}MB 超出上限 ${limits.maxZipBytes / 1024 / 1024}MB")
+        }
+        return byName
+    }
+
+    private fun open(zip: ZipFile, files: Map<String, Pair<String, Long>>, name: String): java.io.InputStream? =
+        files[name]?.let { (path, _) -> zip.getInputStream(zip.getEntry(path)) }
+
+    private class Table(val header: List<String>, val rows: List<List<String>>, val path: String) {
+        fun col(key: String): Int = header.indexOf(key)
+    }
+
+    private fun parseTable(zip: ZipFile, files: Map<String, Pair<String, Long>>, name: String): Table? {
+        val stream = open(zip, files, name) ?: return null
+        var header: List<String>? = null
+        val rows = mutableListOf<List<String>>()
+        var bad = 0
+        CsvReader().rows(stream) { row ->
+            if (header == null) {
+                header = row
+            } else if (row.size == header!!.size) {
+                rows.add(row)
+            } else {
+                bad++
+            }
+        }
+        val h = header ?: fail("$name 缺失表头")
+        if (rows.isNotEmpty() && bad > rows.size) {
+            fail("$name 坏行 $bad/${rows.size} 超过阈值,数据不可信")
+        }
+        return Table(h, rows, name)
+    }
+
+    private fun ingestInner(
+        zip: ZipFile,
+        zoneOverride: ZoneId?,
+        includeRouteTypes: Set<Int>,
+    ): GtfsStaticIndex {
+        val files = locate(zip)
+        val dict = StringDictionary()
+
+        // ── agency / feed_info ──
+        var agencyName: String? = null
+        var timezone = ZoneId.of("UTC")
+        parseTable(zip, files, "agency.txt")?.let { t ->
+            val nameC = t.col("agency_name")
+            val tzC = t.col("agency_timezone")
+            t.rows.firstOrNull()?.let { r ->
+                agencyName = r.getOrNull(nameC)
+                r.getOrNull(tzC)?.let { tz ->
+                    runCatching { ZoneId.of(tz) }.getOrNull()?.let { timezone = it }
+                }
+            }
+        }
+        var feedVersion: String? = null
+        parseTable(zip, files, "feed_info.txt")?.let { t ->
+            feedVersion = t.rows.firstOrNull()?.getOrNull(t.col("feed_version"))
+        }
+        zoneOverride?.let { timezone = it }
+        // ── routes(必需;include.routeTypes 过滤在源头生效) ──
+        val routesTable = parseTable(zip, files, "routes.txt") ?: fail("routes.txt 缺失")
+        val routes = ArrayList<RouteRec>()
+        val routeIdxByIdRef = HashMap<Int, Int>()
+        val routeTypeByIdx = HashMap<Int, Int>()
+        routesTable.rows.forEach { r ->
+            val id = r.getOrNull(routesTable.col("route_id")) ?: return@forEach
+            val type = r.getOrNull(routesTable.col("route_type"))?.toIntOrNull() ?: return@forEach
+            if (includeRouteTypes.isNotEmpty() && type !in includeRouteTypes) return@forEach
+            val idRef = dict.intern(id)
+            if (routeIdxByIdRef.containsKey(idRef)) fail("重复 route_id: $id(GTFS 要求 feed 内唯一)")
+            val shortName = r.getOrNull(routesTable.col("route_short_name"))?.takeIf { it.isNotBlank() }
+            val longName = r.getOrNull(routesTable.col("route_long_name"))?.takeIf { it.isNotBlank() }
+            val name = shortName ?: longName ?: id
+            val idx = routes.size
+            routes.add(
+                RouteRec(
+                    idRef = idRef,
+                    name = name,
+                    longName = longName,
+                    searchKey = "${id.lowercase()} ${name.lowercase()} ${longName?.lowercase() ?: ""}".trim(),
+                ),
+            )
+            routeIdxByIdRef[idRef] = idx
+            routeTypeByIdx[idx] = type
+        }
+
+        // ── stops(location_type ∈ {空,0,4} 保留) ──
+        val stops = ArrayList<StopRec>()
+        val stopIdxByIdRef = HashMap<Int, Int>()
+        parseTable(zip, files, "stops.txt")?.let { t ->
+            val idC = t.col("stop_id")
+            val nameC = t.col("stop_name")
+            val latC = t.col("stop_lat")
+            val lonC = t.col("stop_lon")
+            val locC = t.col("location_type")
+            t.rows.forEach { r ->
+                val id = r.getOrNull(idC) ?: return@forEach
+                val loc = r.getOrNull(locC)?.toIntOrNull() ?: 0
+                if (loc != 0 && loc != 4) return@forEach
+                val idRef = dict.intern(id)
+                if (stopIdxByIdRef.containsKey(idRef)) return@forEach // 重复 stop_id 跳过计数
+                val name = r.getOrNull(nameC)?.takeIf { it.isNotBlank() } ?: id
+                val lat = r.getOrNull(latC)?.toDoubleOrNull()
+                val lon = r.getOrNull(lonC)?.toDoubleOrNull()
+                stops.add(
+                    StopRec(
+                        idRef = idRef,
+                        name = name,
+                        searchKey = "${id.lowercase()} ${name.lowercase()}".trim(),
+                        position = if (lat != null && lon != null) GeoPoint(lat, lon) else null,
+                    ),
+                )
+                stopIdxByIdRef[idRef] = stops.size - 1
+            }
+        }
+
+        // ── trips(include 过滤下推:route 已剔除 → 行程剔除) ──
+        val trips = ArrayList<TripRec>()
+        val tripIdxByIdRef = HashMap<Int, Int>()
+        val headsigns = ArrayList<Int>() // tripIdx → headsignRef(-1 缺)
+        val explicitDir = ArrayList<String?>() // tripIdx → 原始 direction_id(null = 缺失)
+        parseTable(zip, files, "trips.txt")?.let { t ->
+            val idC = t.col("trip_id")
+            val routeC = t.col("route_id")
+            val dirC = t.col("direction_id")
+            val headC = t.col("trip_headsign")
+            val svcC = t.col("service_id")
+            t.rows.forEach { r ->
+                val id = r.getOrNull(idC) ?: return@forEach
+                val routeId = r.getOrNull(routeC) ?: return@forEach
+                val routeIdx = routeIdxByIdRef[dict.intern(routeId)] ?: return@forEach // 线路被过滤/未知 → 下推剔除
+                val idRef = dict.intern(id)
+                if (tripIdxByIdRef.containsKey(idRef)) return@forEach
+                val svc = r.getOrNull(svcC)?.takeIf { it.isNotBlank() }?.let { dict.intern(it) } ?: -1
+                // serviceIdx 字段暂存 service_id 字典引用,calendar 构建后重映射为日历稠密索引
+                trips.add(TripRec(idRef = idRef, routeIdx = routeIdx, directionIdx = -1, serviceIdx = svc))
+                tripIdxByIdRef[idRef] = trips.size - 1
+                headsigns.add(r.getOrNull(headC)?.takeIf { it.isNotBlank() }?.let { dict.intern(it) } ?: -1)
+                explicitDir.add(r.getOrNull(dirC)?.takeIf { it.isNotBlank() })
+            }
+        }
+
+        // ── calendar + calendar_dates(bitset 预计算,docs §17 L5) ──
+        val calBuilder = ServiceCalendar.builder()
+        parseTable(zip, files, "calendar.txt")?.let { t ->
+            val idC = t.col("service_id")
+            val days = listOf("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+                .map { t.col(it) }
+            val startC = t.col("start_date")
+            val endC = t.col("end_date")
+            t.rows.forEach { r ->
+                val id = r.getOrNull(idC) ?: return@forEach
+                val start = parseGtfsDate(r.getOrNull(startC)) ?: return@forEach
+                val end = parseGtfsDate(r.getOrNull(endC)) ?: return@forEach
+                val flags = days.map { c -> r.getOrNull(c)?.trim() == "1" }
+                calBuilder.addService(id, flags[0], flags[1], flags[2], flags[3], flags[4], flags[5], flags[6], start, end)
+            }
+        }
+        parseTable(zip, files, "calendar_dates.txt")?.let { t ->
+            val idC = t.col("service_id")
+            val dateC = t.col("date")
+            val exC = t.col("exception_type")
+            t.rows.forEach { r ->
+                val id = r.getOrNull(idC) ?: return@forEach
+                val date = parseGtfsDate(r.getOrNull(dateC)) ?: return@forEach
+                val added = r.getOrNull(exC) == "1"
+                calBuilder.addException(id, date, added)
+            }
+        }
+        val calendar = calBuilder.build()
+        // trips 暂存于 serviceIdx 的 service_id 字典引用 → 服务日历稠密索引(-1 = 无服务)
+        for (t in trips.indices) {
+            val ref = trips[t].serviceIdx
+            trips[t] = trips[t].copy(serviceIdx = if (ref < 0) -1 else calendar.indexOf(dict[ref]))
+        }
+
+        // ── stop_times → CSR(按 trip 分段);未知 trip/未收录 stop 的行跳过计数 ──
+        val rowTrip = IntList()
+        val rowStop = IntList()
+        val rowSeq = IntList()
+        val rowArr = IntList()
+        val rowDep = IntList()
+        parseTable(zip, files, "stop_times.txt")?.let { t ->
+            val tripC = t.col("trip_id")
+            val stopC = t.col("stop_id")
+            val seqC = t.col("stop_sequence")
+            val arrC = t.col("arrival_time")
+            val depC = t.col("departure_time")
+            t.rows.forEach { r ->
+                val tripIdx = r.getOrNull(tripC)?.let { tripIdxByIdRef[dict.intern(it)] } ?: return@forEach
+                val stopId = r.getOrNull(stopC) ?: return@forEach
+                val stopIdx = stopIdxByIdRef[dict.intern(stopId)] ?: return@forEach // location_type 过滤/未知站
+                val arr = r.getOrNull(arrC)?.let { GtfsTime.seconds(it) } ?: -1
+                val dep = r.getOrNull(depC)?.let { GtfsTime.seconds(it) } ?: -1
+                if (arr < 0 && dep < 0) return@forEach // 无时刻行(GTFS 允许中间站缺时刻)仅当两侧都缺才丢
+                rowTrip.add(tripIdx)
+                rowStop.add(stopIdx)
+                rowSeq.add(r.getOrNull(seqC)?.toIntOrNull() ?: -1)
+                rowArr.add(arr)
+                rowDep.add(dep)
+            }
+        }
+        val rowCount = rowTrip.size
+        // 计数排序 → CSR(桶计数 O(n))
+        val tripStart = IntArray(trips.size + 1)
+        for (i in 0 until rowCount) tripStart[rowTrip.get(i) + 1]++
+        for (t in 1..trips.size) tripStart[t] += tripStart[t - 1]
+        val rowStopF = IntArray(rowCount)
+        val rowSeqF = IntArray(rowCount)
+        val rowArrF = IntArray(rowCount)
+        val rowDepF = IntArray(rowCount)
+        val cursor = tripStart.copyOf(trips.size)
+        for (i in 0 until rowCount) {
+            val t = rowTrip.get(i)
+            val pos = cursor[t]++
+            rowStopF[pos] = rowStop.get(i)
+            rowSeqF[pos] = rowSeq.get(i)
+            rowArrF[pos] = rowArr.get(i)
+            rowDepF[pos] = rowDep.get(i)
+        }
+
+        // ── 方向派生:explicit direction_id 优先;缺失按 headsign 分组派生 "0"/"1" ──
+        // tripIdx → (routeIdx, dirLabel)
+        val dirLabelOf = arrayOfNulls<String>(trips.size)
+        val tripsByRoute = HashMap<Int, MutableList<Int>>()
+        for (t in trips.indices) tripsByRoute.getOrPut(trips[t].routeIdx) { mutableListOf() }.add(t)
+        for ((routeIdx, tripIdxs) in tripsByRoute) {
+            val explicit = tripIdxs.mapNotNull { t -> explicitDir[t]?.let { t to it } }
+            val missing = tripIdxs.filter { explicitDir[it] == null }
+            explicit.forEach { (t, label) -> dirLabelOf[t] = label }
+            if (missing.isNotEmpty()) {
+                // 按 headsign 分组,组大小降序派生 "0"/"1";多余组并入 "1"
+                val groups = LinkedHashMap<Int, Int>() // headsignRef → count
+                for (t in missing) {
+                    val h = headsigns[t]
+                    if (h >= 0) groups[h] = (groups[h] ?: 0) + 1
+                }
+                val ordered = groups.entries.sortedByDescending { it.value }
+                val headsignToLabel = HashMap<Int, String>()
+                ordered.forEachIndexed { i, (h, _) -> headsignToLabel[h] = if (i == 0) "0" else "1" }
+                val noHeadsignLabel = if (groups.isEmpty()) "0" else "1"
+                for (t in missing) {
+                    val h = headsigns[t]
+                    dirLabelOf[t] = if (h >= 0) headsignToLabel[h] ?: "1" else noHeadsignLabel
+                }
+            }
+        }
+
+        // ── 众数 pattern:每 (route, dirLabel) 统计 pattern 指纹 ──
+        class PatternAcc(val stops: MutableList<Int>, var count: Int = 0, var trips: MutableList<Int> = mutableListOf())
+        val patternByTrip = IntArray(trips.size) { -1 } // tripIdx → patternIdx
+        val patternKeyToIdx = HashMap<List<Int>, Int>()
+        val patternAccs = ArrayList<PatternAcc>()
+        for (t in trips.indices) {
+            val from = tripStart[t]
+            val to = tripStart[t + 1]
+            if (to - from == 0) continue
+            val key = (from until to).map { rowStopF[it] }
+            val idx = patternKeyToIdx.getOrPut(key) { patternAccs.size }.also { if (it == patternAccs.size) patternAccs.add(PatternAcc(key.toMutableList())) }
+            patternAccs[idx].count++
+            patternAccs[idx].trips.add(t)
+            patternByTrip[t] = idx
+        }
+        // (routeIdx, dirLabel) → 众数 patternAcc
+        val modal = HashMap<Pair<Int, String>, PatternAcc>()
+        val dirHDC = HashMap<Pair<Int, String>, HashMap<Int, Int>>() // headsign 计数
+        for (t in trips.indices) {
+            val p = patternByTrip[t]
+            if (p < 0) continue
+            val key = trips[t].routeIdx to dirLabelOf[t]!!
+            val acc = patternAccs[p]
+            val cur = modal[key]
+            if (cur == null || acc.count > cur.count) modal[key] = acc
+            val h = headsigns[t]
+            if (h >= 0) {
+                val m = dirHDC.getOrPut(key) { HashMap() }
+                m[h] = (m[h] ?: 0) + 1
+            }
+        }
+
+        // ── 方向记录 + 预构建 RouteDetail(方向名 = 最常见 headsign;first/last = 众数 pattern 首站 min/max) ──
+        val detailByRoute = HashMap<Int, RouteDetail>()
+        for ((routeIdx, tripIdxs) in tripsByRoute) {
+            val labels = tripIdxs.mapNotNull { dirLabelOf[it] }.distinct()
+            if (labels.isEmpty()) continue
+            val routeRec = routes[routeIdx]
+            val orderedLabels = labels.sortedBy { it } // "0","1",其他按字典序
+            for ((di, label) in orderedLabels.withIndex()) {
+                val acc = modal[routeIdx to label]
+                val stopsArr = acc?.stops?.toIntArray() ?: IntArray(0)
+                // 方向名:方向内最常见非空 headsign;缺 → 方向 N
+                val hd = dirHDC[routeIdx to label]?.maxByOrNull { it.value }?.let { dict[it.key] }
+                val dirName = hd ?: "方向 ${di + 1}"
+                // first/last:众数 pattern 各 trip 首站出发秒 min/max
+                var firstSec = Int.MAX_VALUE
+                var lastSec = Int.MIN_VALUE
+                if (acc != null) {
+                    for (t in acc.trips) {
+                        val from = tripStart[t]
+                        val dep = rowDepF[from].takeIf { it >= 0 } ?: rowArrF[from]
+                        if (dep >= 0) {
+                            if (dep < firstSec) firstSec = dep
+                            if (dep > lastSec) lastSec = dep
+                        }
+                    }
+                }
+                routeRec.directions.add(
+                    DirectionRec(
+                        label = label,
+                        name = dirName,
+                        modalStops = stopsArr,
+                        firstSec = if (firstSec == Int.MAX_VALUE) -1 else firstSec,
+                        lastSec = if (lastSec == Int.MIN_VALUE) -1 else lastSec,
+                    ),
+                )
+            }
+            // tripIdx → directionIdx 回填
+            for (t in tripIdxs) {
+                val label = dirLabelOf[t] ?: continue
+                val di = routeRec.directions.indexOfFirst { it.label == label }
+                if (di >= 0) trips[t] = trips[t].copy(directionIdx = di)
+        }
+            // 预构建 RouteDetail(与快照加载共用同一构建函数)
+            detailByRoute[routeIdx] =
+                io.allbus.core.gtfs.index.buildRouteDetail(dict, routeRec, stops.toTypedArray())
+        }
+
+        // ── stop → trip 倒排 CSR ──
+        val invOffsets = IntArray(stops.size + 1)
+        for (i in 0 until rowCount) invOffsets[rowStopF[i] + 1]++
+        for (s in 1..stops.size) invOffsets[s] += invOffsets[s - 1]
+        val invTrip = IntArray(rowCount)
+        val invPos = IntArray(rowCount)
+        val invCursor = invOffsets.copyOf(stops.size)
+        // 倒排按 trip 文件序稳定填充
+        for (t in trips.indices) {
+            for (pos in tripStart[t] until tripStart[t + 1]) {
+                val s = rowStopF[pos]
+                val slot = invCursor[s]++
+                invTrip[slot] = t
+                invPos[slot] = pos - tripStart[t]
+            }
+        }
+
+        // ── 内存守卫 ──
+        val estimated = dict.estimatedBytes() +
+            (rowCount * 16L) + (routes.size * 128L) + (stops.size * 96L) + (trips.size * 64L) +
+            (invTrip.size * 8L)
+        if (estimated > limits.maxIndexBytes) {
+            fail("索引内存估算 ${estimated / 1024 / 1024}MB 超出上限 ${limits.maxIndexBytes / 1024 / 1024}MB;建议 include 过滤或使用桌面端 Dev Server")
+        }
+
+        val routeDetailMap = HashMap<String, RouteDetail>(detailByRoute.size)
+        val routeIdxMap = HashMap<String, Int>(detailByRoute.size)
+        val stopIdxMap = HashMap<String, Int>(stops.size)
+        val tripIdxMap = HashMap<String, Int>(trips.size)
+        detailByRoute.forEach { (idx, detail) ->
+            val rawId = dict[routes[idx].idRef]
+            routeDetailMap[rawId] = detail
+            routeIdxMap[rawId] = idx
+        }
+        stops.forEachIndexed { idx, s -> stopIdxMap[dict[s.idRef]] = idx }
+        trips.forEachIndexed { idx, t -> tripIdxMap[dict[t.idRef]] = idx }
+
+        return GtfsStaticIndex(
+            feedInfo = GtfsFeedInfo(
+                agencyName = agencyName,
+                timezone = timezone,
+                feedVersion = feedVersion,
+                routeCount = routes.size,
+                stopCount = stops.size,
+                tripCount = trips.size,
+            ),
+            dict = dict,
+            routes = routes.toTypedArray(),
+            stops = stops.toTypedArray(),
+            trips = trips.toTypedArray(),
+            routeDetailByRawId = routeDetailMap,
+            routeIdxByRawId = routeIdxMap,
+            stopIdxByRawId = stopIdxMap,
+            tripIdxByRawId = tripIdxMap,
+            calendar = calendar,
+            tripStart = tripStart,
+            rowStop = rowStopF,
+            rowSeq = rowSeqF,
+            rowArr = rowArrF,
+            rowDep = rowDepF,
+            invOffsets = invOffsets,
+            invTrip = invTrip,
+            invPos = invPos,
+        )
+    }
+
+    /** ≥24h 的服务日秒归一为当日 "HH:mm" 时刻(25:00 → 01:00)。 */
+    private fun parseGtfsDate(raw: String?): LocalDate? {
+        if (raw == null || raw.length != 8) return null
+        return runCatching {
+            LocalDate.of(raw.substring(0, 4).toInt(), raw.substring(4, 6).toInt(), raw.substring(6, 8).toInt())
+        }.getOrNull()
+    }
+}

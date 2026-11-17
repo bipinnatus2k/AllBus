@@ -62,4 +62,34 @@ class PluginPackageSpec {
         assertTrue(err is TransitError.Parse)
         assertTrue(err!!.message!!.contains("missing.js"))
     }
+
+    // ── 原生声明式包(gtfs-native.md §6.2):NATIVE、entry=null 的 zip 只含 plugin.json ──
+
+    private fun gtfsManifest(entry: String? = null): String =
+        if (entry == null) {
+            """{"id":"io.allbus.gtfs.mini","name":"Mini","version":"1.0.0",
+               "protocol":"allbus.gtfs/1","static":{"url":"https://example.org/gtfs.zip"}}"""
+        } else {
+            """{"id":"io.allbus.gtfs.mini","name":"Mini","version":"1.0.0",
+               "protocol":"allbus.gtfs/1","static":{"url":"https://example.org/gtfs.zip"},
+               "entry":"$entry"}"""
+        }
+
+    @Test
+    fun `gtfs 纯声明包_仅plugin_json_放行`() {
+        val pkg = PluginPackages.read(zip("plugin.json" to gtfsManifest()).inputStream()).getOrNull()!!
+        assertEquals("io.allbus.gtfs.mini", pkg.manifest.id.raw)
+        assertEquals(null, pkg.manifest.entry)
+    }
+
+    @Test
+    fun `gtfs 包声明entry_缺文件_Parse_有文件_放行`() {
+        val missing = PluginPackages.read(zip("plugin.json" to gtfsManifest("auth.js")).inputStream()).errorOrNull()
+        assertTrue(missing is TransitError.Parse)
+
+        val ok = PluginPackages.read(
+            zip("plugin.json" to gtfsManifest("auth.js"), "auth.js" to "allbus.gtfsAuth({});").inputStream(),
+        ).getOrNull()!!
+        assertEquals("auth.js", ok.manifest.entry)
+    }
 }

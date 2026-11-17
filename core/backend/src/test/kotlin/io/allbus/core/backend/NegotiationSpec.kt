@@ -48,4 +48,45 @@ class NegotiationSpec {
         val state = Negotiation.negotiate(m, hostCaps = setOf(Capability.STOP_SEARCH))
         assertTrue(state is BackendState.Disabled)
     }
+
+    // ── 协议族 + major 双匹配(gtfs-native.md §6.2,钉死「只比 major」洞) ──
+
+    @Test
+    fun `gtfs 协议族_有可用能力_Active`() {
+        val m = manifestOf(capabilities = setOf(Capability.ROUTE_CATALOG), protocol = "allbus.gtfs/1")
+        val active = Negotiation.negotiate(m) as BackendState.Active
+        assertEquals(setOf(Capability.ROUTE_CATALOG), active.granted)
+    }
+
+    @Test
+    fun `未知协议族_Disabled_永不执行`() {
+        val m = manifestOf(capabilities = setOf(Capability.NOTICES), protocol = "allbus.wasm/1")
+        val state = Negotiation.negotiate(m)
+        assertTrue(state is BackendState.Disabled)
+        assertTrue((state as BackendState.Disabled).reason.contains("allbus.wasm"))
+    }
+
+    @Test
+    fun `gtfs 协议 major 不匹配_Disabled`() {
+        val m = manifestOf(capabilities = setOf(Capability.NOTICES), protocol = "allbus.gtfs/2")
+        val state = Negotiation.negotiate(m)
+        assertTrue(state is BackendState.Disabled)
+        assertTrue((state as BackendState.Disabled).reason.contains("allbus.gtfs/2"))
+    }
+
+    // ── 准备态透传(设置页进度卡片) ──
+
+    @Test
+    fun `准备态透传_Active携带`() {
+        val m = manifestOf(capabilities = setOf(Capability.NOTICES))
+        val prep: BackendPreparation = BackendPreparation.Downloading(bytesSoFar = 1, bytesTotal = 2)
+        val active = Negotiation.negotiate(m, preparation = prep) as BackendState.Active
+        assertEquals(prep, active.preparation)
+    }
+
+    @Test
+    fun `无准备态_Active携带null`() {
+        val active = Negotiation.negotiate(manifestOf(capabilities = setOf(Capability.NOTICES))) as BackendState.Active
+        assertEquals(null, active.preparation)
+    }
 }

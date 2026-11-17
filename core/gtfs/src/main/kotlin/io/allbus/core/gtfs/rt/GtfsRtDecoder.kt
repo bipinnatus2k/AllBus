@@ -1,0 +1,270 @@
+package io.allbus.core.gtfs.rt
+
+import io.allbus.core.model.TransitError
+import io.allbus.core.model.TransitOutcome
+import java.io.ByteArrayInputStream
+import java.util.zip.GZIPInputStream
+
+/**
+ * GTFS-Realtime 手写最小 protobuf wire 解码(docs/gtfs-native.md §7/§17):
+ * 只用 varint/length-delimited;未知字段按 wire type 跳过;0x1F8B 魔数自动 gunzip;
+ * 实体按 oneof 字段存在分类(合并 feed 与分立 feed 天然同构)。零依赖,单轮 <300ms 预算。
+ *
+ * 字段号参照 gtfs-realtime.proto v2:
+ * FeedMessage{1 header, 2 entity}; FeedHeader{3 timestamp};
+ * FeedEntity{1 id, 3 trip_update, 4 vehicle, 5 alert};
+ * TripDescriptor{1 trip_id, 2 route_id, 3 direction_id, 6 schedule_relationship};
+ * VehiclePosition{1 trip, 3 current_stop_sequence, 4 current_status, 6 timestamp, 9 vehicle, 10 occupancy_status};
+ * VehicleDescriptor{1 id, 2 label};
+ * TripUpdate{1 trip, 2 stop_time_update, 3 timestamp, 4 delay};
+ * StopTimeUpdate{1 stop_sequence, 2 stop_id, 4 arrival, 5 departure, 6 schedule_relationship};
+ * StopTimeEvent{1 delay, 2 time};
+ * Alert{1 active_period{1 start, 2 end}, 5 header_text, 6 description_text, 9 severity_level};
+ * TranslatedString{1 translation{1 text, 2 language}}。
+ */
+object GtfsRtDecoder {
+
+    fun decode(body: ByteArray): TransitOutcome<RtFeed> = try {
+        TransitOutcome.Ok(Parser(body).parseFeed())
+    } catch (e: Exception) {
+        TransitOutcome.Err(TransitError.Parse("GTFS-RT 解码失败: ${e.message ?: e.javaClass.simpleName}"))
+    }
+}
+
+private class CorruptException(message: String) : RuntimeException(message)
+
+/** 单次解码的游标状态(实例封闭,object 无共享可变态)。 */
+private class Parser(val bytes: ByteArray) {
+    fun parseFeed(): RtFeed {
+        val data = if (bytes.size >= 2 && bytes[0] == 0x1F.toByte() && bytes[1] == 0x8B.toByte()) {
+            GZIPInputStream(ByteArrayInputStream(bytes)).readBytes()
+        } else {
+            bytes
+        }
+        var headerTimestampMs: Long? = null
+        val vehicles = ArrayList<RtVehicle>()
+        val tripUpdates = ArrayList<RtTripUpdate>()
+        val alerts = ArrayList<RtAlert>()
+        var unknownEntities = 0
+        var sawField = false
+        fields(data) { field, wire, value, payload ->
+            sawField = true
+            when (field) {
+                1 -> if (wire == 2) fields(payload) { hf, hw, hv, _ ->
+                    if (hf == 3 && hw == 0) headerTimestampMs = hv * 1000
+                }
+                2 -> if (wire == 2) {
+                    val entity = decodeEntity(payload)
+                    when {
+                        entity.vehicle != null -> vehicles.add(entity.vehicle)
+                        entity.tripUpdate != null -> tripUpdates.add(entity.tripUpdate)
+                        entity.alert != null -> alerts.add(entity.alert)
+                        else -> unknownEntities++
+                    }
+                }
+            }
+        }
+        if (!sawField && data.isNotEmpty()) throw CorruptException("字节流不含任何字段")
+        return RtFeed(headerTimestampMs, vehicles, tripUpdates, alerts, unknownEntities)
+    }
+
+    // ── wire 基元 ──
+
+    private fun readVarint(bytes: ByteArray, p: IntRef): Long {
+        var result = 0L
+        var shift = 0
+        while (true) {
+            if (p.value >= bytes.size) throw CorruptException("varint 越界")
+            val b = bytes[p.value++].toInt()
+            result = result or ((b and 0x7F).toLong() shl shift)
+            if (b and 0x80 == 0) break
+            shift += 7
+            if (shift > 63) throw CorruptException("varint 过长")
+        }
+        return result
+    }
+
+    /** 遍历消息字段;wire 0 → value,wire 2 → payload;其余 wire 类型原地跳过。 */
+    private fun fields(
+        bytes: ByteArray,
+        onField: (field: Int, wire: Int, value: Long, payload: ByteArray) -> Unit,
+    ) {
+        val ref = IntRef(0)
+        while (ref.value < bytes.size) {
+            val tag = readVarint(bytes, ref)
+            val field = (tag ushr 3).toInt()
+            val wire = (tag and 0x7).toInt()
+            when (wire) {
+                0 -> {
+                    val v = readVarint(bytes, ref)
+                    onField(field, wire, v, EMPTY)
+                }
+                2 -> {
+                    val len = readVarint(bytes, ref)
+                    if (len < 0 || ref.value + len > bytes.size) throw CorruptException("payload 越界")
+                    val payload = bytes.copyOfRange(ref.value, ref.value + len.toInt())
+                    ref.value += len.toInt()
+                    onField(field, wire, 0, payload)
+                }
+                1 -> ref.value += 8
+                5 -> ref.value += 4
+                else -> throw CorruptException("未知 wire type: $wire")
+            }
+        }
+    }
+
+    private val EMPTY = ByteArray(0)
+
+    // ── 消息级解码 ──
+
+    private class EntityResult(val vehicle: RtVehicle?, val tripUpdate: RtTripUpdate?, val alert: RtAlert?)
+
+    private fun decodeEntity(entity: ByteArray): EntityResult {
+        var id: String? = null
+        var vehicle: RtVehicle? = null
+        var tripUpdate: RtTripUpdate? = null
+        var alert: RtAlert? = null
+        fields(entity) { field, wire, _, payload ->
+            when (field) {
+                1 -> if (wire == 2) id = String(payload, Charsets.UTF_8)
+                3 -> if (wire == 2) tripUpdate = decodeTripUpdate(payload)
+                4 -> if (wire == 2) vehicle = decodeVehicle(payload)
+                5 -> if (wire == 2) alert = decodeAlert(id, payload)
+            }
+        }
+        return EntityResult(vehicle, tripUpdate, alert)
+    }
+
+    private fun decodeTrip(bytes: ByteArray): RtTrip {
+        var tripId: String? = null
+        var routeId: String? = null
+        var dir: Int? = null
+        var rel: Int? = null
+        fields(bytes) { f, w, v, p ->
+            when (f) {
+                1 -> if (w == 2) tripId = String(p, Charsets.UTF_8)
+                2 -> if (w == 2) routeId = String(p, Charsets.UTF_8)
+                3 -> if (w == 0) dir = v.toInt()
+                6 -> if (w == 0) rel = v.toInt()
+            }
+        }
+        return RtTrip(tripId, routeId, dir, rel)
+    }
+
+    private fun decodeVehicle(bytes: ByteArray): RtVehicle {
+        var trip: RtTrip? = null
+        var vehicleId: String? = null
+        var label: String? = null
+        var seq: Int? = null
+        var status: Int? = null
+        var occ: Int? = null
+        var tsMs: Long? = null
+        fields(bytes) { f, w, v, p ->
+            when (f) {
+                1 -> if (w == 2) trip = decodeTrip(p)
+                3 -> if (w == 0) seq = v.toInt()
+                4 -> if (w == 0) status = v.toInt()
+                6 -> if (w == 0) tsMs = v * 1000
+                9 -> if (w == 2) fields(p) { vf, vw, _, vp ->
+                    when (vf) {
+                        1 -> if (vw == 2) vehicleId = String(vp, Charsets.UTF_8)
+                        2 -> if (vw == 2) label = String(vp, Charsets.UTF_8)
+                    }
+                }
+                10 -> if (w == 0) occ = v.toInt()
+            }
+        }
+        return RtVehicle(trip, vehicleId, label, seq, status, occ, tsMs)
+    }
+
+    private fun decodeStopTimeEvent(bytes: ByteArray): Pair<Int?, Long?> {
+        var delay: Int? = null
+        var timeMs: Long? = null
+        fields(bytes) { f, w, v, _ ->
+            when (f) {
+                1 -> if (w == 0) delay = v.toInt() // int32 负数:10 字节 varint,按 Long 读再截断
+                2 -> if (w == 0) timeMs = v * 1000
+            }
+        }
+        return delay to timeMs
+    }
+
+    private fun decodeTripUpdate(bytes: ByteArray): RtTripUpdate {
+        var trip: RtTrip? = null
+        var delay: Int? = null
+        var tsMs: Long? = null
+        val stopTimes = ArrayList<RtStopTime>()
+        fields(bytes) { f, w, v, p ->
+            when (f) {
+                1 -> if (w == 2) trip = decodeTrip(p)
+                2 -> if (w == 2) {
+                    var seq: Int? = null
+                    var stopId: String? = null
+                    var arrD: Int? = null
+                    var arrT: Long? = null
+                    var depD: Int? = null
+                    var depT: Long? = null
+                    var rel: Int? = null
+                    fields(p) { sf, sw, sv, sp ->
+                        when (sf) {
+                            1 -> if (sw == 0) seq = sv.toInt()
+                            2 -> if (sw == 2) stopId = String(sp, Charsets.UTF_8)
+                            4 -> if (sw == 2) decodeStopTimeEvent(sp).let { (d, t) -> arrD = d; arrT = t }
+                            5 -> if (sw == 2) decodeStopTimeEvent(sp).let { (d, t) -> depD = d; depT = t }
+                            6 -> if (sw == 0) rel = sv.toInt()
+                        }
+                    }
+                    stopTimes.add(RtStopTime(seq, stopId, arrT, depT, arrD, depD, rel))
+                }
+                3 -> if (w == 0) tsMs = v * 1000
+                4 -> if (w == 0) delay = v.toInt()
+            }
+        }
+        return RtTripUpdate(trip, delay, tsMs, stopTimes)
+    }
+
+    private fun decodeTranslated(bytes: ByteArray): String? {
+        // TranslatedString{1 translation{1 text, 2 language}}:优先 zh,其次 en,取首个非空
+        val texts = ArrayList<Pair<String?, String?>>() // (text, language)
+        fields(bytes) { f, w, _, p ->
+            if (f == 1 && w == 2) {
+                var text: String? = null
+                var lang: String? = null
+                fields(p) { tf, tw, _, tp ->
+                    when (tf) {
+                        1 -> if (tw == 2) text = String(tp, Charsets.UTF_8)
+                        2 -> if (tw == 2) lang = String(tp, Charsets.UTF_8)
+                    }
+                }
+                texts.add(text to lang)
+            }
+        }
+        val zh = texts.firstOrNull { it.second?.startsWith("zh") == true && it.first != null }
+        val en = texts.firstOrNull { it.second == "en" && it.first != null }
+        return zh?.first ?: en?.first ?: texts.firstOrNull()?.first
+    }
+
+    private fun decodeAlert(entityId: String?, bytes: ByteArray): RtAlert {
+        var title: String? = null
+        var body: String? = null
+        var startMs: Long? = null
+        var endMs: Long? = null
+        var severity: Int? = null
+        fields(bytes) { f, w, v, p ->
+            when (f) {
+                1 -> if (w == 2) fields(p) { tf, tw, tv, _ ->
+                    when (tf) {
+                        1 -> if (tw == 0) startMs = tv * 1000
+                        2 -> if (tw == 0) endMs = tv * 1000
+                    }
+                }
+                5 -> if (w == 2) title = decodeTranslated(p)
+                6 -> if (w == 2) body = decodeTranslated(p)
+                9 -> if (w == 0) severity = v.toInt()
+            }
+        }
+        return RtAlert(entityId ?: "", title, body, startMs, endMs, severity)
+    }
+}
+
+private class IntRef(var value: Int)
