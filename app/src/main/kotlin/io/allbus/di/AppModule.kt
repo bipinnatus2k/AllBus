@@ -3,6 +3,7 @@ package io.allbus.di
 import io.allbus.core.backend.BackendId
 import io.allbus.core.backend.BackendState
 import io.allbus.core.backend.CapabilityResolver
+import io.allbus.core.backend.PluginEngine
 import io.allbus.core.backend.RouteDetailCache
 import io.allbus.core.backend.TransitBackend
 import io.allbus.core.data.BackendRegistry
@@ -44,7 +45,8 @@ val appModule = module {
         }
     }
     single<PluginContentReader> { AndroidAssetReader(androidContext()) }
-    single { QuickJsEngine(get()) }
+    // 必须按接口类型注册:Koin 按精确类型解析,PluginLoader 依赖 PluginEngine 而非 QuickJsEngine
+    single<PluginEngine> { QuickJsEngine(get()) }
     single {
         PluginLoader(
             engine = get(),
@@ -65,7 +67,7 @@ val appModule = module {
         BackendRegistry(
             nativeBackends = emptyList<TransitBackend>(),
             pluginProvider = {
-                listOf("io.allbus.demo", "io.allbus.reference")
+                listOf("demo", "reference")
                     .filter { settings.isPluginEnabled(it) }
                     .mapNotNull { ref -> loader.loadAsset(ref).getOrNull()?.backend }
             },

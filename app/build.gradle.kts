@@ -30,7 +30,7 @@ dependencies {
     }
 }
 
-// 插件资产同步:把 :plugins:* 的 JS 插件包拷入 app assets(assets 根下 <包目录名>/)。
+// 插件资产同步:把 :plugins:* 的 JS 插件包拷入 app assets(assets/plugins/<包名>/)。
 // AGP 9 要求经 Variant API 的 addGeneratedSourceDirectory,任务须暴露 DirectoryProperty 输出。
 abstract class SyncPluginAssetsTask : DefaultTask() {
     @get:InputFiles
@@ -41,17 +41,19 @@ abstract class SyncPluginAssetsTask : DefaultTask() {
 
     @TaskAction
     fun sync() {
-        val target = outputDir.get().asFile.apply { deleteRecursively() }
+        val pluginsRoot = File(outputDir.get().asFile.apply { deleteRecursively() }, "plugins")
+            .apply { mkdirs() }
         pluginDirs.forEach { dir ->
-            if (dir.isDirectory) dir.copyRecursively(File(target, dir.name), overwrite = true)
+            if (dir.isDirectory) dir.copyRecursively(File(pluginsRoot, dir.name), overwrite = true)
         }
     }
 }
 
 val syncPluginAssets = tasks.register<SyncPluginAssetsTask>("syncPluginAssets") {
+    // 每个插件一个独立目录:assets/plugins/demo、assets/plugins/reference
     pluginDirs.from(
-        project(":plugins:demo").layout.projectDirectory.dir("src/main/resources/plugin"),
-        project(":plugins:reference").layout.projectDirectory.dir("src/main/resources/plugin"),
+        project(":plugins:demo").layout.projectDirectory.dir("src/main/resources/plugin/demo"),
+        project(":plugins:reference").layout.projectDirectory.dir("src/main/resources/plugin/reference"),
     )
     outputDir.set(layout.buildDirectory.dir("generated/pluginAssets"))
 }
@@ -115,9 +117,8 @@ android {
         vectorDrawables {
             useSupportLibrary = true
         }
-        ndk {
-            abiFilters += listOf("arm64-v8a")
-        }
+        // 不限制 ABI:quickjs-kt-android 与 datastore 均提供 arm64/armeabi-v7a/x86/x86_64,
+        // 以便他机模拟器(x86_64)与真机都能加载 native 库
     }
     buildTypes {
         release {
@@ -210,4 +211,6 @@ dependencies {
     implementation(libs.slf4j.nop)
 
     implementation(libs.kotlinx.serialization.json)
+
+    testImplementation(libs.junit)
 }
