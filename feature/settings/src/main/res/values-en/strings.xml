@@ -20,6 +20,7 @@
     <string name="settings_install_failed">Install failed: %1$s</string>
     <string name="settings_plugin_toggle">Enable plugin %1$s</string>
     <string name="settings_alerts_title">Arrival alerts</string>
+    <string name="settings_select_section">Select a category from the list</string>
     <string name="settings_alert_stop">Stop ID</string>
     <string name="settings_alert_route">Route ID (optional)</string>
     <string name="settings_alert_lead">Lead minutes</string>

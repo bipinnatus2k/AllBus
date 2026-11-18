@@ -9,21 +9,19 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Button
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -31,31 +29,44 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
+import androidx.compose.material3.adaptive.layout.AnimatedPane
+import androidx.compose.material3.adaptive.layout.PaneAdaptedValue
+import androidx.compose.material3.adaptive.layout.SupportingPaneScaffold
+import androidx.compose.material3.adaptive.layout.SupportingPaneScaffoldDefaults
+import androidx.compose.material3.adaptive.layout.SupportingPaneScaffoldRole
+import androidx.compose.material3.adaptive.layout.ThreePaneScaffoldDestinationItem
+import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
+import androidx.compose.material3.adaptive.layout.calculateThreePaneScaffoldValue
 import androidx.compose.runtime.Composable
-import io.allbus.core.component.layout.ProvideTopBarConfig
-import io.allbus.core.component.layout.TopBarConfig
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -67,12 +78,38 @@ import io.allbus.core.backend.BackendPreparation
 import io.allbus.core.backend.BackendState
 import io.allbus.core.backend.SettingKind
 import io.allbus.core.backend.SettingSpec
+import io.allbus.core.component.layout.ProvideTopBarConfig
+import io.allbus.core.component.layout.TopBarConfig
 import io.allbus.core.database.AlertRuleEntity
 
-private enum class SettingsPage { Main, Backends, Plugins, Alerts }
+/** 设置分类: 窄窗口为入口页, 宽窗口为主面板列表。 */
+private enum class SettingsSection(val titleRes: Int) {
+    Backends(R.string.settings_backends),
+    Plugins(R.string.settings_plugins_title),
+    Alerts(R.string.settings_alerts_title),
+}
 
-/** 设置屏: 多级样式入口, 底部导航至关于页(docs/architecture.md §10/§12)。 */
-@OptIn(ExperimentalMaterial3Api::class)
+/** 子页面板滚动内容留白;底部让开悬浮底栏。 */
+private val PaneContentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 88.dp)
+
+/** 分类列表面板留白;选中项带圆角高亮,故左右略窄。 */
+private val CategoriesContentPadding =
+    PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 88.dp)
+
+/**
+ * 双栏宽度分配:SupportingPaneScaffold 把剩余宽度都给主面板,
+ * 故按比例指定,避免分类列表过宽、子页内容被挤在默认 360dp。
+ */
+private const val MainPaneWidthProportion = 0.35f
+private const val SupportingPaneWidthProportion = 0.65f
+
+/**
+ * 设置屏:SupportingPaneScaffold 主面板 = 分类入口, 支撑面板 = 各子页。
+ *
+ * 宽度足够时两栏并排(列表选中项高亮),窄窗口下支撑面板顶替主面板,
+ * 顶栏切换为子页标题 + 返回键(docs/architecture.md §10/§12)。
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3AdaptiveApi::class)
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel,
@@ -81,7 +118,7 @@ fun SettingsScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
-    var page by rememberSaveable { mutableStateOf(SettingsPage.Main) }
+    var section by rememberSaveable { mutableStateOf<SettingsSection?>(null) }
 
     val installPluginLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
@@ -90,13 +127,14 @@ fun SettingsScreen(
         ActivityResultContracts.RequestPermission(),
     ) { }
 
-    LaunchedEffect(Unit) {
+    val resources = LocalResources.current
+    LaunchedEffect(resources) {
         viewModel.events.collect { event ->
             val text = when (event) {
                 is SettingsEvent.PluginInstalled ->
-                    context.getString(R.string.settings_install_success, event.id)
+                    resources.getString(R.string.settings_install_success, event.id)
                 is SettingsEvent.PluginInstallFailed ->
-                    context.getString(R.string.settings_install_failed, event.reason)
+                    resources.getString(R.string.settings_install_failed, event.reason)
             }
             snackbarHostState.showSnackbar(text)
         }
@@ -122,102 +160,115 @@ fun SettingsScreen(
         }
     }
 
-    BackHandler(enabled = page != SettingsPage.Main) { page = SettingsPage.Main }
+    BackHandler(enabled = section != null) { section = null }
 
-    val topBarTitle = when (page) {
-        SettingsPage.Main -> stringResource(R.string.settings_title)
-        SettingsPage.Backends -> stringResource(R.string.settings_backends)
-        SettingsPage.Plugins -> stringResource(R.string.settings_plugins_title)
-        SettingsPage.Alerts -> stringResource(R.string.settings_alerts_title)
+    // 官方 directive:窄/中等宽度单栏,扩展宽度(≥840dp)双栏。
+    // 高窗口默认允许支撑面板垂直 reflow;本屏只要左右分栏,避免空占位面板堆到列表下方。
+    val adaptiveInfo = currentWindowAdaptiveInfoV2()
+    val directive = remember(adaptiveInfo) {
+        calculatePaneScaffoldDirective(adaptiveInfo).copy(maxVerticalPartitions = 1)
     }
-    val navIcon: (@Composable () -> Unit)? = if (page != SettingsPage.Main) {
+    val adaptStrategies = remember { SupportingPaneScaffoldDefaults.adaptStrategies() }
+    val scaffoldValue = remember(directive, adaptStrategies, section) {
+        calculateThreePaneScaffoldValue(
+            maxHorizontalPartitions = directive.maxHorizontalPartitions,
+            maxVerticalPartitions = directive.maxVerticalPartitions,
+            adaptStrategies = adaptStrategies,
+            currentDestination = section?.let {
+                ThreePaneScaffoldDestinationItem(SupportingPaneScaffoldRole.Supporting, it)
+            },
+        )
+    }
+    val selected = section
+    val mainPaneHidden =
+        scaffoldValue[SupportingPaneScaffoldRole.Main] == PaneAdaptedValue.Hidden
+    // 主面板被支撑面板顶替 = 单栏子页态:顶栏显示子页标题 + 返回。
+    val openSection = selected?.takeIf { mainPaneHidden }
+    val topBarTitle = if (openSection != null) {
+        stringResource(openSection.titleRes)
+    } else {
+        stringResource(R.string.settings_title)
+    }
+    val navIcon: (@Composable () -> Unit)? = if (openSection != null) {
         {
-            IconButton(onClick = { page = SettingsPage.Main }) {
+            IconButton(onClick = { section = null }) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
             }
         }
-    } else null
+    } else {
+        null
+    }
     ProvideTopBarConfig(TopBarConfig(title = topBarTitle, navigationIcon = navIcon))
 
     Box(Modifier.fillMaxSize()) {
-        when (page) {
-            SettingsPage.Main -> SettingsMainPage(
-                onOpenBackends = { page = SettingsPage.Backends },
-                onOpenPlugins = { page = SettingsPage.Plugins },
-                onOpenAlerts = { page = SettingsPage.Alerts },
-                onNavigateToAbout = onNavigateToAbout,
-            )
-            SettingsPage.Backends -> LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-                items(
-                    state.backends,
-                    key = { item ->
-                        when (item) {
-                            is BackendState.Active -> "active:${item.manifest.id.raw}"
-                            is BackendState.Disabled -> "disabled:${item.id.raw}"
-                        }
-                    },
-                ) { item ->
-                    BackendCard(
-                        item = item,
-                        active = when (item) {
-                            is BackendState.Active -> item.manifest.id.raw == state.activeId
-                            is BackendState.Disabled -> false
-                        },
-                        configValues = (item as? BackendState.Active)
-                            ?.let { state.configs[it.manifest.id.raw] }
-                            .orEmpty(),
-                        onActivate = { if (item is BackendState.Active) viewModel.activate(item.manifest.id.raw) },
-                        onSaveConfig = viewModel::saveConfig,
-                        onRetry = viewModel::reloadBackends,
+        SupportingPaneScaffold(
+            directive = directive,
+            value = scaffoldValue,
+            mainPane = {
+                AnimatedPane(modifier = Modifier.preferredWidth(MainPaneWidthProportion)) {
+                    SettingsCategoriesPane(
+                        selected = selected,
+                        onSelect = { section = it },
+                        onOpenAbout = onNavigateToAbout,
                     )
                 }
-                item { Spacer(Modifier.height(16.dp)) }
-            }
-            SettingsPage.Plugins -> LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-                items(state.pluginToggles, key = { "plugin:${it.id}" }) { toggle ->
-                    PluginToggleCard(
-                        toggle = toggle,
-                        onEnabledChange = { enabled -> viewModel.setPluginEnabled(toggle.id, enabled) },
-                    )
-                }
-                item {
-                    Button(
-                        onClick = {
-                            installPluginLauncher.launch(
-                                arrayOf(
-                                    "application/zip",
-                                    "application/x-zip-compressed",
-                                    "application/octet-stream",
-                                    "*/*",
+            },
+            supportingPane = {
+                AnimatedPane(modifier = Modifier.preferredWidth(SupportingPaneWidthProportion)) {
+                    Column(Modifier.fillMaxSize()) {
+                        // 双栏时顶栏只写「设置」,子页在此自报标题;单栏由顶栏承担。
+                        if (selected != null && !mainPaneHidden) {
+                            Text(
+                                text = stringResource(selected.titleRes),
+                                style = MaterialTheme.typography.titleLarge,
+                                modifier = Modifier.padding(
+                                    start = 16.dp,
+                                    top = 12.dp,
+                                    end = 16.dp,
+                                    bottom = 4.dp,
                                 ),
                             )
-                        },
-                        modifier = Modifier.padding(top = 8.dp).testTag("settings/install-plugin"),
-                    ) {
-                        Text(stringResource(R.string.settings_install_plugin))
+                        }
+                        Box(Modifier.weight(1f).fillMaxWidth()) {
+                            when (selected) {
+                                null -> SettingsSectionPlaceholder()
+                                SettingsSection.Backends -> BackendsPane(
+                                    backends = state.backends,
+                                    activeId = state.activeId,
+                                    configs = state.configs,
+                                    onActivate = viewModel::activate,
+                                    onSaveConfig = viewModel::saveConfig,
+                                    onRetry = viewModel::reloadBackends,
+                                )
+                                SettingsSection.Plugins -> PluginsPane(
+                                    pluginToggles = state.pluginToggles,
+                                    onEnabledChange = viewModel::setPluginEnabled,
+                                    onInstallClick = {
+                                        installPluginLauncher.launch(
+                                            arrayOf(
+                                                "application/zip",
+                                                "application/x-zip-compressed",
+                                                "application/octet-stream",
+                                                "*/*",
+                                            ),
+                                        )
+                                    },
+                                )
+                                SettingsSection.Alerts -> AlertsPane(
+                                    rules = state.alertRules,
+                                    onAdd = { stopId, routeId, lead ->
+                                        requestNotificationsIfNeeded()
+                                        viewModel.addAlertRule(stopId, routeId, lead)
+                                    },
+                                    onEnabledChange = viewModel::setAlertEnabled,
+                                    onDelete = viewModel::deleteAlertRule,
+                                )
+                            }
+                        }
                     }
-                    Spacer(Modifier.height(16.dp))
                 }
-            }
-            SettingsPage.Alerts -> LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-                item {
-                    AlertRuleEditor(
-                        onAdd = { stopId, routeId, lead ->
-                            requestNotificationsIfNeeded()
-                            viewModel.addAlertRule(stopId, routeId, lead)
-                        },
-                    )
-                }
-                items(state.alertRules, key = { it.id }) { rule ->
-                    AlertRuleCard(
-                        rule = rule,
-                        onEnabledChange = { enabled -> viewModel.setAlertEnabled(rule, enabled) },
-                        onDelete = { viewModel.deleteAlertRule(rule) },
-                    )
-                }
-                item { Spacer(Modifier.height(16.dp)) }
-            }
-        }
+            },
+        )
         SnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier.align(Alignment.BottomCenter),
@@ -226,36 +277,39 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsMainPage(
-    onOpenBackends: () -> Unit,
-    onOpenPlugins: () -> Unit,
-    onOpenAlerts: () -> Unit,
-    onNavigateToAbout: () -> Unit,
+private fun SettingsCategoriesPane(
+    selected: SettingsSection?,
+    onSelect: (SettingsSection) -> Unit,
+    onOpenAbout: () -> Unit,
 ) {
-    Column(Modifier.fillMaxSize()) {
-        SettingsCategoryItem(
-            title = stringResource(R.string.settings_backends),
-            onClick = onOpenBackends,
-        )
-        SettingsCategoryItem(
-            title = stringResource(R.string.settings_plugins_title),
-            onClick = onOpenPlugins,
-        )
-        SettingsCategoryItem(
-            title = stringResource(R.string.settings_alerts_title),
-            onClick = onOpenAlerts,
-        )
-//        Spacer(Modifier.weight(1f))
-//        HorizontalDivider()
-        SettingsCategoryItem(
-            title = stringResource(R.string.settings_about),
-            onClick = onNavigateToAbout,
-        )
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = CategoriesContentPadding,
+    ) {
+        items(SettingsSection.entries, key = { it.name }) { section ->
+            SettingsCategoryItem(
+                title = stringResource(section.titleRes),
+                selected = section == selected,
+                onClick = { onSelect(section) },
+            )
+        }
+        item {
+            HorizontalDivider(Modifier.padding(horizontal = 8.dp, vertical = 8.dp))
+            SettingsCategoryItem(
+                title = stringResource(R.string.settings_about),
+                selected = false,
+                onClick = onOpenAbout,
+            )
+        }
     }
 }
 
 @Composable
-private fun SettingsCategoryItem(title: String, onClick: () -> Unit) {
+private fun SettingsCategoryItem(
+    title: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
     ListItem(
         headlineContent = { Text(title) },
         trailingContent = {
@@ -264,10 +318,124 @@ private fun SettingsCategoryItem(title: String, onClick: () -> Unit) {
                 contentDescription = null,
             )
         },
+        colors = ListItemDefaults.colors(
+            containerColor = if (selected) {
+                MaterialTheme.colorScheme.secondaryContainer
+            } else {
+                Color.Transparent
+            },
+            headlineColor = if (selected) {
+                MaterialTheme.colorScheme.onSecondaryContainer
+            } else {
+                Color.Unspecified
+            },
+            trailingIconColor = if (selected) {
+                MaterialTheme.colorScheme.onSecondaryContainer
+            } else {
+                Color.Unspecified
+            },
+        ),
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick),
     )
+}
+
+@Composable
+private fun SettingsSectionPlaceholder() {
+    Box(
+        modifier = Modifier.fillMaxSize().padding(24.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = stringResource(R.string.settings_select_section),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun BackendsPane(
+    backends: List<BackendState>,
+    activeId: String?,
+    configs: Map<String, Map<String, String>>,
+    onActivate: (String) -> Unit,
+    onSaveConfig: (BackendManifest, Map<String, String>) -> Unit,
+    onRetry: () -> Unit,
+) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaneContentPadding) {
+        items(
+            backends,
+            key = { item ->
+                when (item) {
+                    is BackendState.Active -> "active:${item.manifest.id.raw}"
+                    is BackendState.Disabled -> "disabled:${item.id.raw}"
+                }
+            },
+        ) { item ->
+            BackendCard(
+                item = item,
+                active = when (item) {
+                    is BackendState.Active -> item.manifest.id.raw == activeId
+                    is BackendState.Disabled -> false
+                },
+                configValues = (item as? BackendState.Active)
+                    ?.let { configs[it.manifest.id.raw] }
+                    .orEmpty(),
+                onActivate = { if (item is BackendState.Active) onActivate(item.manifest.id.raw) },
+                onSaveConfig = onSaveConfig,
+                onRetry = onRetry,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PluginsPane(
+    pluginToggles: List<PluginToggle>,
+    onEnabledChange: (String, Boolean) -> Unit,
+    onInstallClick: () -> Unit,
+) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaneContentPadding) {
+        items(pluginToggles, key = { "plugin:${it.id}" }) { toggle ->
+            PluginToggleCard(
+                toggle = toggle,
+                onEnabledChange = { enabled -> onEnabledChange(toggle.id, enabled) },
+            )
+        }
+        item {
+            Button(
+                onClick = onInstallClick,
+                modifier = Modifier.padding(top = 8.dp).testTag("settings/install-plugin"),
+            ) {
+                Text(stringResource(R.string.settings_install_plugin))
+            }
+        }
+    }
+}
+
+@Composable
+private fun AlertsPane(
+    rules: List<AlertRuleEntity>,
+    onAdd: (String, String?, Int) -> Unit,
+    onEnabledChange: (AlertRuleEntity, Boolean) -> Unit,
+    onDelete: (AlertRuleEntity) -> Unit,
+) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaneContentPadding) {
+        item {
+            AlertRuleEditor(onAdd = onAdd)
+        }
+        items(rules, key = { it.id }) { rule ->
+            AlertRuleCard(
+                rule = rule,
+                onEnabledChange = { enabled -> onEnabledChange(rule, enabled) },
+                onDelete = { onDelete(rule) },
+            )
+        }
+    }
 }
 
 @Composable

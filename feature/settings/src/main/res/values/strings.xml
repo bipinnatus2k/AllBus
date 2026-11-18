@@ -20,6 +20,7 @@
     <string name="settings_install_failed">安装失败: %1$s</string>
     <string name="settings_plugin_toggle">启用插件 %1$s</string>
     <string name="settings_alerts_title">到站提醒</string>
+    <string name="settings_select_section">从左侧选择一个类别</string>
     <string name="settings_alert_stop">站点 ID</string>
     <string name="settings_alert_route">线路 ID(可空)</string>
     <string name="settings_alert_lead">提前分钟数</string>
