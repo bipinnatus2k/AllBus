@@ -8,6 +8,8 @@ android {
 
 dependencies {
     implementation(project(":core:component"))
+    implementation(libs.androidx.constraintlayout.compose)
+    implementation(libs.material.icons.extended)
     testImplementation(project(":core:testing"))
     testImplementation(project(":core:database"))
     androidTestImplementation(project(":core:testing"))
