@@ -99,6 +99,8 @@ class GtfsIngestor(private val limits: IngestLimits = IngestLimits()) {
         return Table(h, rows, name)
     }
 
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
+    // 纯摄入管线:格式分支密集,拆分会跨函数传递大量局部状态
     private fun ingestInner(
         zip: ZipFile,
         zoneOverride: ZoneId?,
@@ -297,7 +299,13 @@ class GtfsIngestor(private val limits: IngestLimits = IngestLimits()) {
             val to = tripStart[t + 1]
             if (to - from == 0) continue
             val key = (from until to).map { rowStopF[it] }
-            val idx = patternKeyToIdx.getOrPut(key) { patternAccs.size }.also { if (it == patternAccs.size) patternAccs.add(PatternAcc(key.toMutableList())) }
+            val idx = patternKeyToIdx.getOrPut(key) { patternAccs.size }.also {
+                if (it ==
+                    patternAccs.size
+                ) {
+                    patternAccs.add(PatternAcc(key.toMutableList()))
+                }
+            }
             patternAccs[idx].count++
             patternAccs[idx].trips.add(t)
             patternByTrip[t] = idx
@@ -415,7 +423,7 @@ class GtfsIngestor(private val limits: IngestLimits = IngestLimits()) {
                 val label = dirLabelOf[t] ?: continue
                 val di = routeRec.directions.indexOfFirst { it.label == label }
                 if (di >= 0) trips[t] = trips[t].copy(directionIdx = di)
-        }
+            }
             // 预构建 RouteDetail(与快照加载共用同一构建函数)
             detailByRoute[routeIdx] =
                 io.allbus.core.gtfs.index.buildRouteDetail(dict, routeRec, stops.toTypedArray())

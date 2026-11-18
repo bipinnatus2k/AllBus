@@ -100,8 +100,8 @@ private val CategoriesContentPadding =
  * 双栏宽度分配:SupportingPaneScaffold 把剩余宽度都给主面板,
  * 故按比例指定,避免分类列表过宽、子页内容被挤在默认 360dp。
  */
-private const val MainPaneWidthProportion = 0.35f
-private const val SupportingPaneWidthProportion = 0.65f
+private const val MAIN_PANE_WIDTH_PROPORTION = 0.35f
+private const val SUPPORTING_PANE_WIDTH_PROPORTION = 0.65f
 
 /**
  * 设置屏:SupportingPaneScaffold 主面板 = 分类入口, 支撑面板 = 各子页。
@@ -109,10 +109,12 @@ private const val SupportingPaneWidthProportion = 0.65f
  * 宽度足够时两栏并排(列表选中项高亮),窄窗口下支撑面板顶替主面板,
  * 顶栏切换为子页标题 + 返回键(docs/architecture.md §10/§12)。
  */
+@Suppress("LongMethod") // 屏级装配:分类/子页/顶栏/事件收集集中表达,拆分只增加跳转成本
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3AdaptiveApi::class)
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel,
+    modifier: Modifier = Modifier,
     onNavigateToAbout: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -200,12 +202,12 @@ fun SettingsScreen(
     }
     ProvideTopBarConfig(TopBarConfig(title = topBarTitle, navigationIcon = navIcon))
 
-    Box(Modifier.fillMaxSize()) {
+    Box(modifier.fillMaxSize()) {
         SupportingPaneScaffold(
             directive = directive,
             value = scaffoldValue,
             mainPane = {
-                AnimatedPane(modifier = Modifier.preferredWidth(MainPaneWidthProportion)) {
+                AnimatedPane(modifier = Modifier.preferredWidth(MAIN_PANE_WIDTH_PROPORTION)) {
                     SettingsCategoriesPane(
                         selected = selected,
                         onSelect = { section = it },
@@ -214,7 +216,7 @@ fun SettingsScreen(
                 }
             },
             supportingPane = {
-                AnimatedPane(modifier = Modifier.preferredWidth(SupportingPaneWidthProportion)) {
+                AnimatedPane(modifier = Modifier.preferredWidth(SUPPORTING_PANE_WIDTH_PROPORTION)) {
                     Column(Modifier.fillMaxSize()) {
                         // 双栏时顶栏只写「设置」,子页在此自报标题;单栏由顶栏承担。
                         if (selected != null && !mainPaneHidden) {
@@ -438,6 +440,7 @@ private fun AlertsPane(
     }
 }
 
+@Suppress("LongMethod") // 后端配置卡:表单字段与密钥输入的可读线性展开
 @Composable
 private fun BackendCard(
     item: BackendState,
@@ -465,8 +468,11 @@ private fun BackendCard(
                             onClick = onActivate,
                             label = {
                                 Text(
-                                    if (active) stringResource(R.string.settings_active)
-                                    else stringResource(R.string.settings_activate),
+                                    if (active) {
+                                        stringResource(R.string.settings_active)
+                                    } else {
+                                        stringResource(R.string.settings_activate)
+                                    },
                                 )
                             },
                         )

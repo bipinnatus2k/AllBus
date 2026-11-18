@@ -53,6 +53,7 @@ fun HomeScreen(
     onNavigateRoute: (String, String) -> Unit,
     onNavigateStop: (String) -> Unit,
     viewModel: HomeViewModel,
+    modifier: Modifier = Modifier,
 ) {
     ProvideTopBarConfig(TopBarConfig(title = stringResource(R.string.home_title)))
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -68,7 +69,7 @@ fun HomeScreen(
         transitionSpec = {
             fadeIn(animationSpec = tween(220)) togetherWith fadeOut(animationSpec = tween(180))
         },
-        modifier = Modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize(),
     ) { target ->
         if (target == null) {
             LazyColumn(
@@ -77,7 +78,6 @@ fun HomeScreen(
             ) {
                 item(key = "history") {
                     PanelSection(
-                        panel = HomePanel.HISTORY,
                         title = stringResource(R.string.home_tab_history),
                         items = historyItems,
                         emptyText = stringResource(R.string.home_empty_history),
@@ -87,7 +87,6 @@ fun HomeScreen(
                 }
                 item(key = "favorites") {
                     PanelSection(
-                        panel = HomePanel.FAVORITES,
                         title = stringResource(R.string.home_tab_favorites),
                         items = favoriteItems,
                         emptyText = stringResource(R.string.home_empty_favorites),
@@ -97,7 +96,6 @@ fun HomeScreen(
                 }
                 item(key = "nearby") {
                     PanelSection(
-                        panel = HomePanel.NEARBY,
                         title = stringResource(R.string.home_tab_nearby),
                         items = nearbyItems,
                         emptyText = stringResource(R.string.home_nearby_placeholder),
@@ -128,7 +126,6 @@ fun HomeScreen(
                 )
             }
             PanelSection(
-                panel = target,
                 title = title,
                 items = items,
                 emptyText = emptyText,
@@ -142,7 +139,6 @@ fun HomeScreen(
 
 @Composable
 private fun PanelSection(
-    panel: HomePanel,
     title: String,
     items: List<HomeItem>,
     emptyText: String,
@@ -281,4 +277,4 @@ private fun FavoriteEntry.toHomeItem(
         status = "—",
         onClick = onClick,
     )
-}
+}

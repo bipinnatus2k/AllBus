@@ -29,7 +29,8 @@ enum class HostRejectKind(val wire: String) {
 class PluginHostException(
     val kind: HostRejectKind,
     message: String,
-) : Exception("PLUGIN_ERROR:${kind.wire}:$message")
+    cause: Throwable? = null,
+) : Exception("PLUGIN_ERROR:${kind.wire}:$message", cause)
 
 /**
  * 沙箱宿主函数实现:插件唯一 I/O 面。
@@ -63,11 +64,11 @@ class SandboxHostFunctions(
         } catch (e: PluginHostException) {
             throw e
         } catch (e: TimeoutCancellationException) {
-            throw PluginHostException(HostRejectKind.TIMEOUT, "请求超时(${timeoutMs}ms): ${spec.url}")
+            throw PluginHostException(HostRejectKind.TIMEOUT, "请求超时(${timeoutMs}ms): ${spec.url}", e)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            throw PluginHostException(HostRejectKind.NETWORK, "传输失败: ${spec.url} (${e.message})")
+            throw PluginHostException(HostRejectKind.NETWORK, "传输失败: ${spec.url} (${e.message})", e)
         }
     }
 

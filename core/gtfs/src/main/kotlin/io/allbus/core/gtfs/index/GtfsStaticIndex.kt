@@ -31,13 +31,13 @@ class GtfsStaticIndex internal constructor(
     internal val tripIdxByRawId: Map<String, Int>,
     internal val calendar: ServiceCalendar,
     // stop_times CSR:按 trip 分段的平行数组(输入序)
-    internal val tripStart: IntArray,   // tripCount+1
-    internal val rowStop: IntArray,     // 每行 stopIdx
-    internal val rowSeq: IntArray,      // 每行 GTFS stop_sequence 原值(-1 缺)
-    internal val rowArr: IntArray,      // 服务日秒;缺 → -1
+    internal val tripStart: IntArray, // tripCount+1
+    internal val rowStop: IntArray, // 每行 stopIdx
+    internal val rowSeq: IntArray, // 每行 GTFS stop_sequence 原值(-1 缺)
+    internal val rowArr: IntArray, // 服务日秒;缺 → -1
     internal val rowDep: IntArray,
     // stop → (tripIdx, posInTrip) 倒排 CSR
-    internal val invOffsets: IntArray,  // stopCount+1
+    internal val invOffsets: IntArray, // stopCount+1
     internal val invTrip: IntArray,
     internal val invPos: IntArray,
 ) {
@@ -115,6 +115,7 @@ class GtfsStaticIndex internal constructor(
      * 时刻表回退:扫描 [now-1d, now+1d] 的服务日,该站出发时刻落在 [now, now+horizon] 的班次,
      * 按 [at] 升序、[limit] 截断;跨夜(>24h)随服务日归一(§17 L5 bitset O(1))。
      */
+    @Suppress("NestedBlockDepth") // 服务日 × 班次的嵌套扫描
     fun scheduledDepartures(stopId: StopId, now: Instant, horizon: Duration, limit: Int): List<ScheduledDeparture> {
         val stopIdx = stopIdxByRawId[stopId.raw] ?: return emptyList()
         val zone = feedInfo.timezone
@@ -232,8 +233,8 @@ internal class DirectionRec(
     val label: String,
     val name: String,
     val modalStops: IntArray, // stopIdx 序列(seq == 下标)
-    val firstSec: Int,        // 众数 pattern 首站 min 出发秒(可 >86400)
-    val lastSec: Int,         // max
+    val firstSec: Int, // 众数 pattern 首站 min 出发秒(可 >86400)
+    val lastSec: Int, // max
 )
 
 internal class StopRec(
@@ -247,5 +248,5 @@ internal data class TripRec(
     val idRef: Int,
     val routeIdx: Int,
     val directionIdx: Int, // 指向 routes[routeIdx].directions
-    val serviceIdx: Int,   // 服务日历稠密索引(-1 = 无服务;ingest 期暂存 service_id 字典引用)
+    val serviceIdx: Int, // 服务日历稠密索引(-1 = 无服务;ingest 期暂存 service_id 字典引用)
 )

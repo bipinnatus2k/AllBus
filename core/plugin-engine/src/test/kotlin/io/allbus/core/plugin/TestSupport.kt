@@ -19,7 +19,6 @@ fun classpathPluginReader(): PluginContentReader = PluginContentReader { source,
 /** 固定内容的读取器(内联插件用):plugin.json 返回固定 manifest,main.js 返回注入代码。 */
 fun inlinePluginReader(
     code: String,
-    path: String = "main.js",
     net: List<String> = emptyList(),
     settingsJson: String = "[]",
     protocol: String = Negotiation.HOST_PROTOCOL,

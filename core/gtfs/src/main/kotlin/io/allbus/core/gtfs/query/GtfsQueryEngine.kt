@@ -100,8 +100,8 @@ class GtfsQueryEngine(
         val tsMs = v.timestampMs
         if (tsMs != null && nowMs - tsMs > 10 * 60_000) return null
         val status = when (v.statusRaw) {
-            1 -> VehicleStatus.AT_STOP           // STOPPED_AT
-            0, 2, null -> VehicleStatus.MOVING   // INCOMING_AT / IN_TRANSIT_TO(proto 缺省)
+            1 -> VehicleStatus.AT_STOP // STOPPED_AT
+            0, 2, null -> VehicleStatus.MOVING // INCOMING_AT / IN_TRANSIT_TO(proto 缺省)
             else -> VehicleStatus.OFFLINE
         }
         val atStopSeq = projectToPattern(tripId, v.currentStopSeq) ?: return null // 未提供 stop_sequence/投影未命中 → 跳过
@@ -131,7 +131,10 @@ class GtfsQueryEngine(
         for (i in modal.indices) {
             if (modal[i] == stopIdx) {
                 val d = Math.abs(i - (row - from))
-                if (d < bestDist) { bestDist = d; best = i }
+                if (d < bestDist) {
+                    bestDist = d
+                    best = i
+                }
             }
         }
         return best.takeIf { it >= 0 }
@@ -147,15 +150,16 @@ class GtfsQueryEngine(
     }
 
     private fun mapOccupancy(raw: Int?): Occupancy? = when (raw) {
-        0, 1 -> Occupancy.EMPTY            // EMPTY / MANY_SEATS_AVAILABLE
-        2 -> Occupancy.FEW                 // FEW_SEATS_AVAILABLE
-        3 -> Occupancy.MANY                // STANDING_ROOM_ONLY
-        4, 5 -> Occupancy.FULL             // CRUSHED / FULL
-        else -> null                       // 6/7/8/未知 → null
+        0, 1 -> Occupancy.EMPTY // EMPTY / MANY_SEATS_AVAILABLE
+        2 -> Occupancy.FEW // FEW_SEATS_AVAILABLE
+        3 -> Occupancy.MANY // STANDING_ROOM_ONLY
+        4, 5 -> Occupancy.FULL // CRUSHED / FULL
+        else -> null // 6/7/8/未知 → null
     }
 
     // ── stopArrivals:TU 预测 → 降级时刻表 → 空/收班裁定 ──
 
+    @Suppress("CyclomaticComplexMethod") // 预测/时刻表/收班三段降级的集中判定
     suspend fun stopArrivals(stopId: StopId, routeId: RouteId?, limit: Int?): TransitOutcome<StopArrivals> {
         val stopIdx = index.stopIdxByRawId[stopId.raw] ?: return TransitOutcome.Err(TransitError.Empty)
         val now = clock.instant()
@@ -223,7 +227,7 @@ class GtfsQueryEngine(
                         else -> false
                     }
                     if (!matches) continue
-                    val eta = etaOf(st, trip, nowMs, now, stopPatternPos, vPosByTrip)
+                    val eta = etaOf(st, trip, nowMs, now)
                     if (eta == null) continue
                     val key = tripId ?: "unknown"
                     val existing = g.arrivals[key]
@@ -271,8 +275,6 @@ class GtfsQueryEngine(
         trip: io.allbus.core.gtfs.rt.RtTrip,
         nowMs: Long,
         now: Instant,
-        stopPatternPos: Int?,
-        vPosByTrip: Map<String, Int>,
     ): Eta? {
         val predMs = st.arrivalTimeMs ?: st.departureTimeMs ?: predictedFromDelay(st, trip, now)
             ?: return null
@@ -335,9 +337,11 @@ class GtfsQueryEngine(
                     a.id,
                 )
             }
-            .sortedWith(compareByDescending<Triple<Notice, Boolean, String>> { it.second }
-                .thenByDescending { it.first.publishedAt?.toEpochMilli() ?: Long.MIN_VALUE }
-                .thenBy { it.third })
+            .sortedWith(
+                compareByDescending<Triple<Notice, Boolean, String>> { it.second }
+                    .thenByDescending { it.first.publishedAt?.toEpochMilli() ?: Long.MIN_VALUE }
+                    .thenBy { it.third },
+            )
             .map { it.first }
         val from = cursor.coerceAtLeast(0)
         val items = sorted.drop(from).take(pageSize.coerceAtLeast(1))

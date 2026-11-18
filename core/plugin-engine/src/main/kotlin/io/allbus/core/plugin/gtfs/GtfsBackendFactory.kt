@@ -230,11 +230,11 @@ internal class GtfsStaticStore(
                 val idx = GtfsStaticIndex.readFrom(java.io.DataInputStream(snapshotFile.inputStream().buffered()))
                 indexRef.set(idx)
                 lastFailure = null
-                
+
                 _preparation.value = BackendPreparation.Ready(statsOf(idx))
                 maybeRevalidate()
                 return
-            } catch (e: Exception) {
+            } catch (ignored: Exception) {
                 runCatching { snapshotFile.delete() }
             }
         }
@@ -244,7 +244,7 @@ internal class GtfsStaticStore(
                 ingestFromDisk(readMeta().getProperty("etag", ""))
                 maybeRevalidate()
                 return
-            } catch (e: Exception) {
+            } catch (ignored: Exception) {
                 runCatching { zipFile.delete() } // 坏缓存 → 全量重下
             }
         }
@@ -382,7 +382,6 @@ internal class GtfsStaticStore(
     }
 
     private fun writeMeta(etag: String, fetchedAtMs: Long) {
-        
         Properties().apply {
             setProperty("etag", etag)
             setProperty("fetchedAtMs", fetchedAtMs.toString())
@@ -516,7 +515,6 @@ internal class GtfsRealtimeStore(
             s.lastAttemptMs = nowMs
         }
     }
-
 
     private fun authValue(a: GtfsSpec.AuthSpec): String? = auth.secret(a.settingKey)
 

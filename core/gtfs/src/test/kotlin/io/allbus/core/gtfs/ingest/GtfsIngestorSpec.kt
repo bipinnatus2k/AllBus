@@ -20,7 +20,7 @@ import org.junit.Test
  */
 class GtfsIngestorSpec {
 
-    private val MINI_FILES = listOf(
+    private val miniFiles = listOf(
         "agency.txt", "feed_info.txt", "routes.txt", "stops.txt", "trips.txt",
         "stop_times.txt", "calendar.txt", "calendar_dates.txt", "shapes.txt",
     )
@@ -149,7 +149,10 @@ class GtfsIngestorSpec {
         val index = ingest()
         val now = Instant.parse("2026-07-01T00:00:00Z") // 07-01 08:00+08(周三,运行)
         val deps = index.scheduledDepartures(
-            io.allbus.core.model.StopId("S2"), now, Duration.ofHours(3), limit = 10,
+            io.allbus.core.model.StopId("S2"),
+            now,
+            Duration.ofHours(3),
+            limit = 10,
         )
         // T1 08:10 / T2 08:15 / T3 08:40(+08) dir0;T4 09:10 dir1;T6 25:10 超窗
         assertEquals(4, deps.size)
@@ -206,7 +209,12 @@ class GtfsIngestorSpec {
     @Test
     fun `日历缺失_摄入成功_时刻表为空`() {
         val index = ingest(omit = setOf("calendar.txt", "calendar_dates.txt"))
-        val deps = index.scheduledDepartures(io.allbus.core.model.StopId("S2"), Instant.parse("2026-07-01T00:00:00Z"), Duration.ofHours(3), limit = 10)
+        val deps = index.scheduledDepartures(
+            io.allbus.core.model.StopId("S2"),
+            Instant.parse("2026-07-01T00:00:00Z"),
+            Duration.ofHours(3),
+            limit = 10,
+        )
         assertEquals(0, deps.size)
         assertEquals(2, index.feedInfo.routeCount)
     }
@@ -219,7 +227,12 @@ class GtfsIngestorSpec {
 
     @Test
     fun `重复route_id_Parse`() {
-        val err = errorOf(overrides = mapOf("routes.txt" to "route_id,agency_id,route_short_name,route_long_name,route_type\nR1,DAX,1,示例快线,3\nR1,DAX,9,重复,3\n"))
+        val err =
+            errorOf(
+                overrides = mapOf(
+                    "routes.txt" to "route_id,agency_id,route_short_name,route_long_name,route_type\nR1,DAX,1,示例快线,3\nR1,DAX,9,重复,3\n",
+                ),
+            )
         assertTrue(err.contains("R1"))
     }
 

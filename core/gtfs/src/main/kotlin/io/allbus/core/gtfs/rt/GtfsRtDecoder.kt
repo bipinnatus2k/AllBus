@@ -50,8 +50,10 @@ private class Parser(val bytes: ByteArray) {
         fields(data) { field, wire, value, payload ->
             sawField = true
             when (field) {
-                1 -> if (wire == 2) fields(payload) { hf, hw, hv, _ ->
-                    if (hf == 3 && hw == 0) headerTimestampMs = hv * 1000
+                1 -> if (wire == 2) {
+                    fields(payload) { hf, hw, hv, _ ->
+                        if (hf == 3 && hw == 0) headerTimestampMs = hv * 1000
+                    }
                 }
                 2 -> if (wire == 2) {
                     val entity = decodeEntity(payload)
@@ -97,7 +99,7 @@ private class Parser(val bytes: ByteArray) {
             when (wire) {
                 0 -> {
                     val v = readVarint(bytes, ref)
-                    onField(field, wire, v, EMPTY)
+                    onField(field, wire, v, emptyBytes)
                 }
                 2 -> {
                     val len = readVarint(bytes, ref)
@@ -113,7 +115,7 @@ private class Parser(val bytes: ByteArray) {
         }
     }
 
-    private val EMPTY = ByteArray(0)
+    private val emptyBytes = ByteArray(0)
 
     // ── 消息级解码 ──
 
@@ -143,9 +145,9 @@ private class Parser(val bytes: ByteArray) {
         fields(bytes) { f, w, v, p ->
             when (f) {
                 1 -> if (w == 2) tripId = String(p, Charsets.UTF_8)
-                4 -> if (w == 0) rel = v.toInt()   // schedule_relationship
+                4 -> if (w == 0) rel = v.toInt() // schedule_relationship
                 5 -> if (w == 2) routeId = String(p, Charsets.UTF_8)
-                6 -> if (w == 0) dir = v.toInt()   // direction_id
+                6 -> if (w == 0) dir = v.toInt() // direction_id
             }
         }
         return RtTrip(tripId, routeId, dir, rel)
@@ -165,10 +167,12 @@ private class Parser(val bytes: ByteArray) {
                 3 -> if (w == 0) seq = v.toInt()
                 4 -> if (w == 0) status = v.toInt()
                 5 -> if (w == 0) tsMs = v * 1000
-                8 -> if (w == 2) fields(p) { vf, vw, _, vp ->
-                    when (vf) {
-                        1 -> if (vw == 2) vehicleId = String(vp, Charsets.UTF_8)
-                        2 -> if (vw == 2) label = String(vp, Charsets.UTF_8)
+                8 -> if (w == 2) {
+                    fields(p) { vf, vw, _, vp ->
+                        when (vf) {
+                            1 -> if (vw == 2) vehicleId = String(vp, Charsets.UTF_8)
+                            2 -> if (vw == 2) label = String(vp, Charsets.UTF_8)
+                        }
                     }
                 }
                 9 -> if (w == 0) occ = v.toInt()
@@ -189,6 +193,7 @@ private class Parser(val bytes: ByteArray) {
         return delay to timeMs
     }
 
+    @Suppress("CyclomaticComplexMethod") // Protobuf 字段分派
     private fun decodeTripUpdate(bytes: ByteArray): RtTripUpdate {
         var trip: RtTrip? = null
         var delay: Int? = null
@@ -208,8 +213,18 @@ private class Parser(val bytes: ByteArray) {
                     fields(p) { sf, sw, sv, sp ->
                         when (sf) {
                             1 -> if (sw == 0) seq = sv.toInt()
-                            2 -> if (sw == 2) decodeStopTimeEvent(sp).let { (d, t) -> arrD = d; arrT = t }
-                            3 -> if (sw == 2) decodeStopTimeEvent(sp).let { (d, t) -> depD = d; depT = t }
+                            2 -> if (sw == 2) {
+                                decodeStopTimeEvent(sp).let { (d, t) ->
+                                    arrD = d
+                                    arrT = t
+                                }
+                            }
+                            3 -> if (sw == 2) {
+                                decodeStopTimeEvent(sp).let { (d, t) ->
+                                    depD = d
+                                    depT = t
+                                }
+                            }
                             4 -> if (sw == 2) stopId = String(sp, Charsets.UTF_8)
                             5 -> if (sw == 0) rel = sv.toInt()
                         }
@@ -252,10 +267,12 @@ private class Parser(val bytes: ByteArray) {
         var severity: Int? = null
         fields(bytes) { f, w, v, p ->
             when (f) {
-                1 -> if (w == 2) fields(p) { tf, tw, tv, _ ->
-                    when (tf) {
-                        1 -> if (tw == 0) startMs = tv * 1000
-                        2 -> if (tw == 0) endMs = tv * 1000
+                1 -> if (w == 2) {
+                    fields(p) { tf, tw, tv, _ ->
+                        when (tf) {
+                            1 -> if (tw == 0) startMs = tv * 1000
+                            2 -> if (tw == 0) endMs = tv * 1000
+                        }
                     }
                 }
                 10 -> if (w == 2) title = decodeTranslated(p)

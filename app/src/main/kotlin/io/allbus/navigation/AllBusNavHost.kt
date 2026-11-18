@@ -7,8 +7,18 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -39,10 +49,12 @@ import io.allbus.widget.glance.details.WidgetPinner
 import org.koin.androidx.compose.koinViewModel
 
 /** 主导航:type-safe routes + 底栏(搜索/设置/公告/关于)。 */
+@Suppress("LongMethod") // 路由 DSL:所有目的地集中声明,便于一览导航结构
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AllBusNavHost(
-    nav: NavHostController = rememberNavController()
+    modifier: Modifier = Modifier,
+    nav: NavHostController = rememberNavController(),
 ) {
     val backStackEntry by nav.currentBackStackEntryAsState()
     val topBarState = remember { TopBarState() }
@@ -60,6 +72,7 @@ fun AllBusNavHost(
     CompositionLocalProvider(LocalTopBarState provides topBarState) {
         val topBarConfig = topBarState.config
         Scaffold(
+            modifier = modifier,
             topBar = {
                 if (topBarConfig.visible) {
                     ContextualTopAppBar(
@@ -70,124 +83,128 @@ fun AllBusNavHost(
                 }
             },
         ) { padding ->
-        val scrollConnection = rememberFloatingTabBarScrollConnection()
-        var selectedTabKey by remember { mutableStateOf("home") }
-        Box(modifier = Modifier.padding(padding)) {
-            NavHost(
-                navController = nav,
-                startDestination = HomeRoute,
-                modifier = Modifier.nestedScroll(scrollConnection),
-            ) {
-                composable<HomeRoute> {
-                    HomeScreen(
-                        onNavigateRoute = { id, _ -> nav.navigate(RouteDetailRoute(id)) },
-                        onNavigateStop = { id -> nav.navigate(StationDetailRoute(stopId = id)) },
-                        viewModel = koinViewModel(),
-                    )
-                }
-                composable<SearchRoute> {
-                    SearchScreen(
-                        onNavigateRoute = { route: RouteSummary -> nav.navigate(RouteDetailRoute(route.id.raw)) },
-                        onNavigateStop = { stopId -> nav.navigate(StationDetailRoute(stopId = stopId)) },
-                        viewModel = koinViewModel(),
-                    )
-                }
-                composable<RouteDetailRoute> {
-                    RouteDetailScreen(
-                        onNavigateStop = { stopId, routeId ->
-                            nav.navigate(StationDetailRoute(stopId = stopId.raw, routeId = routeId.raw))
-                        },
-                        onNavigateUp = nav::navigateUp,
-                        viewModel = koinViewModel(),
-                    )
-                }
-                composable<StationDetailRoute>(
-                    deepLinks = listOf(navDeepLink<StationDetailRoute>(basePath = "allbus://station")),
+            val scrollConnection = rememberFloatingTabBarScrollConnection()
+            var selectedTabKey by remember { mutableStateOf("home") }
+            Box(modifier = Modifier.padding(padding)) {
+                NavHost(
+                    navController = nav,
+                    startDestination = HomeRoute,
+                    modifier = Modifier.nestedScroll(scrollConnection),
                 ) {
-                    val context = LocalContext.current
-                    StationDetailScreen(
-                        viewModel = koinViewModel(),
-                        onPinToWidget = { stop, routeId -> WidgetPinner.pin(context, stop, routeId) },
-                        onNavigateUp = nav::navigateUp,
+                    composable<HomeRoute> {
+                        HomeScreen(
+                            onNavigateRoute = { id, _ -> nav.navigate(RouteDetailRoute(id)) },
+                            onNavigateStop = { id -> nav.navigate(StationDetailRoute(stopId = id)) },
+                            viewModel = koinViewModel(),
+                        )
+                    }
+                    composable<SearchRoute> {
+                        SearchScreen(
+                            onNavigateRoute = { route: RouteSummary -> nav.navigate(RouteDetailRoute(route.id.raw)) },
+                            onNavigateStop = { stopId -> nav.navigate(StationDetailRoute(stopId = stopId)) },
+                            viewModel = koinViewModel(),
+                        )
+                    }
+                    composable<RouteDetailRoute> {
+                        RouteDetailScreen(
+                            onNavigateStop = { stopId, routeId ->
+                                nav.navigate(StationDetailRoute(stopId = stopId.raw, routeId = routeId.raw))
+                            },
+                            onNavigateUp = nav::navigateUp,
+                            viewModel = koinViewModel(),
+                        )
+                    }
+                    composable<StationDetailRoute>(
+                        deepLinks = listOf(navDeepLink<StationDetailRoute>(basePath = "allbus://station")),
+                    ) {
+                        val context = LocalContext.current
+                        StationDetailScreen(
+                            viewModel = koinViewModel(),
+                            onPinToWidget = { stop, routeId -> WidgetPinner.pin(context, stop, routeId) },
+                            onNavigateUp = nav::navigateUp,
+                        )
+                    }
+                    composable<NoticesRoute> { NoticesScreen(viewModel = koinViewModel()) }
+                    composable<SettingsRoute> {
+                        SettingsScreen(
+                            viewModel = koinViewModel(),
+                            onNavigateToAbout = { nav.navigate(AboutRoute) },
+                        )
+                    }
+                    composable<AboutRoute> { AboutScreen(onNavigateUp = nav::navigateUp) }
+                }
+
+                FloatingTabBar(
+                    selectedTabKey = selectedTabKey,
+                    scrollConnection = scrollConnection,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 16.dp),
+                ) {
+                    // Regular tabs
+                    tab(
+                        key = "home",
+                        title = {
+                            Text(
+                                text = stringResource(R.string.nav_home),
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                        },
+                        icon = {
+                            Icon(Icons.Filled.Home, contentDescription = stringResource(R.string.nav_home))
+                        },
+                        onClick = {
+                            selectedTabKey = "home"
+                            navigateTab(HomeRoute)
+                        },
+                    )
+
+                    tab(
+                        key = "notification",
+                        title = {
+                            Text(
+                                text = stringResource(R.string.nav_notices),
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                        },
+                        icon = {
+                            Icon(
+                                Icons.Filled.Notifications,
+                                contentDescription = stringResource(R.string.nav_notices),
+                            )
+                        },
+                        onClick = { navigateTab(NoticesRoute) },
+                    )
+
+                    tab(
+                        key = "setting",
+                        title = {
+                            Text(
+                                text = stringResource(R.string.nav_settings),
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                        },
+                        icon = {
+                            Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.nav_settings))
+                        },
+                        onClick = {
+                            selectedTabKey = "setting"
+                            navigateTab(SettingsRoute)
+                        },
+                    )
+
+                    // Standalone tab
+                    standaloneTab(
+                        key = "search",
+                        icon = {
+                            Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.nav_search))
+                        },
+                        onClick = {
+                            selectedTabKey = "search"
+                            navigateTab(SearchRoute)
+                        },
                     )
                 }
-                composable<NoticesRoute> { NoticesScreen(viewModel = koinViewModel()) }
-                composable<SettingsRoute> {
-                    SettingsScreen(
-                        viewModel = koinViewModel(),
-                        onNavigateToAbout = { nav.navigate(AboutRoute) },
-                    )
-                }
-                composable<AboutRoute> { AboutScreen(onNavigateUp = nav::navigateUp) }
-            }
-
-            FloatingTabBar(
-                selectedTabKey = selectedTabKey,
-                scrollConnection = scrollConnection,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(horizontal = 16.dp)
-            ) {
-                // Regular tabs
-                tab(
-                    key = "home",
-                    title = { Text(
-                        text = stringResource(R.string.nav_home),
-                        style = MaterialTheme.typography.titleSmall,
-                    ) },
-                    icon = {
-                        Icon(Icons.Filled.Home, contentDescription = stringResource(R.string.nav_home))
-                    },
-                    onClick = {
-                        selectedTabKey = "home"
-                        navigateTab(HomeRoute)
-                    }
-                )
-
-                tab(
-                    key = "notification",
-                    title = { Text(
-                        text = stringResource(R.string.nav_notices),
-                        style = MaterialTheme.typography.titleSmall,
-                    )},
-                    icon = {
-                        Icon(
-                            Icons.Filled.Notifications,
-                            contentDescription = stringResource(R.string.nav_notices),
-                        )
-                    },
-                    onClick = { navigateTab(NoticesRoute) }
-                )
-
-                tab(
-                    key = "setting",
-                    title = {
-                        Text(
-                            text = stringResource(R.string.nav_settings),
-                            style = MaterialTheme.typography.titleSmall,
-                        )
-                    },
-                    icon = {
-                        Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.nav_settings))
-                    },
-                    onClick = {
-                        selectedTabKey = "setting"
-                        navigateTab(SettingsRoute)
-                    }
-                )
-
-                // Standalone tab
-                standaloneTab(
-                    key = "search",
-                    icon = {
-                        Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.nav_search))
-                    },
-                    onClick = {
-                        selectedTabKey = "search"
-                        navigateTab(SearchRoute)
-                    }
-                )
-            }
             }
         }
     }

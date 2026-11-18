@@ -183,6 +183,7 @@ fun ArrivalCard(
  * 统一实时状态壳:Loading/Ready(+refreshing)/Empty/Error(带旧数据横幅)。
  * 所有实时屏共用,消灭逐屏 UiState 分歧(docs/architecture.md §12)。
  */
+@Suppress("ContentSlotReused") // readyContent 在互斥分支(Ready / Error+旧数据)复用,不会同时存在两份 slot
 @Composable
 fun <T> RealtimeStateView(
     state: Realtime<T>,
@@ -191,40 +192,42 @@ fun <T> RealtimeStateView(
     readyContent: @Composable (T, refreshing: Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    when (state) {
-        is Realtime.Loading -> Column(
-            modifier = modifier.fillMaxWidth().padding(32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            CircularProgressIndicator()
-            Spacer(Modifier.height(8.dp))
-            Text(stringResource(R.string.state_loading), style = MaterialTheme.typography.bodyMedium)
-        }
-
-        is Realtime.Ready -> Column(modifier = modifier.fillMaxWidth()) {
-            if (state.refreshing) {
-                LinearProgressIndicator(Modifier.fillMaxWidth())
+    Box(modifier = modifier) {
+        when (state) {
+            is Realtime.Loading -> Column(
+                modifier = Modifier.fillMaxWidth().padding(32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                CircularProgressIndicator()
+                Spacer(Modifier.height(8.dp))
+                Text(stringResource(R.string.state_loading), style = MaterialTheme.typography.bodyMedium)
             }
-            readyContent(state.data, state.refreshing)
-            UpdatedCaption(state.fetchedAtMs, nowMs)
-        }
 
-        Realtime.Empty -> EmptyState(stringResource(R.string.state_empty_service), modifier)
-
-        is Realtime.Error -> {
-            val banner = errorBannerSpec(state.error)
-            val last = state.last
-            if (last != null) {
-                Column(modifier = modifier.fillMaxWidth()) {
-                    StaleBanner(banner = banner, onRetry = onRetry)
-                    readyContent(last, false)
+            is Realtime.Ready -> Column(modifier = Modifier.fillMaxWidth()) {
+                if (state.refreshing) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
-            } else {
-                Column(modifier = modifier.fillMaxWidth()) {
-                    if (banner.category == ErrorCategory.EMPTY) {
-                        EmptyState(stringResource(R.string.state_empty_service), modifier)
+                readyContent(state.data, state.refreshing)
+                UpdatedCaption(state.fetchedAtMs, nowMs)
+            }
+
+            Realtime.Empty -> EmptyState(stringResource(R.string.state_empty_service), Modifier.fillMaxWidth())
+
+            is Realtime.Error -> {
+                val banner = errorBannerSpec(state.error)
+                val last = state.last
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    if (last != null) {
+                        StaleBanner(banner = banner, onRetry = onRetry)
+                        readyContent(last, false)
+                    } else if (banner.category == ErrorCategory.EMPTY) {
+                        EmptyState(stringResource(R.string.state_empty_service), Modifier.fillMaxWidth())
                     } else {
-                        ErrorState(message = errorText(banner.category), onRetry = onRetry, modifier = modifier)
+                        ErrorState(
+                            message = errorText(banner.category),
+                            onRetry = onRetry,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
             }

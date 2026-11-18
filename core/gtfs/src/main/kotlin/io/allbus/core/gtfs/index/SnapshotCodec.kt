@@ -31,7 +31,6 @@ internal object SnapshotCodec {
     }
 
     private fun writeBody(index: GtfsStaticIndex, out: DataOutput) {
-
         // 字典(arena 单份 UTF-8)
         val dict = index.dict
         out.writeInt(dict.size())
@@ -73,7 +72,10 @@ internal object SnapshotCodec {
             out.writeUTF(s.name)
             out.writeUTF(s.searchKey)
             out.writeBoolean(s.position != null)
-            s.position?.let { out.writeDouble(it.lat); out.writeDouble(it.lon) }
+            s.position?.let {
+                out.writeDouble(it.lat)
+                out.writeDouble(it.lon)
+            }
         }
 
         // trips
@@ -108,6 +110,7 @@ internal object SnapshotCodec {
         writeIntArray(out, index.invPos)
     }
 
+    @Suppress("LongMethod") // 二进制快照逐字段读取,顺序即格式
     fun read(input: DataInput): GtfsStaticIndex {
         if (input.readInt() != MAGIC) throw IllegalArgumentException("快照格式不符(非 AllBus GTFS 快照)")
         val version = input.readInt()

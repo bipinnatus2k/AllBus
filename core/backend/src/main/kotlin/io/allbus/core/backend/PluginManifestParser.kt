@@ -18,6 +18,7 @@ import kotlinx.serialization.json.intOrNull
  */
 class PluginManifestParser {
 
+    @Suppress("CyclomaticComplexMethod") // 协议字段逐项校验,复杂度来自完整性要求
     fun parse(raw: JsonObject): TransitOutcome<BackendManifest> = runCatching {
         val id = raw.str("id") ?: throw IllegalArgumentException("缺少 id")
         // 首字符必须是字母/数字/下划线:拒绝 "."、".."、前导点/横线,防止安装目录逃逸

@@ -12,6 +12,9 @@ import io.allbus.core.backend.HostLogLevel
 import io.allbus.core.backend.LoadedPlugin
 import io.allbus.core.backend.PluginEngine
 import io.allbus.core.backend.PluginSource
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -20,9 +23,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.put
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 
 /**
  * QuickJS 插件引擎(docs/architecture.md §5)。
@@ -107,7 +107,8 @@ class QuickJsLoadedPlugin private constructor(
         withContext(dispatcher) { quickjs.evaluate<String>("String($script)") }
     } catch (e: CancellationException) {
         throw e
-    } catch (e: Exception) {
+    } catch (ignored: Exception) {
+        // evaluateRaw 语义:脚本异常 → null(调用方按空结果处理)
         null
     }
 
@@ -226,9 +227,12 @@ class QuickJsLoadedPlugin private constructor(
         private fun responseToJson(r: io.allbus.core.backend.HostHttpResponse): String =
             kotlinx.serialization.json.buildJsonObject {
                 put("status", r.status)
-                put("headers", kotlinx.serialization.json.buildJsonObject {
-                    r.headers.forEach { (k, v) -> put(k, v) }
-                })
+                put(
+                    "headers",
+                    kotlinx.serialization.json.buildJsonObject {
+                        r.headers.forEach { (k, v) -> put(k, v) }
+                    },
+                )
                 put("body", r.body)
             }.toString()
 

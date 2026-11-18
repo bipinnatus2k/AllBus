@@ -9,6 +9,7 @@ import java.io.InputStream
  */
 class CsvReader {
 
+    @Suppress("CyclomaticComplexMethod", "LongMethod") // RFC4180 状态机:分支即状态转移
     fun rows(input: InputStream, consume: (row: List<String>) -> Unit) {
         val buffer = ByteArray(64 * 1024)
         val field = GrowableBytes()
@@ -40,7 +41,9 @@ class CsvReader {
                 val b = buffer[i]
                 if (bomPending) {
                     // 跳过 UTF-8 BOM(EF BB BF);流不足 3 字节时按下不表(小文件罕见)
-                    if (b == 0xEF.toByte() && i + 2 < n && buffer[i + 1] == 0xBB.toByte() && buffer[i + 2] == 0xBF.toByte()) {
+                    val hasBom = b == 0xEF.toByte() && i + 2 < n &&
+                        buffer[i + 1] == 0xBB.toByte() && buffer[i + 2] == 0xBF.toByte()
+                    if (hasBom) {
                         i += 3
                         bomPending = false
                         continue

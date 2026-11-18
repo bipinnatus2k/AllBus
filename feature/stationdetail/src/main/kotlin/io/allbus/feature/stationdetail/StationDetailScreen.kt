@@ -33,11 +33,11 @@ import io.allbus.core.model.StopSummary
 import kotlinx.coroutines.launch
 
 /** 站点到站屏:统一 Realtime 状态壳 + ArrivalCard 列表 + 下拉刷新 + 钉选小组件。 */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StationDetailScreen(
     viewModel: StationDetailViewModel,
     onPinToWidget: suspend (StopSummary, String?) -> Boolean,
+    modifier: Modifier = Modifier,
     onNavigateUp: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -84,7 +84,7 @@ fun StationDetailScreen(
         ),
     )
 
-    Box(Modifier.fillMaxSize()) {
+    Box(modifier.fillMaxSize()) {
         PullToRefreshBox(
             isRefreshing = refreshing,
             onRefresh = viewModel::refresh,

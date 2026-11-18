@@ -25,10 +25,13 @@ import io.allbus.core.model.TransitError
 /** 公告屏:Paging3 + ExpandableCard 简化为 Card 列表。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NoticesScreen(viewModel: NoticesViewModel) {
+fun NoticesScreen(
+    viewModel: NoticesViewModel,
+    modifier: Modifier = Modifier,
+) {
     ProvideTopBarConfig(TopBarConfig(title = stringResource(R.string.notices_title)))
     val items = viewModel.notices.collectAsLazyPagingItems()
-    Column(Modifier.fillMaxSize()) {
+    Column(modifier.fillMaxSize()) {
         when (val error = items.loadState.refresh) {
             is androidx.paging.LoadState.Error -> Text(
                 errorText((error.error as? TransitError) ?: TransitError.Network()),

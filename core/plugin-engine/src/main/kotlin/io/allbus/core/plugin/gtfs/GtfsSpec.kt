@@ -54,6 +54,7 @@ class GtfsSpec private constructor(
 
         private fun fail(msg: String): Nothing = throw SpecFailure(msg)
 
+        @Suppress("CyclomaticComplexMethod") // 声明式字段白名单校验
         private fun ofInner(m: BackendManifest): GtfsSpec {
             val raw = m.declaration ?: fail("gtfs 声明块缺失")
             // 未知字段忽略(前向兼容);这些字段在 gtfs 族不生效 → Parse
@@ -104,9 +105,17 @@ class GtfsSpec private constructor(
 
             // 能力派生:静态恒有四能力;VP/all/未声明 → ROUTE_REALTIME;alerts/all/未声明 → NOTICES
             val caps = mutableSetOf(
-                Capability.ROUTE_CATALOG, Capability.ROUTE_DETAIL, Capability.STOP_ARRIVALS, Capability.STOP_SEARCH,
+                Capability.ROUTE_CATALOG,
+                Capability.ROUTE_DETAIL,
+                Capability.STOP_ARRIVALS,
+                Capability.STOP_SEARCH,
             )
-            if (feedsResolved.any { it.kind == GtfsFeedKind.VEHICLE_POSITIONS || it.kind == GtfsFeedKind.ALL }) caps.add(Capability.ROUTE_REALTIME)
+            if (feedsResolved.any {
+                    it.kind == GtfsFeedKind.VEHICLE_POSITIONS || it.kind == GtfsFeedKind.ALL
+                }
+            ) {
+                caps.add(Capability.ROUTE_REALTIME)
+            }
             if (feedsResolved.any { it.kind == GtfsFeedKind.ALERTS || it.kind == GtfsFeedKind.ALL }) caps.add(Capability.NOTICES)
             val hints = buildMap {
                 if (Capability.ROUTE_REALTIME in caps) put(Capability.ROUTE_REALTIME, 15)

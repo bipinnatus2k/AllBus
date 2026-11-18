@@ -78,6 +78,7 @@ class PluginLoader(
         return PluginManifestParser().parse(manifestObj)
     }
 
+    @Suppress("CyclomaticComplexMethod", "LongMethod") // 加载流水线:读取→校验→装配,顺序执行
     private suspend fun load(source: PluginSource): TransitOutcome<PluginInstall> {
         val ref = source.ref
         val manifestJson = try {

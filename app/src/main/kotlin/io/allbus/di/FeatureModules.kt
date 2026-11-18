@@ -6,7 +6,7 @@ import io.allbus.feature.routedetail.RouteDetailViewModel
 import io.allbus.feature.search.SearchViewModel
 import io.allbus.feature.settings.SettingsViewModel
 import io.allbus.feature.stationdetail.StationDetailViewModel
-import org.koin.core.module.dsl.*
+import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 
 /** feature ViewModels(koinViewModel 在 NavBackStackEntry 作用域注入 SavedStateHandle)。 */

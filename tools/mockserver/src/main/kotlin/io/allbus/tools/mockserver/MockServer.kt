@@ -54,6 +54,7 @@ class FixtureStore(private val city: String = "example-city") {
  * AllBus 参考后端 mock 服务器(合同基准:docs/transit-api-v1.md)。
  * 端点级 `?fault=latency|error|empty|ratelimit` 优先于全局旋钮;`/__control` 全局切换(带概率)。
  */
+@Suppress("CyclomaticComplexMethod") // 测试服务器:端点与故障注入集中注册
 fun Application.mockServerModule(state: MockState, fixtures: FixtureStore, latencyMs: Long = 3_000) {
     routing {
         get("/v1/routes") {
@@ -92,7 +93,9 @@ fun Application.mockServerModule(state: MockState, fixtures: FixtureStore, laten
             val routes = body.jsonArray("routes")
                 .filter { routeId == null || (it as? JsonObject)?.obj("route")?.strOf("id") == routeId }
                 .map { r ->
-                    if (limit == null) r else {
+                    if (limit == null) {
+                        r
+                    } else {
                         val obj = r as JsonObject
                         buildJsonObject {
                             obj.forEach { (k, v) -> if (k != "arrivals") put(k, v) }

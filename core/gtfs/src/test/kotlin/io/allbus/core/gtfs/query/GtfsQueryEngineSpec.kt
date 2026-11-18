@@ -61,14 +61,25 @@ class GtfsQueryEngineSpec {
     )
 
     private fun tuStop(seq: Int, stopId: String, arrivalMs: Long?, rel: Int? = 0) =
-        RtStopTime(stopSequence = seq, stopId = stopId, arrivalTimeMs = arrivalMs, departureTimeMs = null,
-            arrivalDelaySec = null, departureDelaySec = null, scheduleRelationshipRaw = rel)
+        RtStopTime(
+            stopSequence = seq,
+            stopId = stopId,
+            arrivalTimeMs = arrivalMs,
+            departureTimeMs = null,
+            arrivalDelaySec = null,
+            departureDelaySec = null,
+            scheduleRelationshipRaw = rel,
+        )
 
     private fun tripUpdate(tripId: String, routeId: String = "R1", dir: Int = 0, stops: List<RtStopTime>) =
-        RtTripUpdate(trip = RtTrip(tripId = tripId, routeId = routeId, directionId = dir, scheduleRelationshipRaw = 0),
-            delaySec = null, timestampMs = null, stopTimes = stops)
+        RtTripUpdate(
+            trip = RtTrip(tripId = tripId, routeId = routeId, directionId = dir, scheduleRelationshipRaw = 0),
+            delaySec = null,
+            timestampMs = null,
+            stopTimes = stops,
+        )
 
-    private val NOW = 1_782_950_400_000L
+    private val now = 1_782_950_400_000L
 
     // ── 静态类 op ──
 
@@ -100,7 +111,7 @@ class GtfsQueryEngineSpec {
 
     @Test
     fun `routeRealtime_stale_Network30s_不放假数据`() = runTest {
-        val snap = GtfsRtSnapshot(listOf(vehicle("T1")), emptyList(), emptyList(), fetchedAtMs = NOW - 600_000, stale = true)
+        val snap = GtfsRtSnapshot(listOf(vehicle("T1")), emptyList(), emptyList(), fetchedAtMs = now - 600_000, stale = true)
         val err = engine(index(), snap).routeRealtime(RouteId("R1"), DirectionId("0")).errorOrNull()
         assertTrue(err is TransitError.Network && err.retryAfterMs == 30_000L)
     }
@@ -109,7 +120,10 @@ class GtfsQueryEngineSpec {
     fun `routeRealtime_投影到众数pattern_占用映射_label兜底`() = runTest {
         val snap = GtfsRtSnapshot(
             vehicles = listOf(vehicle("T1", seq = 1, status = 2, occ = 2, label = "1024")),
-            tripUpdates = emptyList(), alerts = emptyList(), fetchedAtMs = NOW, stale = false,
+            tripUpdates = emptyList(),
+            alerts = emptyList(),
+            fetchedAtMs = now,
+            stale = false,
         )
         val rt = engine(index(), snap).routeRealtime(RouteId("R1"), DirectionId("0")).getOrNull()!!
         assertEquals(1, rt.vehicles.size)
@@ -125,10 +139,13 @@ class GtfsQueryEngineSpec {
     fun `routeRealtime_STOPPED_AT与过期车剔除`() = runTest {
         val snap = GtfsRtSnapshot(
             vehicles = listOf(
-                vehicle("T1", status = 1, seq = 2),                       // STOPPED_AT → AT_STOP
-                vehicle("T2", seq = 0, tsMs = NOW - 11 * 60_000),         // 超 10 分钟 → 剔除
+                vehicle("T1", status = 1, seq = 2), // STOPPED_AT → AT_STOP
+                vehicle("T2", seq = 0, tsMs = now - 11 * 60_000), // 超 10 分钟 → 剔除
             ),
-            tripUpdates = emptyList(), alerts = emptyList(), fetchedAtMs = NOW, stale = false,
+            tripUpdates = emptyList(),
+            alerts = emptyList(),
+            fetchedAtMs = now,
+            stale = false,
         )
         val rt = engine(index(), snap).routeRealtime(RouteId("R1"), DirectionId("0")).getOrNull()!!
         assertEquals(1, rt.vehicles.size)
@@ -140,7 +157,10 @@ class GtfsQueryEngineSpec {
     fun `routeRealtime_线路或方向不匹配_过滤_空列表Ok`() = runTest {
         val snap = GtfsRtSnapshot(
             vehicles = listOf(vehicle("T5", routeId = "R2", dir = 0, seq = 0), vehicle("T4", dir = 1, seq = 0)),
-            tripUpdates = emptyList(), alerts = emptyList(), fetchedAtMs = NOW, stale = false,
+            tripUpdates = emptyList(),
+            alerts = emptyList(),
+            fetchedAtMs = now,
+            stale = false,
         )
         val rt = engine(index(), snap).routeRealtime(RouteId("R1"), DirectionId("0")).getOrNull()!!
         assertEquals(0, rt.vehicles.size) // 此刻暂无 → Ok([]) → Ready([])
@@ -150,7 +170,10 @@ class GtfsQueryEngineSpec {
     fun `routeRealtime_未知trip_跳过`() = runTest {
         val snap = GtfsRtSnapshot(
             vehicles = listOf(vehicle("T999", seq = 0), vehicle("T1", seq = 1)),
-            tripUpdates = emptyList(), alerts = emptyList(), fetchedAtMs = NOW, stale = false,
+            tripUpdates = emptyList(),
+            alerts = emptyList(),
+            fetchedAtMs = now,
+            stale = false,
         )
         val rt = engine(index(), snap).routeRealtime(RouteId("R1"), DirectionId("0")).getOrNull()!!
         assertEquals(1, rt.vehicles.size)
@@ -166,9 +189,9 @@ class GtfsQueryEngineSpec {
             currentStopSeq = 1,
             statusRaw = null,
             occupancyRaw = null,
-            timestampMs = NOW,
+            timestampMs = now,
         )
-        val snap = GtfsRtSnapshot(listOf(v), emptyList(), emptyList(), NOW, stale = false)
+        val snap = GtfsRtSnapshot(listOf(v), emptyList(), emptyList(), now, stale = false)
         val rt = engine(index(), snap).routeRealtime(RouteId("R1"), DirectionId("0")).getOrNull()!!
         assertEquals(1, rt.vehicles.size)
         assertEquals("veh-T1", rt.vehicles[0].vehicleId.raw)
@@ -184,14 +207,16 @@ class GtfsQueryEngineSpec {
         val snap = GtfsRtSnapshot(
             vehicles = emptyList(),
             tripUpdates = listOf(
-                tripUpdate("T1", stops = listOf(tuStop(1, "S2", NOW + 4 * 60_000))),
-                tripUpdate("T2", stops = listOf(tuStop(1, "S2", NOW - 15_000))),     // 预测已过 → 钳 0 → AtStop
-                tripUpdate("T2", stops = listOf(tuStop(1, "S2", NOW + 45_000))),      // 同 trip 同站 → 去重取最早
-                tripUpdate("T4", dir = 1, stops = listOf(tuStop(1, "S2", NOW + 9 * 60_000))),
-                tripUpdate("T9", routeId = "R2", stops = listOf(tuStop(1, "S2", NOW + 2 * 60_000))), // routeId 过滤
-                tripUpdate("T3", stops = listOf(tuStop(1, "S2", NOW + 60_000, rel = 1))), // SKIPPED 跳过
+                tripUpdate("T1", stops = listOf(tuStop(1, "S2", now + 4 * 60_000))),
+                tripUpdate("T2", stops = listOf(tuStop(1, "S2", now - 15_000))), // 预测已过 → 钳 0 → AtStop
+                tripUpdate("T2", stops = listOf(tuStop(1, "S2", now + 45_000))), // 同 trip 同站 → 去重取最早
+                tripUpdate("T4", dir = 1, stops = listOf(tuStop(1, "S2", now + 9 * 60_000))),
+                tripUpdate("T9", routeId = "R2", stops = listOf(tuStop(1, "S2", now + 2 * 60_000))), // routeId 过滤
+                tripUpdate("T3", stops = listOf(tuStop(1, "S2", now + 60_000, rel = 1))), // SKIPPED 跳过
             ),
-            alerts = emptyList(), fetchedAtMs = NOW, stale = false,
+            alerts = emptyList(),
+            fetchedAtMs = now,
+            stale = false,
         )
         val sa = engine(index(), snap).stopArrivals(StopId("S2"), RouteId("R1"), limit = 10).getOrNull()!!
         assertEquals(2, sa.routes.size) // dir0 + dir1 两组
@@ -213,13 +238,17 @@ class GtfsQueryEngineSpec {
             timestampMs = null,
             stopTimes = listOf(
                 RtStopTime(
-                    stopSequence = 1, stopId = null,
-                    arrivalTimeMs = NOW + 4 * 60_000, departureTimeMs = null,
-                    arrivalDelaySec = null, departureDelaySec = null, scheduleRelationshipRaw = 0,
+                    stopSequence = 1,
+                    stopId = null,
+                    arrivalTimeMs = now + 4 * 60_000,
+                    departureTimeMs = null,
+                    arrivalDelaySec = null,
+                    departureDelaySec = null,
+                    scheduleRelationshipRaw = 0,
                 ),
             ),
         )
-        val snap = GtfsRtSnapshot(emptyList(), listOf(tu), emptyList(), NOW, stale = false)
+        val snap = GtfsRtSnapshot(emptyList(), listOf(tu), emptyList(), now, stale = false)
         val sa = engine(index(), snap).stopArrivals(StopId("S2"), null, limit = 10).getOrNull()!!
         assertEquals(1, sa.routes.size) // 空分组不展示
         assertEquals("R1", sa.routes[0].route.id.raw)
@@ -237,13 +266,17 @@ class GtfsQueryEngineSpec {
             timestampMs = null,
             stopTimes = listOf(
                 RtStopTime(
-                    stopSequence = 1, stopId = "S2",
-                    arrivalTimeMs = NOW + 3 * 60_000, departureTimeMs = null,
-                    arrivalDelaySec = null, departureDelaySec = null, scheduleRelationshipRaw = 0,
+                    stopSequence = 1,
+                    stopId = "S2",
+                    arrivalTimeMs = now + 3 * 60_000,
+                    departureTimeMs = null,
+                    arrivalDelaySec = null,
+                    departureDelaySec = null,
+                    scheduleRelationshipRaw = 0,
                 ),
             ),
         )
-        val snap = GtfsRtSnapshot(emptyList(), listOf(tu), emptyList(), NOW, stale = false)
+        val snap = GtfsRtSnapshot(emptyList(), listOf(tu), emptyList(), now, stale = false)
         val sa = engine(index(), snap).stopArrivals(StopId("S2"), null, limit = 10).getOrNull()!!
         assertEquals(1, sa.routes.size)
         val arrival = sa.routes[0].arrivals.single()
@@ -253,7 +286,7 @@ class GtfsQueryEngineSpec {
 
     @Test
     fun `stopArrivals_stale_降级时刻表`() = runTest {
-        val snap = GtfsRtSnapshot(emptyList(), emptyList(), emptyList(), fetchedAtMs = NOW - 600_000, stale = true)
+        val snap = GtfsRtSnapshot(emptyList(), emptyList(), emptyList(), fetchedAtMs = now - 600_000, stale = true)
         val sa = engine(index(), snap).stopArrivals(StopId("S2"), null, limit = 10).getOrNull()!!
         val arrivals = sa.routes.flatMap { it.arrivals }
         assertEquals(4, arrivals.size) // T1 08:10 / T2 08:15 / T3 08:40 / T4 09:10(+08)
@@ -295,14 +328,16 @@ class GtfsQueryEngineSpec {
     @Test
     fun `notices_过期过滤_SEVERE置顶_分页`() = runTest {
         val snap = GtfsRtSnapshot(
-            vehicles = emptyList(), tripUpdates = emptyList(),
+            vehicles = emptyList(),
+            tripUpdates = emptyList(),
             alerts = listOf(
-                RtAlert(id = "a1", title = "普通", body = "b1", activeStartMs = NOW - 300_000, activeEndMs = null, severityRaw = 2),
-                RtAlert(id = "a2", title = "严重", body = "b2", activeStartMs = NOW - 100_000, activeEndMs = null, severityRaw = 4),
-                RtAlert(id = "a3", title = "已过期", body = "b3", activeStartMs = NOW - 900_000, activeEndMs = NOW - 600_000, severityRaw = 2),
-                RtAlert(id = "a4", title = "更旧", body = "b4", activeStartMs = NOW - 400_000, activeEndMs = null, severityRaw = 2),
+                RtAlert(id = "a1", title = "普通", body = "b1", activeStartMs = now - 300_000, activeEndMs = null, severityRaw = 2),
+                RtAlert(id = "a2", title = "严重", body = "b2", activeStartMs = now - 100_000, activeEndMs = null, severityRaw = 4),
+                RtAlert(id = "a3", title = "已过期", body = "b3", activeStartMs = now - 900_000, activeEndMs = now - 600_000, severityRaw = 2),
+                RtAlert(id = "a4", title = "更旧", body = "b4", activeStartMs = now - 400_000, activeEndMs = null, severityRaw = 2),
             ),
-            fetchedAtMs = NOW, stale = false,
+            fetchedAtMs = now,
+            stale = false,
         )
         val page0 = engine(index(), snap).notices(0, 2).getOrNull()!!
         assertEquals(2, page0.items.size)
@@ -320,9 +355,11 @@ class GtfsQueryEngineSpec {
         assertEquals(0, empty.items.size)
         assertNull(empty.nextCursor)
         val staleSnap = GtfsRtSnapshot(
-            emptyList(), emptyList(),
-            listOf(RtAlert("a1", "旧公告", "b", NOW - 300_000, null, 2)),
-            fetchedAtMs = NOW - 600_000, stale = true,
+            emptyList(),
+            emptyList(),
+            listOf(RtAlert("a1", "旧公告", "b", now - 300_000, null, 2)),
+            fetchedAtMs = now - 600_000,
+            stale = true,
         )
         assertEquals(1, engine(index(), staleSnap).notices(0, 20).getOrNull()!!.items.size)
     }

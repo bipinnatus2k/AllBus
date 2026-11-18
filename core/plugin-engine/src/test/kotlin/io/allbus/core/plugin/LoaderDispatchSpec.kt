@@ -10,10 +10,10 @@ import io.allbus.core.backend.ProviderConfig
 import io.allbus.core.backend.RequestHook
 import io.allbus.core.model.Capability
 import io.allbus.core.model.TransitOutcome
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -47,7 +47,7 @@ class LoaderDispatchSpec {
             put("data", params)
         }
         override suspend fun evaluateRaw(script: String): String? = null
-        override fun close() {}
+        override fun close() = Unit
     }
 
     /** 录制工厂:记录 create 参数;validate 可编排失败。 */
@@ -98,7 +98,7 @@ class LoaderDispatchSpec {
         val factory = RecordingFactory()
         val loader = PluginLoader(engine, gtfsReader(), mockHttpClient(), nativeFactories = listOf(factory))
         val install = loader.loadAsset("gtfs-mini").getOrNull()!!
-        assertEquals(0, engine.loads)                       // I1:无 op 派发、无钩子 → 不创建 runtime
+        assertEquals(0, engine.loads) // I1:无 op 派发、无钩子 → 不创建 runtime
         assertEquals(1, factory.createCalls)
         assertNull(factory.lastHook)
         // 协商读 backend.manifest → 工厂派生后的 capabilities 生效
@@ -128,7 +128,9 @@ class LoaderDispatchSpec {
         val reader = PluginContentReader { _, p ->
             if (p == "plugin.json") {
                 """{"id":"x","name":"x","version":"1","protocol":"allbus.mystery/1","static":{}}"""
-            } else ""
+            } else {
+                ""
+            }
         }
         val loader = PluginLoader(CountingFakeEngine(), reader, mockHttpClient(), nativeFactories = emptyList())
         assertTrue(loader.loadAsset("gtfs-mini").errorOrNull() is io.allbus.core.model.TransitError.Parse)
@@ -140,7 +142,7 @@ class LoaderDispatchSpec {
         val factory = RecordingFactory()
         val loader = PluginLoader(engine, gtfsReader("auth.js"), mockHttpClient(), nativeFactories = listOf(factory))
         loader.loadAsset("gtfs-mini").getOrNull()!!
-        assertEquals(1, engine.loads)                       // 仅钩子脚本,无 op 派发
+        assertEquals(1, engine.loads) // 仅钩子脚本,无 op 派发
         assertEquals(1, factory.createCalls)
         assertNotNull(factory.lastHook)
     }
@@ -149,7 +151,8 @@ class LoaderDispatchSpec {
     fun `config合成_SECRET流入工厂`() = runTest {
         val reader = PluginContentReader { _, p ->
             when (p) {
-                "plugin.json" -> """{"id":"io.allbus.gtfs.mini","name":"Mini","version":"1.0.0",
+                "plugin.json" ->
+                    """{"id":"io.allbus.gtfs.mini","name":"Mini","version":"1.0.0",
                     "protocol":"allbus.gtfs/1","static":{"url":"https://example.org/gtfs.zip"},
                     "auth":{"in":"query","name":"apikey","setting":"apiKey"},
                     "settings":[{"key":"apiKey","title":"Key","kind":"SECRET","required":true}]}"""
@@ -158,7 +161,9 @@ class LoaderDispatchSpec {
         }
         val factory = RecordingFactory()
         val loader = PluginLoader(
-            CountingFakeEngine(), reader, mockHttpClient(),
+            CountingFakeEngine(),
+            reader,
+            mockHttpClient(),
             configResolver = { ProviderConfig(secrets = mapOf("apiKey" to "s3cret")) },
             nativeFactories = listOf(factory),
         )

@@ -1,5 +1,6 @@
 package io.allbus.feature.routedetail
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,16 +27,16 @@ import io.allbus.core.designsystem.semantic.DirectionSwitcher
 import io.allbus.core.designsystem.semantic.ErrorState
 import io.allbus.core.designsystem.semantic.RealtimeStateView
 import io.allbus.core.designsystem.semantic.StopTimeline
-import io.allbus.core.designsystem.semantic.stopRealtimeViews
 import io.allbus.core.designsystem.semantic.errorText
+import io.allbus.core.designsystem.semantic.stopRealtimeViews
 import io.allbus.core.model.Realtime
 import io.allbus.core.model.RouteDetail
 import io.allbus.core.model.TransitOutcome
 
 /** 线路详情屏:方向切换 + StopTimeline + 每站实时角标。 */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RouteDetailScreen(
+    modifier: Modifier = Modifier,
     onNavigateStop: (io.allbus.core.model.StopId, io.allbus.core.model.RouteId) -> Unit,
     onNavigateUp: () -> Unit = {},
     viewModel: RouteDetailViewModel,
@@ -62,20 +63,24 @@ fun RouteDetailScreen(
             },
         ),
     )
-    when (val detail = state.detail) {
-        is TransitOutcome.Err -> ErrorState(
-            message = errorText(detail.error),
-            onRetry = viewModel::reloadDetail,
-            modifier = Modifier.padding(16.dp),
-        )
-        is TransitOutcome.Ok -> RouteDetailContent(
-            detail = detail.value,
-            state = state,
-            onDirectionSelect = viewModel::switchDirection,
-            onRefresh = viewModel::refresh,
-            onStopClick = onNavigateStop,
-        )
-        null -> Unit
+    Box(modifier = modifier.fillMaxSize()) {
+        when (val detail = state.detail) {
+            is TransitOutcome.Err -> ErrorState(
+                message = errorText(detail.error),
+                onRetry = viewModel::reloadDetail,
+                modifier = Modifier.padding(16.dp),
+            )
+
+            is TransitOutcome.Ok -> RouteDetailContent(
+                detail = detail.value,
+                state = state,
+                onDirectionSelect = viewModel::switchDirection,
+                onRefresh = viewModel::refresh,
+                onStopClick = onNavigateStop,
+            )
+
+            null -> Unit
+        }
     }
 }
 

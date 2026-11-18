@@ -2,16 +2,42 @@ package io.allbus.feature.search
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Route
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -35,19 +61,24 @@ import io.allbus.core.model.StopSummary
 /**
  * 搜索屏:防抖过滤目录 + 搜索历史(docs/architecture.md §12)。
  */
+@Suppress("LongMethod") // 屏级组合:顶部搜索框 + 历史区 + 结果列表,拆分反而割裂状态
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun SearchScreen(
     onNavigateRoute: (RouteSummary) -> Unit,
-    onNavigateStop: (String) -> Unit = {},
     viewModel: SearchViewModel,
+    modifier: Modifier = Modifier,
+    onNavigateStop: (String) -> Unit = {},
 ) {
     ProvideTopBarConfig(TopBarConfig(title = stringResource(R.string.search_title)))
+    // 事件流只启动一次;回调经 rememberUpdatedState 取最新版本,避免重启收集
+    val currentOnNavigateRoute by rememberUpdatedState(onNavigateRoute)
+    val currentOnNavigateStop by rememberUpdatedState(onNavigateStop)
     LaunchedEffect(Unit) {
         viewModel.events.collect { e ->
             when (e) {
-                is SearchEvent.NavigateRoute -> onNavigateRoute(e.route)
-                is SearchEvent.NavigateStop -> onNavigateStop(e.stop.id.raw)
+                is SearchEvent.NavigateRoute -> currentOnNavigateRoute(e.route)
+                is SearchEvent.NavigateStop -> currentOnNavigateStop(e.stop.id.raw)
             }
         }
     }
@@ -57,7 +88,7 @@ fun SearchScreen(
         if (state.history.isEmpty()) editMode = false
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(modifier.fillMaxSize()) {
         SearchTextField(
             value = state.query,
             onValueChange = viewModel::onQueryChange,
@@ -77,7 +108,6 @@ fun SearchScreen(
         LazyColumn(Modifier.fillMaxSize()) {
             if (state.query.isEmpty()) {
                 if (state.history.isNotEmpty()) {
-
                     item(key = "history_header") {
                         Row(
                             modifier = Modifier
@@ -114,7 +144,7 @@ fun SearchScreen(
                                     Icon(
                                         imageVector = Icons.Filled.Delete,
                                         contentDescription = stringResource(R.string.search_delete_all),
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.size(18.dp),
                                     )
                                 }
                             }
@@ -170,10 +200,10 @@ fun SearchScreen(
 
 @Composable
 private fun SearchListItem(
-    modifier: Modifier = Modifier,
     item: SearchResultItem,
     onNavigateRoute: (RouteSummary) -> Unit,
     onNavigateStop: (StopSummary) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val (leadingIcon, title, subtitle, onClick) = when (item) {
         is SearchResultItem.Route -> SearchListItemContent(
@@ -267,7 +297,7 @@ private data class SearchListItemContent(
 
 @Preview
 @Composable
-fun SearchListItemPreview() {
+private fun SearchListItemPreview() {
     MaterialTheme {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SearchListItem(
@@ -318,7 +348,9 @@ private fun HistoryChip(
                 Icon(Icons.Filled.Close, contentDescription = null, modifier = Modifier.size(16.dp))
             }
         }
-    } else null
+    } else {
+        null
+    }
 
     AssistChip(
         onClick = { if (!editMode) onClick() else onLongClick() },

@@ -38,9 +38,13 @@ fun arrivalBadgeSpec(eta: Eta, stopsAway: Int?): ArrivalBadgeSpec = when (eta) {
     is Eta.Scheduled -> ArrivalBadgeSpec.Scheduled(LocalTime.ofInstant(eta.time, ZoneId.systemDefault()))
     is Eta.Text -> if (eta.raw.isNotBlank()) ArrivalBadgeSpec.Text(eta.raw) else ArrivalBadgeSpec.Dash
     Eta.Unknown ->
-        if (stopsAway != null && stopsAway > 0) ArrivalBadgeSpec.StopsAway(stopsAway)
-        else if (stopsAway == 0) ArrivalBadgeSpec.AtStop
-        else ArrivalBadgeSpec.Dash
+        if (stopsAway != null && stopsAway > 0) {
+            ArrivalBadgeSpec.StopsAway(stopsAway)
+        } else if (stopsAway == 0) {
+            ArrivalBadgeSpec.AtStop
+        } else {
+            ArrivalBadgeSpec.Dash
+        }
 }
 
 fun Occupancy.res(): Int = when (this) {
@@ -60,8 +64,8 @@ private val scheduledFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern(
 @Composable
 fun ArrivalBadge(
     eta: Eta,
-    stopsAway: Int? = null,
     modifier: Modifier = Modifier,
+    stopsAway: Int? = null,
 ) {
     val spec = arrivalBadgeSpec(eta, stopsAway)
     val scheme = MaterialTheme.colorScheme

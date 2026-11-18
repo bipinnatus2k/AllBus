@@ -40,7 +40,10 @@ import kotlinx.coroutines.withContext
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AboutScreen(onNavigateUp: () -> Unit = {}) {
+fun AboutScreen(
+    modifier: Modifier = Modifier,
+    onNavigateUp: () -> Unit = {},
+) {
     val context = LocalContext.current
     val title = stringResource(R.string.about_title)
     ProvideTopBarConfig(
@@ -59,7 +62,7 @@ fun AboutScreen(onNavigateUp: () -> Unit = {}) {
         }
     }
     LazyColumn(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -78,7 +81,7 @@ fun AboutScreen(onNavigateUp: () -> Unit = {}) {
                 text = "Version ${PackageUtils.getVersionName(context)}(${PackageUtils.getLongVersionCode(context)})",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 5.dp)
+                modifier = Modifier.padding(top = 5.dp),
             )
         }
         item {
@@ -105,9 +108,9 @@ fun AboutScreen(onNavigateUp: () -> Unit = {}) {
         items(libraries, key = { it.uniqueId }) { library ->
             Column(
                 modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 6.dp)
-                .testTag("about/library")
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp)
+                    .testTag("about/library"),
             ) {
                 Text(library.name, style = MaterialTheme.typography.bodyLarge)
                 val meta = listOfNotNull(

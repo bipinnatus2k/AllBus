@@ -17,7 +17,9 @@ object GtfsTime {
         val h = parts[0].toIntOrNull() ?: return null
         val m = parts[1].toIntOrNull() ?: return null
         val s = parts[2].toIntOrNull() ?: return null
-        if (h < 0 || m < 0 || s < 0 || m >= 70 || s >= 70) return null
+        val negative = h < 0 || m < 0 || s < 0
+        val outOfRange = m >= 70 || s >= 70
+        if (negative || outOfRange) return null
         return h * 3600 + m * 60 + s
     }
 

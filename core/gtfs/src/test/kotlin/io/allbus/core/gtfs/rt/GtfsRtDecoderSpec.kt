@@ -41,20 +41,20 @@ class GtfsRtDecoderSpec {
 
     private fun tripDescriptor(tripId: String? = null, routeId: String? = null, dir: Int? = null, rel: Int? = null): ByteArray {
         var b = ByteArray(0)
-        tripId?.let { b += str(1, it) }             // trip_id = 1
-        routeId?.let { b += str(5, it) }            // route_id = 5
-        dir?.let { b += uint(6, it.toLong()) }      // direction_id = 6
-        rel?.let { b += uint(4, it.toLong()) }      // schedule_relationship = 4
+        tripId?.let { b += str(1, it) } // trip_id = 1
+        routeId?.let { b += str(5, it) } // route_id = 5
+        dir?.let { b += uint(6, it.toLong()) } // direction_id = 6
+        rel?.let { b += uint(4, it.toLong()) } // schedule_relationship = 4
         return b
     }
 
     private fun vehiclePosition(tripId: String, dir: Int, status: Int, seq: Int, occ: Int, label: String?, ts: Long? = null): ByteArray {
         var vp = msg(1, tripDescriptor(tripId = tripId, dir = dir))
-        vp += uint(3, seq.toLong())                 // current_stop_sequence = 3
-        vp += uint(4, status.toLong())              // current_status = 4
-        ts?.let { vp += uint(5, it) }               // timestamp = 5
-        label?.let { vp += msg(8, str(2, it)) }     // vehicle(VehicleDescriptor){label = 2}
-        vp += uint(9, occ.toLong())                 // occupancy_status = 9
+        vp += uint(3, seq.toLong()) // current_stop_sequence = 3
+        vp += uint(4, status.toLong()) // current_status = 4
+        ts?.let { vp += uint(5, it) } // timestamp = 5
+        label?.let { vp += msg(8, str(2, it)) } // vehicle(VehicleDescriptor){label = 2}
+        vp += uint(9, occ.toLong()) // occupancy_status = 9
         return vp
     }
 
@@ -72,13 +72,13 @@ class GtfsRtDecoderSpec {
         return tu
     }
 
-    private fun alertEntity(id: String, title: String, body: String, startSec: Long?, severity: Int): ByteArray {
+    private fun alertEntity(title: String, body: String, startSec: Long?, severity: Int): ByteArray {
         // 返回 Alert 消息体(不含实体 id 包装;msgBody 负责 entity id)
         var a = ByteArray(0)
-        startSec?.let { a += msg(1, uint(1, it)) }  // active_period.start
-        a += msg(10, msg(1, str(1, title)))         // header_text = TranslatedString{1 translation{1 text}}
-        a += msg(11, msg(1, str(1, body)))          // description_text
-        a += uint(14, severity.toLong())            // severity_level
+        startSec?.let { a += msg(1, uint(1, it)) } // active_period.start
+        a += msg(10, msg(1, str(1, title))) // header_text = TranslatedString{1 translation{1 text}}
+        a += msg(11, msg(1, str(1, body))) // description_text
+        a += uint(14, severity.toLong()) // severity_level
         return a
     }
 
@@ -97,7 +97,7 @@ class GtfsRtDecoderSpec {
         val bytes = feed(
             msgBody("v1", msg(4, vehiclePosition("T1", 0, status = 2, seq = 3, occ = 2, label = "1024", ts = 1_700_000_100L))),
             msgBody("t1", msg(3, tripUpdate("T1", 0, listOf(Triple(1, 1_700_000_200L, 0))))),
-            msgBody("a1", msg(5, alertEntity("a1", "绕行通知", "部分路段绕行", startSec = 1_700_000_000L, severity = 4))),
+            msgBody("a1", msg(5, alertEntity("绕行通知", "部分路段绕行", startSec = 1_700_000_000L, severity = 4))),
         )
         val feed = GtfsRtDecoder.decode(bytes).getOrNull()!!
         assertEquals(1_700_000_000L * 1000, feed.headerTimestampMs)
@@ -153,7 +153,7 @@ class GtfsRtDecoderSpec {
         val bytes = feed(
             msgBody("v", msg(4, vehiclePosition("T1", 0, 2, 3, 1, null))),
             msgBody("t", msg(3, tripUpdate("T2", 1, listOf(Triple(2, 5L, 0))))),
-            msgBody("a", msg(5, alertEntity("a", "t", "b", null, 2))),
+            msgBody("a", msg(5, alertEntity("t", "b", null, 2))),
         )
         val feed = GtfsRtDecoder.decode(bytes).getOrNull()!!
         assertEquals(1, feed.vehicles.size)

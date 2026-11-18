@@ -7,7 +7,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /** 钩子违规/异常载体(调用方归一为 Parse;docs/gtfs-native.md §10)。 */
-internal class HookException(detail: String) : RuntimeException(detail)
+internal class HookException(detail: String, cause: Throwable? = null) : RuntimeException(detail, cause)
 
 /**
  * 请求修饰钩子包装(docs/gtfs-native.md §10):静态与 RT 抓取共用——
@@ -49,7 +49,7 @@ internal class HookedFetcher(
             throw e
         } catch (e: Exception) {
             LOGGER.warning("钩子异常: ${e.javaClass.simpleName}: ${e.message}")
-            throw HookException("钩子脚本异常: ${e.message}")
+            throw HookException("钩子脚本异常: ${e.message}", e)
         }
         val headers = (out["headers"] as? JsonObject)?.mapValues { it.value.jsonPrimitive.content } ?: request.headers
         val rewritten = out["url"]?.let { runCatching { it.jsonPrimitive.content }.getOrNull() } ?: request.url
