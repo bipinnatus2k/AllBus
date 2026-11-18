@@ -287,7 +287,23 @@ class GtfsIngestor(private val limits: IngestLimits = IngestLimits()) {
             rowDepF[pos] = rowDep.get(i)
         }
 
-        // ── 方向派生:explicit direction_id 优先;缺失按 headsign 分组派生 "0"/"1" ──
+        // ── pattern 指纹:先于方向派生,便于无 direction_id/headsign 的 feed 按走向推断方向 ──
+        class PatternAcc(val stops: MutableList<Int>, var count: Int = 0, var trips: MutableList<Int> = mutableListOf())
+        val patternByTrip = IntArray(trips.size) { -1 } // tripIdx → patternIdx
+        val patternKeyToIdx = HashMap<List<Int>, Int>()
+        val patternAccs = ArrayList<PatternAcc>()
+        for (t in trips.indices) {
+            val from = tripStart[t]
+            val to = tripStart[t + 1]
+            if (to - from == 0) continue
+            val key = (from until to).map { rowStopF[it] }
+            val idx = patternKeyToIdx.getOrPut(key) { patternAccs.size }.also { if (it == patternAccs.size) patternAccs.add(PatternAcc(key.toMutableList())) }
+            patternAccs[idx].count++
+            patternAccs[idx].trips.add(t)
+            patternByTrip[t] = idx
+        }
+
+        // ── 方向派生:explicit direction_id → headsign 分组 → pattern 首末站走向推断 ──
         // tripIdx → (routeIdx, dirLabel)
         val dirLabelOf = arrayOfNulls<String>(trips.size)
         val tripsByRoute = HashMap<Int, MutableList<Int>>()
@@ -303,32 +319,44 @@ class GtfsIngestor(private val limits: IngestLimits = IngestLimits()) {
                     val h = headsigns[t]
                     if (h >= 0) groups[h] = (groups[h] ?: 0) + 1
                 }
-                val ordered = groups.entries.sortedByDescending { it.value }
-                val headsignToLabel = HashMap<Int, String>()
-                ordered.forEachIndexed { i, (h, _) -> headsignToLabel[h] = if (i == 0) "0" else "1" }
-                val noHeadsignLabel = if (groups.isEmpty()) "0" else "1"
-                for (t in missing) {
-                    val h = headsigns[t]
-                    dirLabelOf[t] = if (h >= 0) headsignToLabel[h] ?: "1" else noHeadsignLabel
+                if (groups.isEmpty()) {
+                    // 无方向、无 headsign(真实欧洲小城市常见):按众数 pattern 首末站推断走向。
+                    // 起点=众数首站或终点=众数首站 → "0";起点/终点=众数末站 → "1"。
+                    val anchor = tripIdxs.asSequence()
+                        .map { patternByTrip[it] }
+                        .filter { it >= 0 }
+                        .groupingBy { it }.eachCount()
+                        .maxByOrNull { it.value }?.key
+                        ?.let { patternAccs[it] }
+                    if (anchor != null && anchor.stops.size >= 2) {
+                        val anchorFirst = anchor.stops.first()
+                        val anchorLast = anchor.stops.last()
+                        for (t in missing) {
+                            val p = patternByTrip[t].takeIf { it >= 0 }?.let { patternAccs[it].stops } ?: continue
+                            dirLabelOf[t] = when {
+                                p.first() == anchorFirst -> "0"
+                                p.first() == anchorLast -> "1"
+                                p.last() == anchorFirst -> "0"
+                                p.last() == anchorLast -> "1"
+                                else -> "0"
+                            }
+                        }
+                    } else {
+                        for (t in missing) dirLabelOf[t] = "0"
+                    }
+                } else {
+                    val ordered = groups.entries.sortedByDescending { it.value }
+                    val headsignToLabel = HashMap<Int, String>()
+                    ordered.forEachIndexed { i, (h, _) -> headsignToLabel[h] = if (i == 0) "0" else "1" }
+                    val noHeadsignLabel = "1"
+                    for (t in missing) {
+                        val h = headsigns[t]
+                        dirLabelOf[t] = if (h >= 0) headsignToLabel[h] ?: "1" else noHeadsignLabel
+                    }
                 }
             }
         }
 
-        // ── 众数 pattern:每 (route, dirLabel) 统计 pattern 指纹 ──
-        class PatternAcc(val stops: MutableList<Int>, var count: Int = 0, var trips: MutableList<Int> = mutableListOf())
-        val patternByTrip = IntArray(trips.size) { -1 } // tripIdx → patternIdx
-        val patternKeyToIdx = HashMap<List<Int>, Int>()
-        val patternAccs = ArrayList<PatternAcc>()
-        for (t in trips.indices) {
-            val from = tripStart[t]
-            val to = tripStart[t + 1]
-            if (to - from == 0) continue
-            val key = (from until to).map { rowStopF[it] }
-            val idx = patternKeyToIdx.getOrPut(key) { patternAccs.size }.also { if (it == patternAccs.size) patternAccs.add(PatternAcc(key.toMutableList())) }
-            patternAccs[idx].count++
-            patternAccs[idx].trips.add(t)
-            patternByTrip[t] = idx
-        }
         // (routeIdx, dirLabel) → 众数 patternAcc
         val modal = HashMap<Pair<Int, String>, PatternAcc>()
         val dirHDC = HashMap<Pair<Int, String>, HashMap<Int, Int>>() // headsign 计数

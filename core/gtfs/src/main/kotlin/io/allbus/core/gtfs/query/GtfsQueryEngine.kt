@@ -87,21 +87,27 @@ class GtfsQueryEngine(
 
     private fun mapVehicle(v: RtVehicle, routeId: String, directionId: String, nowMs: Long): io.allbus.core.model.BusOnRoute? {
         val trip = v.trip ?: return null
-        if (trip.routeId != routeId) return null
-        // 方向匹配:GTFS direction_id 是 int;派生方向标签同为 "0"/"1"
-        if (trip.directionId != null && trip.directionId.toString() != directionId) return null
+        val tripId = trip.tripId ?: return null
+        val tripIdx = index.tripIdxByRawId[tripId] ?: return null
+        val rec = index.trips[tripIdx]
+        // TripDescriptor 的 route_id/direction_id 可选(GTFS-RT spec):缺失时回退静态行程解析
+        val resolvedRouteId = trip.routeId ?: index.dict[index.routes[rec.routeIdx].idRef]
+        if (resolvedRouteId != routeId) return null
+        if (rec.directionIdx < 0) return null
+        val resolvedDir = trip.directionId?.toString() ?: index.routes[rec.routeIdx].directions[rec.directionIdx].label
+        if (resolvedDir != directionId) return null
         // 过期车剔除(docs §7.2:timestamp 超 10 分钟)
         val tsMs = v.timestampMs
         if (tsMs != null && nowMs - tsMs > 10 * 60_000) return null
         val status = when (v.statusRaw) {
             1 -> VehicleStatus.AT_STOP           // STOPPED_AT
-            0, 2 -> VehicleStatus.MOVING         // INCOMING_AT / IN_TRANSIT_TO
+            0, 2, null -> VehicleStatus.MOVING   // INCOMING_AT / IN_TRANSIT_TO(proto 缺省)
             else -> VehicleStatus.OFFLINE
         }
-        val atStopSeq = projectToPattern(trip.tripId, v.currentStopSeq) ?: return null // 未知 trip/投影未命中 → 跳过
+        val atStopSeq = projectToPattern(tripId, v.currentStopSeq) ?: return null // 未提供 stop_sequence/投影未命中 → 跳过
         return io.allbus.core.model.BusOnRoute(
-            vehicleId = io.allbus.core.model.VehicleId(v.vehicleId ?: trip.tripId ?: ""),
-            label = v.vehicleLabel ?: trip.tripId ?: v.vehicleId,
+            vehicleId = io.allbus.core.model.VehicleId(v.vehicleId ?: tripId),
+            label = v.vehicleLabel ?: tripId,
             atStopSeq = atStopSeq,
             status = status,
             occupancy = mapOccupancy(v.occupancyRaw),
@@ -109,34 +115,35 @@ class GtfsQueryEngine(
         )
     }
 
-    /** feed stop_sequence → 众数 pattern 下标(输入序 = seq 序;环线取首现,v1 文档口径)。 */
+    /** feed stop_sequence → 众数 pattern 下标(输入序 = seq 序;环线取最近出现,v1 文档口径)。 */
     private fun projectToPattern(tripId: String?, feedSeq: Int?): Int? {
         if (tripId == null || feedSeq == null || feedSeq < 0) return null
         val tripIdx = index.tripIdxByRawId[tripId] ?: return null
         val rec = index.trips[tripIdx]
         if (rec.directionIdx < 0) return null
         val from = index.tripStart[tripIdx]
-        val to = index.tripStart[tripIdx + 1]
-        if (feedSeq >= to - from) return null
-        // seq 定位:优先按 GTFS stop_sequence 原值匹配(1 基/非连续安全);否则退化为段内下标
-        val stopIdx = run {
-            var found = -1
-            for (r in from until to) {
-                if (index.rowSeq[r] == feedSeq) { found = r; break }
-            }
-            if (found >= 0) index.rowStop[found] else index.rowStop[from + feedSeq]
-        }
-        // 环线多次出现:取距 trip 自身下标最近的出现(docs §7.1)
+        val row = tripRowForSequence(tripIdx, feedSeq) ?: return null
+        val stopIdx = index.rowStop[row]
+        // 环线多次出现:取距 trip 自身位置最近的出现(docs §7.1)
         var best = -1
         var bestDist = Int.MAX_VALUE
         val modal = index.routes[rec.routeIdx].directions[rec.directionIdx].modalStops
         for (i in modal.indices) {
             if (modal[i] == stopIdx) {
-                val d = Math.abs(i - feedSeq)
+                val d = Math.abs(i - (row - from))
                 if (d < bestDist) { bestDist = d; best = i }
             }
         }
         return best.takeIf { it >= 0 }
+    }
+
+    /** GTFS stop_sequence 原值 → 行程行下标(1 基/非连续安全);无匹配时退化为段内下标。 */
+    private fun tripRowForSequence(tripIdx: Int, seq: Int): Int? {
+        val from = index.tripStart[tripIdx]
+        val to = index.tripStart[tripIdx + 1]
+        for (r in from until to) if (index.rowSeq[r] == seq) return r
+        val byIndex = from + seq
+        return byIndex.takeIf { it in from until to }
     }
 
     private fun mapOccupancy(raw: Int?): Occupancy? = when (raw) {
@@ -175,26 +182,56 @@ class GtfsQueryEngine(
             for (tu in snap.tripUpdates) {
                 val trip = tu.trip ?: continue
                 if (trip.scheduleRelationshipRaw == 3) continue // CANCELED 整行程跳过(§7.2)
-                if (routeId != null && trip.routeId != routeId.raw) continue
-                val routeIdx = index.routeIdxByRawId[trip.routeId ?: ""] ?: continue
-                val dirIdx = trip.directionId?.let { d -> index.routes[routeIdx].directions.indexOfFirst { it.label == d.toString() } } ?: -1
+                val tripId = trip.tripId
+                val tripIdx = tripId?.let { index.tripIdxByRawId[it] }
+                val routeIdx: Int
+                val dirIdx: Int
+                if (tripIdx != null) {
+                    val rec = index.trips[tripIdx]
+                    routeIdx = rec.routeIdx
+                    // route_id 可选:缺失时回退静态行程
+                    val resolvedRouteId = trip.routeId ?: index.dict[index.routes[routeIdx].idRef]
+                    if (routeId != null && resolvedRouteId != routeId.raw) continue
+                    // direction_id 可选:缺失时回退静态行程方向
+                    dirIdx = trip.directionId
+                        ?.let { d -> index.routes[routeIdx].directions.indexOfFirst { it.label == d.toString() } }
+                        ?: rec.directionIdx
+                } else {
+                    // 静态未知 trip(如 feed 版本漂移):退回 descriptor 的 route/direction,
+                    // 仍可按 stop_id 展示绝对时刻预测;delay-only/投影/stopsAway 不可用。
+                    val descriptorRouteId = trip.routeId ?: continue
+                    if (routeId != null && descriptorRouteId != routeId.raw) continue
+                    routeIdx = index.routeIdxByRawId[descriptorRouteId] ?: continue
+                    dirIdx = trip.directionId
+                        ?.let { d -> index.routes[routeIdx].directions.indexOfFirst { it.label == d.toString() } }
+                        ?: -1
+                }
                 if (dirIdx < 0) continue
                 val route = index.routeSummary(routeIdx)
                 val dir = DirectionId(index.routes[routeIdx].directions[dirIdx].label)
                 val g = groupFor(route, dir)
                 val stopPatternPos = stopPatternPos(routeIdx, dirIdx, stopIdx)
                 for (st in tu.stopTimes) {
-                    if (st.stopId == null || st.stopId != stopId.raw) continue // 站点匹配以 stop_id 为准
                     if (st.scheduleRelationshipRaw == 1) continue // SKIPPED 跳过
+                    // 站点匹配:stop_id 优先;仅给 stop_sequence 的 feed(Ełk)按行程行映射
+                    val matches = when {
+                        st.stopId != null -> st.stopId == stopId.raw
+                        st.stopSequence != null && tripIdx != null -> {
+                            val row = tripRowForSequence(tripIdx, st.stopSequence)
+                            row != null && index.rowStop[row] == stopIdx
+                        }
+                        else -> false
+                    }
+                    if (!matches) continue
                     val eta = etaOf(st, trip, nowMs, now, stopPatternPos, vPosByTrip)
                     if (eta == null) continue
-                    val key = trip.tripId ?: "unknown"
+                    val key = tripId ?: "unknown"
                     val existing = g.arrivals[key]
                     if (existing == null || etaOrder(eta) < etaOrder(existing.eta)) {
                         g.arrivals[key] = Arrival(
-                            vehicleId = trip.tripId?.let { io.allbus.core.model.VehicleId(it) },
+                            vehicleId = tripId?.let { io.allbus.core.model.VehicleId(it) },
                             eta = eta,
-                            stopsAway = stopsAway(trip.tripId, stopPatternPos, vPosByTrip),
+                            stopsAway = stopsAway(tripId, stopPatternPos, vPosByTrip),
                             occupancy = null,
                         )
                     }
@@ -217,13 +254,15 @@ class GtfsQueryEngine(
             return TransitOutcome.Err(TransitError.Empty)
         }
         val cap = limit ?: 6
-        val routeArrivals = groups.values.map { g ->
-            RouteArrivals(
-                route = g.route,
-                directionId = g.directionId,
-                arrivals = g.arrivals.values.take(cap),
-            )
-        }
+        val routeArrivals = groups.values
+            .filter { it.arrivals.isNotEmpty() } // 预测全部落空的分组(仅匹配到站但 eta 不可算)不展示空卡
+            .map { g ->
+                RouteArrivals(
+                    route = g.route,
+                    directionId = g.directionId,
+                    arrivals = g.arrivals.values.take(cap),
+                )
+            }
         return TransitOutcome.Ok(StopArrivals(stop, routeArrivals))
     }
 
@@ -248,9 +287,8 @@ class GtfsQueryEngine(
         val tripIdx = index.tripIdxByRawId[tripId] ?: return null
         val rec = index.trips[tripIdx]
         if (rec.serviceIdx < 0 || st.stopSequence == null || st.stopSequence < 0) return null
-        val from = index.tripStart[tripIdx]
-        if (st.stopSequence >= index.tripStart[tripIdx + 1] - from) return null
-        val sec = index.rowDep[from + st.stopSequence].takeIf { it >= 0 } ?: index.rowArr[from + st.stopSequence]
+        val row = tripRowForSequence(tripIdx, st.stopSequence) ?: return null
+        val sec = index.rowDep[row].takeIf { it >= 0 } ?: index.rowArr[row]
         if (sec < 0) return null
         val zone = index.feedInfo.timezone
         val day = now.atZone(zone).toLocalDate()

@@ -1,10 +1,12 @@
 package io.allbus.core.data
 
+import io.allbus.core.backend.BackendState
 import io.allbus.core.model.Capability
 import io.allbus.core.testing.FakeBackend
 import io.allbus.core.testing.fakeManifest
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BackendRegistrySpec {
@@ -31,5 +33,17 @@ class BackendRegistrySpec {
 
         registry.states()
         assertEquals(2, loads)
+    }
+
+    @Test
+    fun `原生占位后端_展示预协商的具体Disabled原因`() = runTest {
+        val manifest = fakeManifest(capabilities = emptySet())
+        val registry = BackendRegistry(
+            nativeBackends = emptyList(),
+            pluginProvider = { listOf(RegisteredPlugin(ManifestOnlyBackend(manifest, "gtfs 声明块缺失"))) },
+        )
+        val state = registry.states().single()
+        assertTrue(state is BackendState.Disabled)
+        assertEquals("gtfs 声明块缺失", (state as BackendState.Disabled).reason)
     }
 }

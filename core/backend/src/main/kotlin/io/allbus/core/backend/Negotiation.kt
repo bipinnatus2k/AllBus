@@ -48,7 +48,11 @@ object Negotiation {
             )
         }
         val granted = manifest.capabilities intersect hostCaps
-        if (granted.isEmpty()) {
+        // NATIVE 族能力由工厂从声明派生(allbus.gtfs §5.2):manifest 里**空 caps** 是合法输入,
+        // 装载后 backend.manifest 才带派生能力。作者显式声明了能力却与宿主无交集仍 Disabled;
+        // QUICKJS 也仍要求作者显式声明能力。
+        val nativeDerivesCaps = manifest.engine == EngineKind.NATIVE && manifest.capabilities.isEmpty()
+        if (granted.isEmpty() && !nativeDerivesCaps) {
             return BackendState.Disabled(manifest.id, "无可用能力(manifest 声明: ${manifest.capabilities})")
         }
         return BackendState.Active(manifest.copy(capabilities = granted), granted, preparation)

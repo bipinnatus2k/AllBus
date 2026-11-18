@@ -54,6 +54,8 @@ const val DEFAULT_BACKEND_ID = "io.allbus.demo"
 private val BUNDLED_PLUGINS = listOf(
     "demo" to DEFAULT_BACKEND_ID,
     "reference" to "io.allbus.reference",
+    // 真实 GTFS/GTFS-RT 示例(docs/gtfs-native.md §5):纯声明式,激活后由宿主原生下载/解析
+    "gtfs-elk" to "io.allbus.gtfs.elk",
 )
 
 val appModule = module {
@@ -98,8 +100,9 @@ val appModule = module {
     // 必须按接口类型注册:Koin 按精确类型解析,PluginLoader 依赖 PluginEngine 而非 QuickJsEngine
     single<PluginEngine> { QuickJsEngine(get()) }
     // GTFS 原生协议族(docs/gtfs-native.md §8):声明即白名单;准备任务跑在独立 IO scope;
-    // Context 读取延迟到 dirFor 调用时(JVM DI 图测试不触 Android Context)
-    single<io.allbus.core.backend.NativeBackendFactory> {
+    // Context 读取延迟到 dirFor 调用时(JVM DI 图测试不触 Android Context)。
+    // 先按具体类型注册(pluginProvider 需要 validate),再绑定接口类型供 PluginLoader 注入。
+    single {
         GtfsBackendFactory(
             fetcher = KtorFeedFetcher(get()),
             dataDirs = { id -> File(androidContext().filesDir, "gtfs/${id.raw}") },
@@ -107,6 +110,7 @@ val appModule = module {
             clock = clock,
         )
     }
+    single<io.allbus.core.backend.NativeBackendFactory> { get<GtfsBackendFactory>() }
     single {
         PluginLoader(
             engine = get(),
@@ -147,11 +151,25 @@ val appModule = module {
                         ?: return@mapNotNull null
                     if (!seenIds.add(manifest.id.raw)) return@mapNotNull null
                     if (!settings.isPluginEnabled(manifest.id.raw)) return@mapNotNull null
-                    // 族+major 双匹配(docs/gtfs-native.md §6.2);原生族再跑工厂纯校验(gtfs 块错误 → Disabled 展示)
-                    val incompatible = Negotiation.negotiate(manifest) is BackendState.Disabled ||
-                        (manifest.engine == EngineKind.NATIVE && gtfsFactory.validate(manifest) is TransitOutcome.Err)
-                    if (incompatible) {
-                        RegisteredPlugin(ManifestOnlyBackend(manifest))
+                    // 族+major 双匹配(docs/gtfs-native.md §6.2);原生族的空 capabilities 合法(宿主派生):
+                    // 先看协商,再对可服务该族的工厂跑纯校验;具体失败原因进设置页 Disabled。
+                    val negotiated = Negotiation.negotiate(manifest)
+                    val nativeError = if (
+                        manifest.engine == EngineKind.NATIVE &&
+                        negotiated !is BackendState.Disabled &&
+                        gtfsFactory.protocolFamily == manifest.protocol.substringBefore('/')
+                    ) {
+                        (gtfsFactory.validate(manifest) as? TransitOutcome.Err)?.error?.message
+                    } else {
+                        null
+                    }
+                    val disabledReason = when {
+                        negotiated is BackendState.Disabled -> negotiated.reason
+                        nativeError != null -> nativeError
+                        else -> null
+                    }
+                    if (disabledReason != null) {
+                        RegisteredPlugin(ManifestOnlyBackend(manifest, disabledReason))
                     } else {
                         val install = when (source.kind) {
                             PluginSource.SourceKind.ASSET -> loader.loadAsset(source.ref)

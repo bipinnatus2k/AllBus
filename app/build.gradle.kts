@@ -50,10 +50,11 @@ abstract class SyncPluginAssetsTask : DefaultTask() {
 }
 
 val syncPluginAssets = tasks.register<SyncPluginAssetsTask>("syncPluginAssets") {
-    // 每个插件一个独立目录:assets/plugins/demo、assets/plugins/reference
+    // 每个插件一个独立目录:assets/plugins/demo、assets/plugins/reference、assets/plugins/gtfs-elk
     pluginDirs.from(
         project(":plugins:demo").layout.projectDirectory.dir("src/main/resources/plugin/demo"),
         project(":plugins:reference").layout.projectDirectory.dir("src/main/resources/plugin/reference"),
+        project(":plugins:gtfs-elk").layout.projectDirectory.dir("src/main/resources/plugin/gtfs-elk"),
     )
     outputDir.set(layout.buildDirectory.dir("generated/pluginAssets"))
 }

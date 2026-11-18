@@ -30,6 +30,10 @@ class KtorFeedFetcher(private val client: HttpClient) : GtfsFeedFetcher {
         var lastHeaders: Map<String, String> = emptyMap()
         while (true) {
             val response = client.get(url) {
+                // 机构礼貌 UA(docs §8.1);调用方显式覆盖优先
+                if (request.headers.keys.none { it.equals(HttpHeaders.UserAgent, ignoreCase = true) }) {
+                    header(HttpHeaders.UserAgent, USER_AGENT)
+                }
                 request.headers.forEach { (k, v) -> header(k, v) }
                 authHeader?.let { (name, value) -> header(name, value) }
                 request.etag?.let { header(HttpHeaders.IfNoneMatch, it) }

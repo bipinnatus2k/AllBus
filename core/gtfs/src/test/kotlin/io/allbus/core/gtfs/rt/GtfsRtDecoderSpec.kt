@@ -41,20 +41,20 @@ class GtfsRtDecoderSpec {
 
     private fun tripDescriptor(tripId: String? = null, routeId: String? = null, dir: Int? = null, rel: Int? = null): ByteArray {
         var b = ByteArray(0)
-        tripId?.let { b += str(1, it) }
-        routeId?.let { b += str(2, it) }
-        dir?.let { b += uint(3, it.toLong()) }
-        rel?.let { b += uint(6, it.toLong()) } // schedule_relationship field 6
+        tripId?.let { b += str(1, it) }             // trip_id = 1
+        routeId?.let { b += str(5, it) }            // route_id = 5
+        dir?.let { b += uint(6, it.toLong()) }      // direction_id = 6
+        rel?.let { b += uint(4, it.toLong()) }      // schedule_relationship = 4
         return b
     }
 
     private fun vehiclePosition(tripId: String, dir: Int, status: Int, seq: Int, occ: Int, label: String?, ts: Long? = null): ByteArray {
         var vp = msg(1, tripDescriptor(tripId = tripId, dir = dir))
-        vp += uint(3, seq.toLong())
-        vp += uint(4, status.toLong())
-        ts?.let { vp += uint(6, it) }
-        label?.let { vp += msg(9, str(2, it)) }
-        vp += uint(10, occ.toLong())
+        vp += uint(3, seq.toLong())                 // current_stop_sequence = 3
+        vp += uint(4, status.toLong())              // current_status = 4
+        ts?.let { vp += uint(5, it) }               // timestamp = 5
+        label?.let { vp += msg(8, str(2, it)) }     // vehicle(VehicleDescriptor){label = 2}
+        vp += uint(9, occ.toLong())                 // occupancy_status = 9
         return vp
     }
 
@@ -65,8 +65,8 @@ class GtfsRtDecoderSpec {
         var tu = msg(1, tripDescriptor(tripId = tripId, dir = dir))
         for ((seq, t, rel) in stopTimes) {
             var stu = uint(1, seq.toLong())
-            stu += msg(4, stopTimeEvent(t)) // arrival = field 4
-            if (rel != 0) stu += uint(6, rel.toLong())
+            stu += msg(2, stopTimeEvent(t)) // arrival = 2
+            if (rel != 0) stu += uint(5, rel.toLong()) // schedule_relationship = 5
             tu += msg(2, stu)
         }
         return tu
@@ -75,10 +75,10 @@ class GtfsRtDecoderSpec {
     private fun alertEntity(id: String, title: String, body: String, startSec: Long?, severity: Int): ByteArray {
         // 返回 Alert 消息体(不含实体 id 包装;msgBody 负责 entity id)
         var a = ByteArray(0)
-        startSec?.let { a += msg(1, uint(1, it)) } // active_period.start
-        a += msg(5, msg(1, str(1, title)))          // header_text = TranslatedString{1 translation{1 text}}
-        a += msg(6, msg(1, str(1, body)))           // description_text
-        a += uint(9, severity.toLong())            // severity_level
+        startSec?.let { a += msg(1, uint(1, it)) }  // active_period.start
+        a += msg(10, msg(1, str(1, title)))         // header_text = TranslatedString{1 translation{1 text}}
+        a += msg(11, msg(1, str(1, body)))          // description_text
+        a += uint(14, severity.toLong())            // severity_level
         return a
     }
 
@@ -122,6 +122,29 @@ class GtfsRtDecoderSpec {
         val bytes = feed(msgBody("v9", msg(4, vehiclePosition("T9", 1, status = 1, seq = 0, occ = 1, label = null))))
         val feed = GtfsRtDecoder.decode(bytes).getOrNull()!!
         assertNull(feed.vehicles[0].vehicleLabel)
+    }
+
+    @Test
+    fun `TripDescriptor_route_id与direction_id字段号`() {
+        // 官方 proto:TripDescriptor.route_id=5、direction_id=6(Ełk/真实 feed 回归)
+        val vp = msg(1, tripDescriptor("T1", routeId = "R9", dir = 3)) +
+            uint(3, 4) + uint(4, 2) + uint(5, 1_700_000_100L)
+        val v = GtfsRtDecoder.decode(feed(msgBody("v", msg(4, vp)))).getOrNull()!!.vehicles.single()
+        assertEquals("T1", v.trip!!.tripId)
+        assertEquals("R9", v.trip!!.routeId)
+        assertEquals(3, v.trip!!.directionId)
+    }
+
+    @Test
+    fun `StopTimeUpdate_stop_id与arrival字段号`() {
+        // 官方 proto:StopTimeUpdate.stop_id=4、arrival=2(与旧实现的 2/4 相反)
+        val stu = uint(1, 7) + str(4, "S2") + msg(2, uint(2, 1_700_000_200L))
+        val tu = msg(1, tripDescriptor("T1")) + msg(2, stu)
+        val decoded = GtfsRtDecoder.decode(feed(msgBody("t1", msg(3, tu)))).getOrNull()!!
+        val st = decoded.tripUpdates.single().stopTimes.single()
+        assertEquals(7, st.stopSequence)
+        assertEquals("S2", st.stopId)
+        assertEquals(1_700_000_200L * 1000, st.arrivalTimeMs)
     }
 
     @Test
@@ -170,9 +193,8 @@ class GtfsRtDecoderSpec {
         // 时间戳 > 2^35(varint 多字节);StopTimeEvent.delay 为 int32 负数(编码为 10 字节 varint)
         val bigTs = 1L shl 40
         var tu = msg(1, tripDescriptor("T1", dir = null))
-        tu += msg(2, uint(1, 0) + msg(4, uint(2, bigTs)))
-        var body = str(1, "t1") + msg(3, tu) // TripUpdate.timestamp = field 3
-        var f = feed(msgBody("t1", msg(3, tu)))
+        tu += msg(2, uint(1, 0) + msg(2, uint(2, bigTs)))
+        val f = feed(msgBody("t1", msg(3, tu)))
         val decoded = GtfsRtDecoder.decode(f).getOrNull()!!
         assertEquals(1, decoded.tripUpdates.size)
         assertEquals(bigTs * 1000, decoded.tripUpdates[0].stopTimes[0].arrivalTimeMs)

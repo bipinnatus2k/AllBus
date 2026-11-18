@@ -22,6 +22,7 @@ val pluginTestResourcesDir = layout.buildDirectory.dir("generated/testPlugins")
 val copyPluginTestResources = tasks.register<Copy>("copyPluginTestResources") {
     from(project(":plugins:demo").fileTree("src/main/resources/plugin"))
     from(project(":plugins:reference").fileTree("src/main/resources/plugin"))
+    from(project(":plugins:gtfs-elk").fileTree("src/main/resources/plugin"))
     into(pluginTestResourcesDir)
 }
 

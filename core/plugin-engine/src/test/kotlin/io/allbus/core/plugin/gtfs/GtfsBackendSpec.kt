@@ -90,8 +90,8 @@ class GtfsBackendSpec {
     private fun uint(field: Int, v: Long) = tag(field, 0) + varint(v)
 
     private fun rtFeedBytes(tripId: String, stopId: String, arrivalSec: Long): ByteArray {
-        // FeedEntity{1 id, 3 trip_update{1 trip{1 trip_id}, 2 stop_time_update{2 stop_id, 4 arrival{2 time}}}}
-        val stu = str(2, stopId) + msg(4, uint(2, arrivalSec))
+        // FeedEntity{1 id, 3 trip_update{1 trip{1 trip_id}, 2 stop_time_update{4 stop_id, 2 arrival{2 time}}}}
+        val stu = str(4, stopId) + msg(2, uint(2, arrivalSec))
         val tu = msg(1, str(1, tripId)) + msg(2, stu)
         return msg(1, uint(3, 1_782_950_400L)) + msg(2, str(1, "e1") + msg(3, tu))
     }

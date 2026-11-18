@@ -225,11 +225,11 @@ data class BackendManifest(
 
 ### 6.2 诚实化改造（逐文件）
 
-1. **Negotiation.kt**：族 + major 双匹配。`HOST_PROTOCOLS: Map<String, Int> = mapOf("allbus.transit" to 1, "allbus.gtfs" to 1)`；族不在表 → `Disabled("协议族 <prefix> 不受支持")`；major 不等 → `Disabled("协议版本不受支持")`；其余（∩hostCaps、minHostApi）照旧。
+1. **Negotiation.kt**：族 + major 双匹配。`HOST_PROTOCOLS: Map<String, Int> = mapOf("allbus.transit" to 1, "allbus.gtfs" to 1)`；族不在表 → `Disabled("协议族 <prefix> 不受支持")`；major 不等 → `Disabled("协议版本不受支持")`；其余（∩hostCaps、minHostApi）照旧。**NATIVE 族 manifest 的 capabilities 可为空**（宿主从声明派生）：空集不判 Disabled；作者显式声明但与宿主无交集仍 Disabled；QUICKJS 仍要求非空。
 2. **PluginManifestParser.kt**：engine 由族派生（`allbus.transit`→QUICKJS、`allbus.gtfs`→NATIVE、**未知族→NATIVE**——绝不进 QuickJS 路径，协商必然 Disabled）；`declaration` = 原始 plugin.json 对象（仅 native 族）；entry 校验按 engine：QUICKJS 维持现行规则（缺省 main.js + .js 相对路径校验），NATIVE 可空、出现时必须 .js；其余字段校验不动。
-3. **PluginLoader.kt**（:core:plugin-engine）：构造参数新增 `nativeFactories: List<NativeBackendFactory> = emptyList()`（缺省空 = 现行为，既有测试零改动）。`load()` 分派：QUICKJS → 现行路径逐字节不动；NATIVE → 按族找工厂（找不到 → `Err(Parse("协议 <family> 无可用原生驱动"))`，纵深防御）→ `validate` → entry 存在则 `engine.load` 钩子脚本并包成 `RequestHook` 桥 → `factory.create` → `PluginInstall(manifest, backend) { (backend as? AutoCloseable)?.close() }`。`peekManifest` → 解析后对 native 族跑 `validate`，错误以 Disabled 原因上设置页。
+3. **PluginLoader.kt**（:core:plugin-engine）：构造参数新增 `nativeFactories: List<NativeBackendFactory> = emptyList()`（缺省空 = 现行为，既有测试零改动）。`load()` 分派：QUICKJS → 现行路径逐字节不动；NATIVE → 按族找工厂（找不到 → `Err(Parse("协议 <family> 无可用原生驱动"))`，纵深防御）→ `validate` → entry 存在则 `engine.load` 钩子脚本并包成 `RequestHook` 桥 → `factory.create` → `PluginInstall(manifest, backend) { (backend as? AutoCloseable)?.close() }`。App 组合根在 `peekManifest` 后对 native 族另跑一次工厂 `validate`，错误包成 `ManifestOnlyBackend(manifest, disabledReason)`，以具体原因上设置页 Disabled。
 4. **PluginPackages.kt**：`files.containsKey(manifest.entry)` 检查改为 `manifest.entry?.let { … }`——纯声明式 GTFS 包（只含 plugin.json）放行；js/json/txt 白名单与 1MB 文本上限照旧（GTFS 包天然兼容，feed 是运行期拉取的，不进包）。
-5. **BackendRegistry.kt**（:core:data）：协商时透传准备态——`Negotiation.negotiate(it.manifest, preparation = (it as? PreparationReporter)?.preparation())`，`states()` 与 `active()` 各一行。UI/`:core:data` 其余零改动，不出现「GTFS」字样。
+5. **BackendRegistry.kt**（:core:data）：协商时透传准备态——`Negotiation.negotiate(it.manifest, preparation = (it as? PreparationReporter)?.preparation())`；`ManifestOnlyBackend.disabledReason` 非空时优先展示该原因（原生声明校验失败比泛化能力错误可读）。UI/`:core:data` 其余零改动，不出现「GTFS」字样。
 6. **:feature:settings**：`BackendCard` 渲染 `preparation`（Downloading 百分比 / Parsing / Ready(stats) / Refreshing / Failed(retryable) + 「重试」按钮 = `reloadBackends()`（幂等 kick））+ `attribution` 页脚。表单机制不变。
 
 ### 6.3 不变量
@@ -300,7 +300,7 @@ class GtfsQueryEngine(
 
 ### 7.1 摄入与索引决策（全部继承服务端文档 §6/§7）
 
-- agency/feed_info → trips（`direction_id` 缺失按 headsign 分组派生 0/1）→ stop_times 按 trip 分组流式（trip 非连续回退全量分组）→ **pattern 指纹 = 有序 stop_id 序列** → 每 (route, direction) 选**众数 pattern** → `RouteDetail.directions[].stops`（`seq == 下标`）；方向名 = 方向内最常见非空 headsign（兜底「方向 1/2」）。
+- agency/feed_info → trips（`direction_id` 缺失按 headsign 分组派生 0/1；两者都缺失时按众数 pattern 首末站走向推断双向）→ stop_times 按 trip 分组流式（trip 非连续回退全量分组）→ **pattern 指纹 = 有序 stop_id 序列** → 每 (route, direction) 选**众数 pattern** → `RouteDetail.directions[].stops`（`seq == 下标`）；方向名 = 方向内最常见非空 headsign（兜底「方向 1/2」）。
 - 变体 pattern 按 `stop_id` 投影到众数 pattern（**环线取距 trip 自身下标最近的出现**），投影失败跳过并计数；`stopsAway` 由投影所得。
 - 站点收录 `location_type ∈ {0, 空, 4}` 且出现在某 pattern；stop→(pattern,pos) 倒排 `IntArray`（MBTA 约 28MB，计入预算）。
 - firstBus/lastBus = 众数 pattern 首站 min/max 服务日秒，≥24h 归一 "HH:mm"；frequencies.txt 打标近似。
@@ -455,6 +455,8 @@ allbus.gtfsAuth({
 :app                 装配：GtfsDataDirs(filesDir/gtfs) + appScope + GtfsBackendFactory 注册进 PluginLoader（≈10 行）
 :fixtures            + gtfs/mini/*.txt（2 线路/3 方向/约 12 站/跨夜班/日历例外/环线）——三方共用唯一事实源；
                      zip 由测试程序打包，.pb 字节由测试侧微型 wire 编码器构造（兼作解码器交叉验证），不存二进制 fixture
+:plugins:gtfs-elk    内置真实示例：仅 src/main/resources/plugin/gtfs-elk/plugin.json（零 JS）；
+                     由 :app 的 syncPluginAssets 拷入 assets/plugins/gtfs-elk/（§18）
 :tools:devserver     （分支落地时）依赖 :core:gtfs；删除私有解析与 bindings 依赖（§11）
 ```
 
@@ -546,3 +548,24 @@ allbus.gtfsAuth({
 | Node-GTFS | SQLite 存储查询 | 否——查询全是进程内 join（trip/pattern/stop 索引），无关系型需求 |
 | OTP / R5 / RRRR | RAPTOR 行程规划 | 不适用——不做 journey planning；仅借服务日 bitset（L5） |
 | gtfs-realtime-bindings | protobuf-java 全量绑定 | 保持手写 wire 解码（依赖裁定不变），GC 问题由 L7 条件解决 |
+
+## 18. 内置真实示例与真实 feed 兼容性修订（2026-11-18）
+
+为验证「声明即用」并非纸面能力，仓库内置一个真实城市的可运行示例：
+
+- 位置：`plugins/gtfs-elk/src/main/resources/plugin/gtfs-elk/plugin.json`（**一个文件，零 JS**）。
+- 城市/机构：波兰埃乌克（Ełk），MZK Ełk 公交。
+- 数据源：静态 `https://mkuran.pl/gtfs/elk.zip`，GTFS-RT（车辆位置 + 行程更新合并 feed）`https://mkuran.pl/gtfs/elk.pb`；由 mkuran.pl 从运营方数据生成，**CC0 1.0**。
+- 装配：`:plugins:gtfs-elk` 资源 → `:app` 的 `syncPluginAssets` → `assets/plugins/gtfs-elk/` → `BUNDLED_PLUGINS` 列出，设置页可直接启用；默认后端仍是离线 demo。
+- 实测（2026-11-18）：静态包 575KB，摄入 ~270ms → 16 线路 / 296 站 / 2,083 班次；RT 单次 18 车 / 18 条行程更新；到站可产出真实分钟级预测，线路实时可列出车辆（变体 pattern 投影不中的车按设计跳过）。
+
+真实 feed 暴露并修复的兼容性问题（全部有 JVM 回归测试钉住）：
+
+1. **GTFS-RT wire 字段号以官方 proto 为准**（原先多处偏移）：`TripDescriptor{route_id=5, direction_id=6, schedule_relationship=4}`；`VehiclePosition{timestamp=5, vehicle=8, occupancy_status=9}`；`TripUpdate{timestamp=4, delay=5}`；`StopTimeUpdate{stop_id=4, arrival=2, departure=3, schedule_relationship=5}`；`Alert{header_text=10, description_text=11, severity_level=14}`。测试侧微型编码器同步修正，避免「编码器与解码器同错」自洽假绿。
+2. **只有 `calendar_dates.txt` 的静态包**：加开日期即服务运行日（Ełk 形态），`ServiceCalendar` 不再丢弃无 `calendar.txt` 的服务。
+3. **TripDescriptor 可选字段**：仅给 `trip_id` 的 RT（Ełk/Gdańsk/Warsaw 常见）按静态 trip 回退解析 route/direction，不再整条丢弃。
+4. **仅给 `stop_sequence` 的 TripUpdate**：无 `stop_id` 时按行程行（`rowSeq` 原值，1 基/非连续安全）映射到站点；`current_status` 缺省按 proto 默认 `IN_TRANSIT_TO` → `MOVING`。
+5. **无 `direction_id` 且无 `headsign`**：按众数 pattern 的首末站走向推断 0/1 双向（Ełk 线路详情由此得到去/回程），单一 pattern 的线路不会凭空多出方向。
+6. 预测全落空的分组不再以空卡出现在到站列表；`KtorFeedFetcher` 补上机构礼貌 `User-Agent`（调用方可覆盖）。
+
+**手工验收**：设置页启用「埃乌克公交（波兰）」→ 准备卡片到 `Ready(16 线路 · 296 站 · 2026-11-18)` → 搜索线路 → 双向站点表 → 站点详情出现实时分钟数；断网后保留上次数据。已加入 [manual-e2e-checklist.md](manual-e2e-checklist.md) §6.1。

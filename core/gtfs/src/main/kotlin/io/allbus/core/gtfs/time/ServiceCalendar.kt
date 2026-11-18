@@ -110,8 +110,16 @@ class ServiceCalendar private constructor(
                 }
                 bits[id] = arr
             }
+            // GTFS 允许只有 calendar_dates.txt(无 calendar.txt):加开日期即该服务的全部运行日
+            val orderedIds = services.keys.toMutableList()
             for ((id, date, added) in exceptions) {
-                val arr = bits[id] ?: continue
+                var arr = bits[id]
+                if (arr == null) {
+                    if (!added) continue
+                    arr = LongArray(words)
+                    bits[id] = arr
+                    orderedIds.add(id)
+                }
                 val i = (date.toEpochDay() - start.toEpochDay()).toInt()
                 if (i < 0 || i >= words * 64) continue
                 if (added) {
@@ -120,8 +128,8 @@ class ServiceCalendar private constructor(
                     arr[i ushr 6] = arr[i ushr 6] and (1L shl (i and 63)).inv()
                 }
             }
-            val idToIdx = services.keys.withIndex().associate { (i, id) -> id to i }
-            return ServiceCalendar(start, bits, idToIdx, services.keys.toList())
+            val idToIdx = orderedIds.withIndex().associate { (i, id) -> id to i }
+            return ServiceCalendar(start, bits, idToIdx, orderedIds)
         }
 
         private fun dayMask(date: LocalDate): Int = when (date.dayOfWeek.value) {

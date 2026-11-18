@@ -10,16 +10,16 @@ import java.util.zip.GZIPInputStream
  * 只用 varint/length-delimited;未知字段按 wire type 跳过;0x1F8B 魔数自动 gunzip;
  * 实体按 oneof 字段存在分类(合并 feed 与分立 feed 天然同构)。零依赖,单轮 <300ms 预算。
  *
- * 字段号参照 gtfs-realtime.proto v2:
+ * 字段号以官方 gtfs-realtime.proto v2 为准(见各 decode* 注释):
  * FeedMessage{1 header, 2 entity}; FeedHeader{3 timestamp};
  * FeedEntity{1 id, 3 trip_update, 4 vehicle, 5 alert};
- * TripDescriptor{1 trip_id, 2 route_id, 3 direction_id, 6 schedule_relationship};
- * VehiclePosition{1 trip, 3 current_stop_sequence, 4 current_status, 6 timestamp, 9 vehicle, 10 occupancy_status};
+ * TripDescriptor{1 trip_id, 2 start_time, 3 start_date, 4 schedule_relationship, 5 route_id, 6 direction_id};
+ * VehiclePosition{1 trip, 3 current_stop_sequence, 4 current_status, 5 timestamp, 8 vehicle, 9 occupancy_status};
  * VehicleDescriptor{1 id, 2 label};
- * TripUpdate{1 trip, 2 stop_time_update, 3 timestamp, 4 delay};
- * StopTimeUpdate{1 stop_sequence, 2 stop_id, 4 arrival, 5 departure, 6 schedule_relationship};
+ * TripUpdate{1 trip, 2 stop_time_update, 3 vehicle, 4 timestamp, 5 delay};
+ * StopTimeUpdate{1 stop_sequence, 2 arrival, 3 departure, 4 stop_id, 5 schedule_relationship};
  * StopTimeEvent{1 delay, 2 time};
- * Alert{1 active_period{1 start, 2 end}, 5 header_text, 6 description_text, 9 severity_level};
+ * Alert{1 active_period{1 start, 2 end}, 5 informed_entity, 10 header_text, 11 description_text, 14 severity_level};
  * TranslatedString{1 translation{1 text, 2 language}}。
  */
 object GtfsRtDecoder {
@@ -143,9 +143,9 @@ private class Parser(val bytes: ByteArray) {
         fields(bytes) { f, w, v, p ->
             when (f) {
                 1 -> if (w == 2) tripId = String(p, Charsets.UTF_8)
-                2 -> if (w == 2) routeId = String(p, Charsets.UTF_8)
-                3 -> if (w == 0) dir = v.toInt()
-                6 -> if (w == 0) rel = v.toInt()
+                4 -> if (w == 0) rel = v.toInt()   // schedule_relationship
+                5 -> if (w == 2) routeId = String(p, Charsets.UTF_8)
+                6 -> if (w == 0) dir = v.toInt()   // direction_id
             }
         }
         return RtTrip(tripId, routeId, dir, rel)
@@ -164,14 +164,14 @@ private class Parser(val bytes: ByteArray) {
                 1 -> if (w == 2) trip = decodeTrip(p)
                 3 -> if (w == 0) seq = v.toInt()
                 4 -> if (w == 0) status = v.toInt()
-                6 -> if (w == 0) tsMs = v * 1000
-                9 -> if (w == 2) fields(p) { vf, vw, _, vp ->
+                5 -> if (w == 0) tsMs = v * 1000
+                8 -> if (w == 2) fields(p) { vf, vw, _, vp ->
                     when (vf) {
                         1 -> if (vw == 2) vehicleId = String(vp, Charsets.UTF_8)
                         2 -> if (vw == 2) label = String(vp, Charsets.UTF_8)
                     }
                 }
-                10 -> if (w == 0) occ = v.toInt()
+                9 -> if (w == 0) occ = v.toInt()
             }
         }
         return RtVehicle(trip, vehicleId, label, seq, status, occ, tsMs)
@@ -208,16 +208,16 @@ private class Parser(val bytes: ByteArray) {
                     fields(p) { sf, sw, sv, sp ->
                         when (sf) {
                             1 -> if (sw == 0) seq = sv.toInt()
-                            2 -> if (sw == 2) stopId = String(sp, Charsets.UTF_8)
-                            4 -> if (sw == 2) decodeStopTimeEvent(sp).let { (d, t) -> arrD = d; arrT = t }
-                            5 -> if (sw == 2) decodeStopTimeEvent(sp).let { (d, t) -> depD = d; depT = t }
-                            6 -> if (sw == 0) rel = sv.toInt()
+                            2 -> if (sw == 2) decodeStopTimeEvent(sp).let { (d, t) -> arrD = d; arrT = t }
+                            3 -> if (sw == 2) decodeStopTimeEvent(sp).let { (d, t) -> depD = d; depT = t }
+                            4 -> if (sw == 2) stopId = String(sp, Charsets.UTF_8)
+                            5 -> if (sw == 0) rel = sv.toInt()
                         }
                     }
                     stopTimes.add(RtStopTime(seq, stopId, arrT, depT, arrD, depD, rel))
                 }
-                3 -> if (w == 0) tsMs = v * 1000
-                4 -> if (w == 0) delay = v.toInt()
+                4 -> if (w == 0) tsMs = v * 1000
+                5 -> if (w == 0) delay = v.toInt()
             }
         }
         return RtTripUpdate(trip, delay, tsMs, stopTimes)
@@ -258,9 +258,9 @@ private class Parser(val bytes: ByteArray) {
                         2 -> if (tw == 0) endMs = tv * 1000
                     }
                 }
-                5 -> if (w == 2) title = decodeTranslated(p)
-                6 -> if (w == 2) body = decodeTranslated(p)
-                9 -> if (w == 0) severity = v.toInt()
+                10 -> if (w == 2) title = decodeTranslated(p)
+                11 -> if (w == 2) body = decodeTranslated(p)
+                14 -> if (w == 0) severity = v.toInt()
             }
         }
         return RtAlert(entityId ?: "", title, body, startMs, endMs, severity)

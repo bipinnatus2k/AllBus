@@ -74,6 +74,20 @@ class NegotiationSpec {
         assertTrue((state as BackendState.Disabled).reason.contains("allbus.gtfs/2"))
     }
 
+    @Test
+    fun `原生族空能力_不判Disabled_能力由工厂派生`() {
+        // allbus.gtfs 作者的 manifest 不写 capabilities(宿主从 feeds 派生)
+        val m = manifestOf(capabilities = emptySet(), protocol = "allbus.gtfs/1", engine = EngineKind.NATIVE)
+        val active = Negotiation.negotiate(m) as BackendState.Active
+        assertTrue(active.granted.isEmpty())
+    }
+
+    @Test
+    fun `QuickJS空能力_仍Disabled`() {
+        val m = manifestOf(capabilities = emptySet(), protocol = "allbus.transit/1", engine = EngineKind.QUICKJS)
+        assertTrue(Negotiation.negotiate(m) is BackendState.Disabled)
+    }
+
     // ── 准备态透传(设置页进度卡片) ──
 
     @Test

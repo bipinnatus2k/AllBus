@@ -14,6 +14,28 @@
 
 SAF 安装包 = 把上述目录**内容**打成 zip（`plugin.json` 位于 zip 根），在设置页「安装插件(.zip)」选择；宿主校验 manifest/路径/入口后落盘到 `files/plugins/<id>/`。
 
+### 1.1 声明式 GTFS 包（零 JS；内置真实示例）
+
+GTFS/GTFS-RT 机构不需要写 JS：把下面这个文件打成 zip（或按内置方式放进 `assets/plugins/<ref>/plugin.json`）即可。仓库内置的 `plugins/gtfs-elk` 就是可运行的完整示例（波兰埃乌克 MZK Ełk，CC0 数据源）：
+
+```json
+{
+  "id": "io.allbus.gtfs.elk",
+  "name": "埃乌克公交（波兰）",
+  "version": "1.0.0",
+  "protocol": "allbus.gtfs/1",
+  "static": { "url": "https://mkuran.pl/gtfs/elk.zip", "cacheHours": 12 },
+  "feeds": [{ "url": "https://mkuran.pl/gtfs/elk.pb", "kind": "all" }],
+  "attribution": "数据来源：MZK Ełk，由 mkuran.pl 发布（CC0 1.0）"
+}
+```
+
+- `capabilities` / `pollHintSeconds` **不要写**：由宿主从 `feeds[].kind` 派生（写出现即 Parse）。
+- `kind`: `vehicle_positions` → 线路实时；`alerts` → 公告；`trip_updates` → 到站预测增强；`all`/缺省 → 兼容合并 feed（推荐用于同时含 VP+TU+Alert 的 .pb）。
+- 鉴权（可选）：`auth: {in: "header"|"query", name, setting}`，`setting` 必须指向本 manifest 的 `SECRET`；`static.auth` / `feeds[].auth` 可逐 URL 覆盖。
+- 动态鉴权（登录换 token/HMAC）：加 `"entry": "auth.js"` 与 `allbus.gtfsAuth({ request })`，详见 [gtfs-native.md](gtfs-native.md) §10。
+- 实测覆盖的常见形态：`calendar_dates.txt`-only 静态包、TripDescriptor 仅 `trip_id`、TripUpdate 仅 `stop_sequence`、无 `direction_id`/`headsign` 的公交 feed。
+
 ## 2. manifest（plugin.json）
 
 ```json

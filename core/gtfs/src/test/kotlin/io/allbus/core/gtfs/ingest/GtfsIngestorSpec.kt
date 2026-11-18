@@ -103,6 +103,29 @@ class GtfsIngestorSpec {
     }
 
     @Test
+    fun `direction_id与headsign均缺失_按pattern走向派生双向`() {
+        // 真实 feed 形态(MZK Ełk):trips 无 direction_id/headsign,正反 pattern 起点互为对方终点
+        val trips = """
+            trip_id,route_id,direction_id,trip_headsign,service_id
+            T1,R1,,,WKDY
+            T2,R1,,,WKDY
+            T3,R1,,,WKDY
+            T6,R1,,,WKDY
+            T4,R1,,,WKDY
+            T5,R2,,,WKDY
+        """.trimIndent() + "\n"
+        val index = ingest(overrides = mapOf("trips.txt" to trips))
+        val detail = index.routeDetail(io.allbus.core.model.RouteId("R1"))!!
+        assertEquals(setOf("0", "1"), detail.directions.map { it.id.raw }.toSet())
+        val dir0 = detail.directions.first { it.id.raw == "0" }
+        val dir1 = detail.directions.first { it.id.raw == "1" }
+        assertEquals(listOf("S1", "S2", "S3"), dir0.stops.map { it.stopId.raw })
+        assertEquals(listOf("S3", "S2", "S1"), dir1.stops.map { it.stopId.raw })
+        // 单一 pattern 的 R2 不应凭空多出方向
+        assertEquals(1, index.routeDetail(io.allbus.core.model.RouteId("R2"))!!.directions.size)
+    }
+
+    @Test
     fun `站点搜索_名称子串_携带线路`() {
         val index = ingest()
         val hits = index.stops("广场")

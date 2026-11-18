@@ -156,6 +156,27 @@ class GtfsQueryEngineSpec {
         assertEquals(1, rt.vehicles.size)
     }
 
+    @Test
+    fun `routeRealtime_TripDescriptor缺route与direction_回退静态行程`() = runTest {
+        // 真实 feed(Ełk/Gdańsk)常只给 trip_id;route/direction/status 均可缺省
+        val v = RtVehicle(
+            trip = RtTrip(tripId = "T1", routeId = null, directionId = null, scheduleRelationshipRaw = 0),
+            vehicleId = "veh-T1",
+            vehicleLabel = null,
+            currentStopSeq = 1,
+            statusRaw = null,
+            occupancyRaw = null,
+            timestampMs = NOW,
+        )
+        val snap = GtfsRtSnapshot(listOf(v), emptyList(), emptyList(), NOW, stale = false)
+        val rt = engine(index(), snap).routeRealtime(RouteId("R1"), DirectionId("0")).getOrNull()!!
+        assertEquals(1, rt.vehicles.size)
+        assertEquals("veh-T1", rt.vehicles[0].vehicleId.raw)
+        assertEquals("T1", rt.vehicles[0].label) // label 缺失回退 trip_id
+        assertEquals(io.allbus.core.model.VehicleStatus.MOVING, rt.vehicles[0].status) // proto 缺省 IN_TRANSIT_TO
+        assertEquals(1, rt.vehicles[0].atStopSeq)
+    }
+
     // ── stopArrivals ──
 
     @Test
@@ -181,6 +202,53 @@ class GtfsQueryEngineSpec {
         assertTrue(dir0.any { it.eta is Eta.AtStop })
         assertTrue(dir0.any { it.eta is Eta.In && (it.eta as Eta.In).minutes == 4 })
         assertTrue(dir1.any { it.eta is Eta.In && (it.eta as Eta.In).minutes == 9 })
+    }
+
+    @Test
+    fun `stopArrivals_仅stop_sequence且TripDescriptor缺route与direction`() = runTest {
+        // 真实 feed(Ełk):TripUpdate 只给 trip_id + stop_sequence,无 stop_id/route_id/direction_id
+        val tu = RtTripUpdate(
+            trip = RtTrip(tripId = "T1", routeId = null, directionId = null, scheduleRelationshipRaw = 0),
+            delaySec = null,
+            timestampMs = null,
+            stopTimes = listOf(
+                RtStopTime(
+                    stopSequence = 1, stopId = null,
+                    arrivalTimeMs = NOW + 4 * 60_000, departureTimeMs = null,
+                    arrivalDelaySec = null, departureDelaySec = null, scheduleRelationshipRaw = 0,
+                ),
+            ),
+        )
+        val snap = GtfsRtSnapshot(emptyList(), listOf(tu), emptyList(), NOW, stale = false)
+        val sa = engine(index(), snap).stopArrivals(StopId("S2"), null, limit = 10).getOrNull()!!
+        assertEquals(1, sa.routes.size) // 空分组不展示
+        assertEquals("R1", sa.routes[0].route.id.raw)
+        assertEquals("0", sa.routes[0].directionId!!.raw)
+        val eta = sa.routes[0].arrivals.single().eta as Eta.In
+        assertEquals(4, eta.minutes)
+    }
+
+    @Test
+    fun `stopArrivals_静态未知trip_按descriptor路线与stop_id展示绝对时刻`() = runTest {
+        // feed 版本漂移(RT trip_id 不在静态包):仍可按 descriptor route/direction + stop_id 展示
+        val tu = RtTripUpdate(
+            trip = RtTrip(tripId = "GHOST", routeId = "R1", directionId = 0, scheduleRelationshipRaw = 0),
+            delaySec = null,
+            timestampMs = null,
+            stopTimes = listOf(
+                RtStopTime(
+                    stopSequence = 1, stopId = "S2",
+                    arrivalTimeMs = NOW + 3 * 60_000, departureTimeMs = null,
+                    arrivalDelaySec = null, departureDelaySec = null, scheduleRelationshipRaw = 0,
+                ),
+            ),
+        )
+        val snap = GtfsRtSnapshot(emptyList(), listOf(tu), emptyList(), NOW, stale = false)
+        val sa = engine(index(), snap).stopArrivals(StopId("S2"), null, limit = 10).getOrNull()!!
+        assertEquals(1, sa.routes.size)
+        val arrival = sa.routes[0].arrivals.single()
+        assertEquals(3, (arrival.eta as Eta.In).minutes)
+        assertEquals("GHOST", arrival.vehicleId?.raw) // trip_id 作为占位标识保留
     }
 
     @Test

@@ -51,4 +51,20 @@ class ServiceCalendarSpec {
         assertFalse(c.operates("GHOST", LocalDate.of(2026, 7, 1)))
         assertFalse(c.operates("WKDY", LocalDate.of(2020, 1, 1)))
     }
+
+    @Test
+    fun `仅calendar_dates的服务_按加开日期运行`() {
+        // 真实 feed 常见形态:无 calendar.txt,加开日期即全部运行日(MZK Ełk)
+        val b = ServiceCalendar.builder()
+        b.addException("D1", LocalDate.of(2026, 11, 18), added = true)
+        b.addException("D1", LocalDate.of(2026, 11, 20), added = true)
+        b.addException("D2", LocalDate.of(2026, 11, 19), added = true)
+        val c = b.build()
+        assertTrue(c.operates("D1", LocalDate.of(2026, 11, 18)))
+        assertFalse(c.operates("D1", LocalDate.of(2026, 11, 19)))
+        assertTrue(c.operates("D1", LocalDate.of(2026, 11, 20)))
+        assertTrue(c.operates("D2", LocalDate.of(2026, 11, 19)))
+        assertTrue(c.indexOf("D1") >= 0)
+        assertTrue(c.indexOf("D2") >= 0)
+    }
 }

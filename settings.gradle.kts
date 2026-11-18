@@ -42,6 +42,8 @@ include(":tools:mockserver")
 // ── 后端插件(JS 资源 + 直测;安装进 assets 在 P5 由 :app 拷贝) ──
 include(":plugins:reference")
 include(":plugins:demo")
+// GTFS 原生协议族示例:纯声明式 plugin.json,无 JS(docs/gtfs-native.md §5)
+include(":plugins:gtfs-elk")
 
 // ── feature ──
 include(":feature:search")

@@ -1,0 +1,16 @@
+{
+  "id": "io.allbus.gtfs.elk",
+  "name": "埃乌克公交（波兰）",
+  "version": "1.0.0",
+  "protocol": "allbus.gtfs/1",
+
+  "static": {
+    "url": "https://mkuran.pl/gtfs/elk.zip",
+    "cacheHours": 12
+  },
+  "feeds": [
+    { "url": "https://mkuran.pl/gtfs/elk.pb", "kind": "all" }
+  ],
+
+  "attribution": "数据来源：MZK Ełk，由 mkuran.pl 发布（CC0 1.0）"
+}

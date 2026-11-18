@@ -26,6 +26,9 @@ class AppModuleGraphSpec {
         }.koin
         try {
             assertTrue(koin.get<PluginEngine>() is QuickJsEngine)
+            // GTFS 原生族:具体类型(provider 校验)+ 接口类型(PluginLoader)都必须可解析
+            koin.get<io.allbus.core.plugin.gtfs.GtfsBackendFactory>()
+            koin.get<io.allbus.core.backend.NativeBackendFactory>()
             // 解析即验证装配;解析失败会抛异常
             koin.get<io.allbus.core.plugin.PluginLoader>()
             koin.get<io.allbus.core.alerting.AlertNavigation>()

@@ -21,7 +21,7 @@
 - [ ] 下拉/重试按钮触发刷新（Ready 时顶部短暂 LinearProgressIndicator）。
 - [ ] StationDetail：到站卡片按 `Eta` 形态显示「N 分钟 / 即将进站 / 时刻表 / 原样文案 / N 站外」。
 - [ ] Notices 分页滚动到第二页（`hasMore=false` 时停止）。
-- [ ] Settings 列出 demo/reference 两个后端；demo 为 Active；能力/白名单展示正确。
+- [ ] Settings 列出 demo/reference/gtfs-elk 三个内置后端；demo 为默认 Active；能力/白名单展示正确。
 - [ ] About 滚动显示开源库清单（aboutlibraries 生成的 `res/raw/aboutlibraries.json`）。
 
 ## 2. mockserver + reference 后端（合同与故障旋钮）
@@ -81,6 +81,19 @@ done
 - [ ] 协议 major 不匹配 / `minHostApi` 过高 → Disabled 且显示原因，不崩溃。
 - [ ] 插件 `host.http` 访问白名单外域名或空白名单 → 归一为 parse 错误（无真实请求发出）。
 - [ ] `host.log` 前缀带插件 id；SECRET 只经 `host.crypto` 按名解析、不出现在 JS 堆；PASSWORD 登录值经 `p.config` 注入。
+
+## 6.1 内置真实 GTFS 示例（埃乌克公交，`io.allbus.gtfs.elk`）
+
+无需安装 zip；构建已内置 `assets/plugins/gtfs-elk/plugin.json`（纯声明式，零 JS）。
+
+- [ ] Settings → 后端列表出现「埃乌克公交（波兰）」；启用后准备卡片依次出现下载百分比 → 解析 → `Ready(... 线路 · ... 站 · ...)`。
+- [ ] 激活该后端；Home/Search 输入站名（波兰语，如 `Mrozy`）可搜到结果。
+- [ ] RouteDetail：线路 1 等线性线路显示去/回程两个方向（feed 无 direction_id/headsign，由 pattern 走向推断），站点表 seq 连续。
+- [ ] StationDetail：出现 `Eta.In` 实时分钟预测（GTFS-RT TripUpdate 仅给 stop_sequence 的形态）。
+- [ ] RouteDetail 实时区：有车时显示车辆标签与「N 站外」；变体 pattern 无法投影的车被跳过属预期。
+- [ ] Notices：feed 无 alerts → 空列表（不报错）。
+- [ ] 飞行模式后重启应用：静态索引与上次 RT 快照保留，页面不崩溃；恢复网络后下一轮轮询自愈。
+- [ ] Settings 卡片重启后重新命中快照（冷启动 <1s，不重复下载静态包）。
 
 ## 7. 验收产物
 

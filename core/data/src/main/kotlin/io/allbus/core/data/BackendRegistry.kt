@@ -43,8 +43,12 @@ class BackendRegistry(
     }
 
     /** 单一协商入口(states 与 active 共用;含准备态透传,docs/gtfs-native.md §6.2)。 */
-    private fun stateOf(b: TransitBackend): BackendState =
-        Negotiation.negotiate(b.manifest, preparation = (b as? PreparationReporter)?.preparation())
+    private fun stateOf(b: TransitBackend): BackendState {
+        // 预协商失败的原生占位后端:展示具体原因(声明校验错误),而非泛化能力错误
+        val disabledReason = (b as? ManifestOnlyBackend)?.disabledReason
+        if (disabledReason != null) return BackendState.Disabled(b.manifest.id, disabledReason)
+        return Negotiation.negotiate(b.manifest, preparation = (b as? PreparationReporter)?.preparation())
+    }
 
     /** 全部后端协商状态(供设置页:Active(manifest, granted, preparation?) / Disabled(reason))。 */
     suspend fun states(): List<BackendState> =
