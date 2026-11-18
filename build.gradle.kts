@@ -13,4 +13,7 @@ plugins {
     alias(libs.plugins.aboutLib) apply false
     alias(libs.plugins.detekt) apply false
     alias(libs.plugins.ktlint) apply false
+    alias(libs.plugins.paparazzi) apply false
+    alias(libs.plugins.roborazzi) apply false
+    alias(libs.plugins.screenshot) apply false
 }

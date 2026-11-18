@@ -45,7 +45,7 @@ GTFS/GTFS-RT 成为宿主**原生支持的协议族**：插件包 = 一个只有
   2. `PluginManifestParser` 硬编码 `engine = EngineKind.QUICKJS`、`entry` 强制校验为 .js——`EngineKind.NATIVE` 是死枚举；`PluginPackages.read` 无条件要求 `manifest.entry` 存在于包内（`PluginPackage.kt`），只有 plugin.json 的 zip 会被拒。
 - **沙箱事实**：QuickJS 无 zip/protobuf/CSV/定时器；`host.http` 返回 String body——JS 插件物理上不可能自行解析 GTFS。GTFS 机构的动态鉴权也因此**没有 JS 插件退路**，这是钩子进 v1 的根本理由。
 - **规模事实**：GTFS 静态包 5–50MB zip（中等城市）到 100MB+（MBTA，约 400 万行 `stop_times`）；GTFS-RT .pb 每 feed 1–10MB、按 10–15s 轮询；有的机构合并三类实体进单一 FeedMessage（TransLink），有的要 key（header 或 query 参数；MTA 形态 = 静态 keyed、RT 免 key）。
-- **纪律**：错误是值；时间归宿主（后端只产快照、无定时器、协程取消可传播）；测试 JVM-only（禁 Robolectric/模拟器/公网，`:fixtures` 唯一事实源）；工具链冻结（Kotlin 2.4.20 / JVM 17 / Ktor 2.3.13 / minSdk 24 + desugar）；Android 端零新增第三方依赖（手写 wire 解码，不引 protobuf-java）。
+- **纪律**：错误是值；时间归宿主（后端只产快照、无定时器、协程取消可传播）；测试 JVM-only（禁模拟器/公网，`:fixtures` 唯一事实源；本机无模拟器，须 JVM 本地可跑）；工具链冻结（Kotlin 2.4.20 / JVM 17 / Ktor 2.3.13 / minSdk 24 + desugar）；Android 端零新增第三方依赖（手写 wire 解码，不引 protobuf-java）。
 - **服务端已定映射决策延续**（分支文档 §6/§7）：方向来自 `direction_id`；routeDetail 站点 = 众数 trip pattern；RT 过期 → 线路实时报错、到站降级时刻表。
 
 ## 4. 总体架构与接缝
@@ -462,7 +462,7 @@ allbus.gtfsAuth({
 
 依赖方向：`gtfs → model`；`backend → model`；`plugin-engine → backend + gtfs`；`data → backend`；`devserver → gtfs + backend`。无环。`:core:gtfs` 不依赖 Ktor/Android/QuickJS/kotlinx-serialization 任何一方（KMP 门保持敞开）。
 
-## 13. 测试面（接口即测试面；JUnit4 + coroutines-test 虚拟时间 + Turbine + Ktor MockEngine；禁公网/Robolectric）
+## 13. 测试面（接口即测试面；JUnit4 + coroutines-test 虚拟时间 + Turbine + Ktor MockEngine；禁公网，JVM 本地可跑）
 
 | 测试 | 钉子 |
 |---|---|

@@ -199,7 +199,7 @@ fun SearchScreen(
 }
 
 @Composable
-private fun SearchListItem(
+internal fun SearchListItem(
     item: SearchResultItem,
     onNavigateRoute: (RouteSummary) -> Unit,
     onNavigateStop: (StopSummary) -> Unit,
@@ -326,7 +326,7 @@ private fun SearchListItemPreview() {
 }
 
 @Composable
-private fun HistoryChip(
+internal fun HistoryChip(
     entry: HistoryEntry,
     editMode: Boolean,
     onClick: () -> Unit,

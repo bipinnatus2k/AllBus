@@ -253,7 +253,7 @@ Repository：Search（目录缓存+过滤）/ Stop / Notice（PagingSource 5 行
 
 ## 13. TDD 纪律与测试清单
 
-栈：JUnit4 + kotlinx-coroutines-test（虚拟时间）+ Turbine + Ktor MockEngine(客户端)/testApplication(服务器) + koin-test + workmanager-testing。禁 Robolectric。androidTest（Compose UI/Room DAO/Glance）写好、他机执行。
+栈：JUnit4 + kotlinx-coroutines-test（虚拟时间）+ Turbine + Ktor MockEngine(客户端)/testApplication(服务器) + koin-test + workmanager-testing。本机无模拟器（禁嵌套虚拟化的 VM）：测试须 JVM 本地可跑——Robolectric 允许用于 JVM 功能测试与截图底座（Roborazzi），唯一边界是不涉及模拟器；androidTest（Compose UI/Room DAO/Glance）写好、他机执行。截图回归三件套（Paparazzi/Roborazzi/Preview Screenshot Testing，JVM 免设备）用法见 docs/screenshot-testing.md。
 
 逐模块清单：
 - model：EtaSpec、StopOnRouteSpec（seq 严格递增）、TransitErrorSpec（可重试分类）、RealtimeSpec。

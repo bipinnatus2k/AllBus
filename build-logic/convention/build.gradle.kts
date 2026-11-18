@@ -12,6 +12,10 @@ dependencies {
     // 静态分析约定插件(allbus.quality)的运行时
     implementation(libs.detekt.gradlePlugin)
     implementation(libs.ktlint.gradlePlugin)
+    // 截图测试约定插件(allbus.screenshots)的运行时:paparazzi / roborazzi / preview 截图
+    implementation(libs.paparazzi.gradlePlugin)
+    implementation(libs.roborazzi.gradlePlugin)
+    implementation(libs.screenshot.gradlePlugin)
 }
 
 // 类实现约定插件(NiA 风格):预编译脚本插件无法使用 version catalog 访问器,故弃用。
@@ -32,6 +36,10 @@ gradlePlugin {
         register("allbus.quality") {
             id = "allbus.quality"
             implementationClass = "io.allbus.buildlogic.QualityConventionPlugin"
+        }
+        register("allbus.screenshots") {
+            id = "allbus.screenshots"
+            implementationClass = "io.allbus.buildlogic.ScreenshotTestingConventionPlugin"
         }
     }
 }

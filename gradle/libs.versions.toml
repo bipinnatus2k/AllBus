@@ -47,6 +47,15 @@ detekt = "2.0.0-alpha.6"
 composeRulesDetekt = "0.6.8"
 ktlint = "1.8.0"
 ktlintGradle = "14.2.0"
+# 截图测试三件套(2026-11):
+#   paparazzi 2.0.0-alpha05.1 首个支持 AGP 9(#2114 修复 BaseExtension),9.4.1 未获官方验证需实测;
+#   roborazzi 1.79.0 官方支持 AGP 9.x/Gradle 9.x;robolectric 4.18 支持 SDK 37(仅作金标准底座,禁作功能测试);
+#   screenshot 测试插件 0.0.1-alpha16 走经典插件路径(host-side 渲染 @Preview,无需设备;新版 test-suites
+#   路线要求 AGP 9.5+,与 AGP 9.4.1 冻结冲突,暂不采用)。
+paparazzi = "2.0.0-alpha05.1"
+roborazzi = "1.79.0"
+robolectric = "4.18.1"
+screenshotTest = "0.0.1-alpha16"
 [libraries]
 aboutlibraries-compose = { module = "com.mikepenz:aboutlibraries-compose", version.ref = "latestAboutLibsRelease" }
 aboutlibraries-core = { module = "com.mikepenz:aboutlibraries-core", version.ref = "latestAboutLibsRelease" }
@@ -130,6 +139,14 @@ detekt-gradlePlugin = { module = "dev.detekt:detekt-gradle-plugin", version.ref 
 ktlint-gradlePlugin = { module = "org.jlleitschuh.gradle:ktlint-gradle", version.ref = "ktlintGradle" }
 # Compose 专用 Detekt 规则集(注入所有模块;非 Compose 模块规则自然空转)
 detekt-rules-compose = { module = "io.nlopez.compose.rules:detekt", version.ref = "composeRulesDetekt" }
+# 截图测试(allbus.screenshots 约定插件注入;gradlePlugin 三项仅供 build-logic classpath)
+paparazzi-gradlePlugin = { module = "app.cash.paparazzi:paparazzi-gradle-plugin", version.ref = "paparazzi" }
+roborazzi-gradlePlugin = { module = "io.github.takahirom.roborazzi:roborazzi-gradle-plugin", version.ref = "roborazzi" }
+roborazzi-core = { module = "io.github.takahirom.roborazzi:roborazzi", version.ref = "roborazzi" }
+roborazzi-compose = { module = "io.github.takahirom.roborazzi:roborazzi-compose", version.ref = "roborazzi" }
+robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+screenshot-validation-api = { module = "com.android.tools.screenshot:screenshot-validation-api", version.ref = "screenshotTest" }
+screenshot-gradlePlugin = { module = "com.android.compose.screenshot:com.android.compose.screenshot.gradle.plugin", version.ref = "screenshotTest" }
 androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
 material = { group = "com.google.android.material", name = "material", version.ref = "material" }
 [plugins]
@@ -143,3 +160,6 @@ ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 aboutLib = { id = "com.mikepenz.aboutlibraries.plugin" , version.ref = "latestAboutLibsRelease"}
 detekt = { id = "dev.detekt", version.ref = "detekt" }
 ktlint = { id = "org.jlleitschuh.gradle.ktlint", version.ref = "ktlintGradle" }
+paparazzi = { id = "app.cash.paparazzi", version.ref = "paparazzi" }
+roborazzi = { id = "io.github.takahirom.roborazzi", version.ref = "roborazzi" }
+screenshot = { id = "com.android.compose.screenshot", version.ref = "screenshotTest" }

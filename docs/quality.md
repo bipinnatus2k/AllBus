@@ -45,6 +45,10 @@
 # 类型解析会额外启用一批规则(如 UseRequire/RedundantSuspendModifier),默认门禁不包含;
 # 需要更严格审查时再运行。
 ./gradlew detektMain detektDebug
+
+# 截图金标准回归(已接入 allbus.screenshots 的模块;screenshotTest 源集的 detekt
+# 子任务已含在上面的 detekt 里。用法详见 docs/screenshot-testing.md)
+./gradlew verifyPaparazziDebug verifyRoborazziDebug validateDebugScreenshotTest
 ```
 
 报告位置:各模块 `build/reports/detekt/`(xml/html/md/sarif)与 `build/reports/ktlint/`(txt)。
