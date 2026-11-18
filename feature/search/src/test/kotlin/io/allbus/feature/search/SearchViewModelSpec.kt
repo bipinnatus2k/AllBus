@@ -18,6 +18,7 @@ import io.allbus.core.database.SearchHistoryDao
 import io.allbus.core.database.SearchHistoryEntity
 import io.allbus.core.model.Capability
 import io.allbus.core.model.RouteSummary
+import io.allbus.core.model.StopSummary
 import io.allbus.core.model.TransitOutcome
 import io.allbus.core.testing.FakeBackend
 import io.allbus.core.testing.fakeManifest
@@ -83,7 +84,10 @@ class SearchViewModelSpec {
             var ready = awaitItem()
             while (ready.searching) ready = awaitItem()
             assertEquals("1", ready.query)
-            assertEquals(listOf("1路", "10路"), ready.results.map(RouteSummary::name))
+            assertEquals(
+                listOf("1路", "10路"),
+                ready.results.filterIsInstance<SearchResultItem.Route>().map { it.summary.name },
+            )
             assertTrue(!ready.searching)
             cancelAndIgnoreRemainingEvents()
         }
@@ -108,6 +112,28 @@ class SearchViewModelSpec {
         assertEquals("route", recorded.kind)
         assertEquals("7", recorded.refId)
         assertEquals(42L, recorded.ts)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `selecting stop records history and emits navigation event`() = runTest(dispatcher) {
+        val fake = FakeBackend(fakeManifest(capabilities = setOf(Capability.STOP_SEARCH)))
+        val dao = FakeSearchHistoryDao()
+        val vm = SearchViewModel(SearchRepository(client(fake)), HistoryRepository(dao, FakeBrowseHistoryDao(), clock = { 99L }))
+        val stop = StopSummary(io.allbus.core.model.StopId("s-7"), "中心站")
+
+        vm.events.test {
+            vm.onStopSelected(stop)
+            assertEquals(SearchEvent.NavigateStop(stop), awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+        advanceUntilIdle()
+
+        val recorded = dao.items.single()
+        assertEquals("stop", recorded.kind)
+        assertEquals("s-7", recorded.refId)
+        assertEquals("中心站", recorded.name)
+        assertEquals(99L, recorded.ts)
         vm.viewModelScope.cancel()
     }
 

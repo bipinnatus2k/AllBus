@@ -6,9 +6,12 @@ import io.allbus.core.data.HistoryEntry
 import io.allbus.core.data.HistoryRepository
 import io.allbus.core.data.SearchRepository
 import io.allbus.core.model.RouteSummary
+import io.allbus.core.model.StopSummary
 import io.allbus.core.model.TransitError
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -22,10 +25,15 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+sealed interface SearchResultItem {
+    data class Route(val summary: RouteSummary) : SearchResultItem
+    data class Stop(val summary: StopSummary) : SearchResultItem
+}
+
 /** 搜索屏状态(docs/architecture.md §12)。 */
 data class SearchUiState(
     val query: String = "",
-    val results: List<RouteSummary> = emptyList(),
+    val results: List<SearchResultItem> = emptyList(),
     val history: List<HistoryEntry> = emptyList(),
     val searching: Boolean = false,
     val error: TransitError? = null,
@@ -33,6 +41,7 @@ data class SearchUiState(
 
 sealed interface SearchEvent {
     data class NavigateRoute(val route: RouteSummary) : SearchEvent
+    data class NavigateStop(val stop: StopSummary) : SearchEvent
 }
 
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
@@ -55,14 +64,28 @@ class SearchViewModel(
                     emit(SearchUiState(query = q))
                 } else {
                     emit(SearchUiState(query = q, searching = true))
-                    val outcome = search.searchRoutes(q)
-                    if (outcome.getOrNull() != null) history.recordSearchQuery(q.trim())
+                    val (routeOutcome, stopOutcome) = coroutineScope {
+                        val routes = async { search.searchRoutes(q) }
+                        val stops = async { search.searchStops(q) }
+                        routes.await() to stops.await()
+                    }
+                    if (routeOutcome.getOrNull() != null || stopOutcome.getOrNull() != null) {
+                        history.recordSearchQuery(q.trim())
+                    }
+                    val items = buildList {
+                        routeOutcome.getOrNull().orEmpty().forEach { add(SearchResultItem.Route(it)) }
+                        stopOutcome.getOrNull().orEmpty().forEach { add(SearchResultItem.Stop(it)) }
+                    }
+                    val error = when {
+                        items.isNotEmpty() -> null
+                        else -> routeOutcome.errorOrNull() ?: stopOutcome.errorOrNull()
+                    }
                     emit(
                         SearchUiState(
                             query = q,
-                            results = outcome.getOrNull().orEmpty(),
+                            results = items,
                             searching = false,
-                            error = outcome.errorOrNull(),
+                            error = error,
                         ),
                     )
                 }
@@ -87,6 +110,11 @@ class SearchViewModel(
     fun onRouteSelected(route: RouteSummary) {
         viewModelScope.launch { history.recordSearchRoute(route) }
         event.tryEmit(SearchEvent.NavigateRoute(route))
+    }
+
+    fun onStopSelected(stop: StopSummary) {
+        viewModelScope.launch { history.recordSearchStop(stop) }
+        event.tryEmit(SearchEvent.NavigateStop(stop))
     }
 
     fun deleteHistory(entry: HistoryEntry) {

@@ -33,28 +33,28 @@ class HistoryRepository(
     suspend fun recordSearchQuery(query: String) {
         val q = query.trim()
         if (q.isEmpty()) return
-        searchDao.deleteByRef("query", q)
-        searchDao.insert(SearchHistoryEntity(kind = "query", refId = q, name = q, ts = clock()))
+        searchDao.deleteByRef(HistoryKind.QUERY.raw, q)
+        searchDao.insert(SearchHistoryEntity(kind = HistoryKind.QUERY.raw, refId = q, name = q, ts = clock()))
     }
 
     suspend fun recordSearchRoute(route: RouteSummary) {
-        searchDao.deleteByRef("route", route.id.raw)
-        searchDao.insert(SearchHistoryEntity(kind = "route", refId = route.id.raw, name = route.name, ts = clock()))
+        searchDao.deleteByRef(HistoryKind.ROUTE.raw, route.id.raw)
+        searchDao.insert(SearchHistoryEntity(kind = HistoryKind.ROUTE.raw, refId = route.id.raw, name = route.name, ts = clock()))
     }
 
     suspend fun recordSearchStop(stop: StopSummary) {
-        searchDao.deleteByRef("stop", stop.id.raw)
-        searchDao.insert(SearchHistoryEntity(kind = "stop", refId = stop.id.raw, name = stop.name, ts = clock()))
+        searchDao.deleteByRef(HistoryKind.STOP.raw, stop.id.raw)
+        searchDao.insert(SearchHistoryEntity(kind = HistoryKind.STOP.raw, refId = stop.id.raw, name = stop.name, ts = clock()))
     }
 
     suspend fun recordBrowseRoute(route: RouteSummary) {
-        browseDao.deleteByRef("route", route.id.raw)
-        browseDao.insert(BrowseHistoryEntity(kind = "route", refId = route.id.raw, name = route.name, ts = clock()))
+        browseDao.deleteByRef(HistoryKind.ROUTE.raw, route.id.raw)
+        browseDao.insert(BrowseHistoryEntity(kind = HistoryKind.ROUTE.raw, refId = route.id.raw, name = route.name, ts = clock()))
     }
 
     suspend fun recordBrowseStop(stop: StopSummary) {
-        browseDao.deleteByRef("stop", stop.id.raw)
-        browseDao.insert(BrowseHistoryEntity(kind = "stop", refId = stop.id.raw, name = stop.name, ts = clock()))
+        browseDao.deleteByRef(HistoryKind.STOP.raw, stop.id.raw)
+        browseDao.insert(BrowseHistoryEntity(kind = HistoryKind.STOP.raw, refId = stop.id.raw, name = stop.name, ts = clock()))
     }
 
     suspend fun deleteSearchEntry(entry: HistoryEntry) {
@@ -77,16 +77,28 @@ class HistoryRepository(
     suspend fun clear() = clearBrowseHistory()
 }
 
+enum class HistoryKind(val raw: String) {
+    ROUTE("route"),
+    STOP("stop"),
+    QUERY("query");
+
+    companion object {
+        fun fromRaw(raw: String): HistoryKind =
+            entries.firstOrNull { it.raw == raw }
+                ?: error("Unknown history kind: $raw")
+    }
+}
+
 data class HistoryEntry(
     val id: Long = 0,
-    val kind: String,
+    val kind: HistoryKind,
     val refId: String?,
     val name: String,
 )
 
-private fun SearchHistoryEntity.toEntry() = HistoryEntry(id, kind, refId, name)
+private fun SearchHistoryEntity.toEntry() = HistoryEntry(id, HistoryKind.fromRaw(kind), refId, name)
 
-private fun BrowseHistoryEntity.toEntry() = HistoryEntry(id, kind, refId, name)
+private fun BrowseHistoryEntity.toEntry() = HistoryEntry(id, HistoryKind.fromRaw(kind), refId, name)
 
 /** 收藏(线路/站点)。 */
 class FavoriteRepository(private val dao: FavoriteDao, private val clock: () -> Long = { System.currentTimeMillis() }) {

@@ -34,6 +34,7 @@ import io.allbus.core.component.layout.ProvideTopBarConfig
 import io.allbus.core.component.layout.TopBarConfig
 import io.allbus.core.data.FavoriteEntry
 import io.allbus.core.data.HistoryEntry
+import io.allbus.core.data.HistoryKind
 import io.allbus.core.designsystem.semantic.EmptyState
 
 private enum class HomePanel { HISTORY, FAVORITES, NEARBY }
@@ -240,17 +241,17 @@ private fun HistoryEntry.toHomeItem(
     onNavigateStop: (String) -> Unit,
 ): HomeItem {
     val subtitle = when (kind) {
-        "route" -> stringResource(R.string.search_kind_route)
-        "stop" -> stringResource(R.string.search_kind_stop)
-        else -> stringResource(R.string.search_kind_query)
+        HistoryKind.ROUTE -> stringResource(R.string.search_kind_route)
+        HistoryKind.STOP -> stringResource(R.string.search_kind_stop)
+        HistoryKind.QUERY -> stringResource(R.string.search_kind_query)
     }
     val onClick = when (kind) {
-        "route" -> refId?.let { id -> { onNavigateRoute(id, name) } }
-        "stop" -> refId?.let { id -> { onNavigateStop(id) } }
-        else -> null
+        HistoryKind.ROUTE -> refId?.let { id -> { onNavigateRoute(id, name) } }
+        HistoryKind.STOP -> refId?.let { id -> { onNavigateStop(id) } }
+        HistoryKind.QUERY -> null
     }
     return HomeItem(
-        key = "history:${id}:$kind:${refId ?: name}",
+        key = "history:$id:${kind.raw}:${refId ?: name}",
         title = name,
         subtitle = subtitle,
         status = "—",

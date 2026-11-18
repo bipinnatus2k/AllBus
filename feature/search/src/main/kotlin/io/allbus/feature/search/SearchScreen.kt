@@ -2,53 +2,35 @@ package io.allbus.feature.search
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.fastForEach
+import androidx.constraintlayout.compose.ConstraintLayout
+import androidx.constraintlayout.compose.Dimension
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.allbus.core.component.layout.ProvideTopBarConfig
 import io.allbus.core.component.layout.TopBarConfig
+import io.allbus.core.component.text.SearchTextField
 import io.allbus.core.data.HistoryEntry
-import io.allbus.core.designsystem.semantic.ErrorState
-import io.allbus.core.designsystem.semantic.errorText
+import io.allbus.core.data.HistoryKind
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.RouteSummary
+import io.allbus.core.model.StopId
+import io.allbus.core.model.StopSummary
 
 /**
  * 搜索屏:防抖过滤目录 + 搜索历史(docs/architecture.md §12)。
@@ -61,91 +43,102 @@ fun SearchScreen(
     viewModel: SearchViewModel,
 ) {
     ProvideTopBarConfig(TopBarConfig(title = stringResource(R.string.search_title)))
-    val state by viewModel.state.collectAsStateWithLifecycle()
-    var editMode by rememberSaveable { mutableStateOf(false) }
-    var expanded by rememberSaveable { mutableStateOf(false) }
-
     LaunchedEffect(Unit) {
         viewModel.events.collect { e ->
             when (e) {
                 is SearchEvent.NavigateRoute -> onNavigateRoute(e.route)
+                is SearchEvent.NavigateStop -> onNavigateStop(e.stop.id.raw)
             }
         }
     }
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    var editMode by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(state.history.isEmpty()) {
         if (state.history.isEmpty()) editMode = false
     }
 
     Column(Modifier.fillMaxSize()) {
-        OutlinedTextField(
+        SearchTextField(
             value = state.query,
             onValueChange = viewModel::onQueryChange,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp)
                 .testTag("search/input"),
-            placeholder = { Text(stringResource(R.string.search_hint)) },
-            singleLine = true,
+            placeholderText = stringResource(R.string.search_hint),
         )
         if (state.searching) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
         }
-        state.error?.let { err ->
-            ErrorState(message = errorText(err), onRetry = null)
-        }
+//        state.error?.let { err ->
+//            ErrorState(message = errorText(err), onRetry = null)
+//        }
+        var expanded by rememberSaveable { mutableStateOf(false) }
         LazyColumn(Modifier.fillMaxSize()) {
-            if (state.history.isNotEmpty()) {
-                item(key = "history_header") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            stringResource(R.string.search_history),
-                            style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (editMode) {
-                            TextButton(onClick = {
-                                viewModel.clearHistory()
-                                editMode = false
-                            }) {
-                                Text(stringResource(R.string.search_delete_all))
-                            }
-                            TextButton(onClick = { editMode = false }) {
-                                Text(stringResource(R.string.search_done))
-                            }
-                        } else {
-                            IconButton(onClick = { editMode = true }) {
-                                Icon(
-                                    imageVector = Icons.Filled.Delete,
-                                    contentDescription = stringResource(R.string.search_delete_all),
-                                )
+            if (state.query.isEmpty()) {
+                if (state.history.isNotEmpty()) {
+
+                    item(key = "history_header") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                stringResource(R.string.search_history),
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (editMode) {
+                                TextButton(onClick = {
+                                    viewModel.clearHistory()
+                                    editMode = false
+                                }) {
+                                    Text(stringResource(R.string.search_delete_all))
+                                }
+                                TextButton(onClick = { editMode = false }) {
+                                    Text(stringResource(R.string.search_done))
+                                }
+                            } else {
+                                if (state.history.size > 4) {
+                                    TextButton(onClick = { expanded = !expanded }) {
+                                        Text(
+                                            stringResource(
+                                                if (expanded) R.string.search_collapse else R.string.search_expand,
+                                            ),
+                                        )
+                                    }
+                                }
+                                IconButton(onClick = { editMode = true }) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Delete,
+                                        contentDescription = stringResource(R.string.search_delete_all),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
                     }
-                }
-                item(key = "history_chips") {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                    item(key = "history_chips") {
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            maxLines = if (expanded || editMode) Int.MAX_VALUE else 2,
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                            maxLines = if (expanded || editMode) 10 else 2,
                         ) {
-                            state.history.forEach { entry ->
+                            state.history.fastForEach { entry ->
                                 HistoryChip(
                                     entry = entry,
                                     editMode = editMode,
                                     onClick = {
                                         when (entry.kind) {
-                                            "route" -> entry.refId?.let { id ->
+                                            HistoryKind.ROUTE -> entry.refId?.let { id ->
                                                 viewModel.onRouteSelected(RouteSummary(RouteId(id), entry.name))
                                             }
-                                            "stop" -> entry.refId?.let(onNavigateStop)
-                                            "query" -> viewModel.onQueryChange(entry.name)
+
+                                            HistoryKind.STOP -> entry.refId?.let(onNavigateStop)
+                                            HistoryKind.QUERY -> viewModel.onQueryChange(entry.name)
                                         }
                                     },
                                     onLongClick = { editMode = true },
@@ -153,47 +146,155 @@ fun SearchScreen(
                                 )
                             }
                         }
-                        if (!editMode && state.history.size > 4) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                TextButton(onClick = { expanded = !expanded }) {
-                                    Text(
-                                        stringResource(
-                                            if (expanded) R.string.search_collapse else R.string.search_expand,
-                                        ),
-                                    )
-                                }
-                            }
-                        } else {
-                            Spacer(Modifier.height(4.dp))
-                        }
                     }
                 }
             }
-            items(state.results, key = { it.id.raw }) { route ->
-                Card(
-                    onClick = { viewModel.onRouteSelected(route) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
-                        .testTag("search/result"),
-                ) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text(route.name, style = MaterialTheme.typography.titleMedium)
-                        route.longName?.let {
-                            Text(
-                                it,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+            items(
+                state.results,
+                key = { item ->
+                    when (item) {
+                        is SearchResultItem.Route -> "route:${item.summary.id.raw}"
+                        is SearchResultItem.Stop -> "stop:${item.summary.id.raw}"
                     }
-                }
+                },
+            ) { item ->
+                SearchListItem(
+                    item = item,
+                    onNavigateRoute = viewModel::onRouteSelected,
+                    onNavigateStop = viewModel::onStopSelected,
+                )
             }
         }
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SearchListItem(
+    modifier: Modifier = Modifier,
+    item: SearchResultItem,
+    onNavigateRoute: (RouteSummary) -> Unit,
+    onNavigateStop: (StopSummary) -> Unit,
+) {
+    val (leadingIcon, title, subtitle, onClick) = when (item) {
+        is SearchResultItem.Route -> SearchListItemContent(
+            leadingIcon = Icons.Default.Route,
+            title = item.summary.name,
+            subtitle = item.summary.longName ?: stringResource(R.string.search_kind_route),
+            onClick = { onNavigateRoute(item.summary) },
+        )
+
+        is SearchResultItem.Stop -> SearchListItemContent(
+            leadingIcon = Icons.Filled.Place,
+            title = item.summary.name,
+            subtitle = stringResource(R.string.search_kind_stop),
+            onClick = { onNavigateStop(item.summary) },
+        )
+    }
+
+    Card(
+        onClick = onClick,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .testTag("search/result"),
+    ) {
+        ConstraintLayout(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+        ) {
+            val (leadingRef, labelRef, descRef, trailingRef) = createRefs()
+
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.constrainAs(labelRef) {
+                    start.linkTo(leadingRef.end, 12.dp)
+                    top.linkTo(parent.top)
+                    end.linkTo(trailingRef.start, 12.dp)
+                    width = Dimension.fillToConstraints
+                },
+            )
+
+            Icon(
+                imageVector = leadingIcon,
+                contentDescription = null,
+                modifier = Modifier.constrainAs(leadingRef) {
+                    start.linkTo(parent.start)
+                    top.linkTo(labelRef.top)
+                    bottom.linkTo(labelRef.bottom)
+                    height = Dimension.fillToConstraints
+                    width = Dimension.ratio("1:1")
+                },
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            if (subtitle.isNotBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.constrainAs(descRef) {
+                        start.linkTo(labelRef.start)
+                        top.linkTo(labelRef.bottom, 4.dp)
+                        end.linkTo(trailingRef.start, 12.dp)
+                        bottom.linkTo(parent.bottom)
+                        width = Dimension.fillToConstraints
+                    },
+                )
+            }
+
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                modifier = Modifier.constrainAs(trailingRef) {
+                    end.linkTo(parent.end)
+                    top.linkTo(labelRef.top)
+                    bottom.linkTo(if (subtitle.isNotBlank()) descRef.bottom else labelRef.bottom)
+                },
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+private data class SearchListItemContent(
+    val leadingIcon: androidx.compose.ui.graphics.vector.ImageVector,
+    val title: String,
+    val subtitle: String,
+    val onClick: () -> Unit,
+)
+
+@Preview
+@Composable
+fun SearchListItemPreview() {
+    MaterialTheme {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SearchListItem(
+                item = SearchResultItem.Route(
+                    RouteSummary(
+                        id = RouteId("mock-route"),
+                        name = "1路",
+                        longName = "火车站—科技园",
+                    ),
+                ),
+                onNavigateRoute = {},
+                onNavigateStop = {},
+            )
+            SearchListItem(
+                item = SearchResultItem.Stop(
+                    StopSummary(
+                        id = StopId("mock-stop"),
+                        name = "人民广场",
+                    ),
+                ),
+                onNavigateRoute = {},
+                onNavigateStop = {},
+            )
+        }
+    }
+}
+
 @Composable
 private fun HistoryChip(
     entry: HistoryEntry,
@@ -203,13 +304,13 @@ private fun HistoryChip(
     onDelete: () -> Unit,
 ) {
     val leading: (@Composable () -> Unit)? = when (entry.kind) {
-        "route" -> {
+        HistoryKind.ROUTE -> {
             { Icon(Icons.Filled.Star, contentDescription = null, modifier = Modifier.size(AssistChipDefaults.IconSize)) }
         }
-        "stop" -> {
+        HistoryKind.STOP -> {
             { Icon(Icons.Filled.Info, contentDescription = null, modifier = Modifier.size(AssistChipDefaults.IconSize)) }
         }
-        else -> null
+        HistoryKind.QUERY -> null
     }
     val trailing: (@Composable () -> Unit)? = if (editMode) {
         {
@@ -224,6 +325,7 @@ private fun HistoryChip(
         label = { Text(entry.name, maxLines = 1) },
         leadingIcon = leading,
         trailingIcon = trailing,
+        shape = CircleShape,
         modifier = Modifier.combinedClickable(
             onClick = { if (!editMode) onClick() },
             onLongClick = onLongClick,
