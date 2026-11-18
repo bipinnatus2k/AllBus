@@ -1,0 +1,156 @@
+# Detekt 2.0 项目规则覆盖。
+#
+# 分工:ktlint 负责格式(.editorconfig),Detekt 负责正确性/复杂度/Compose 语义。
+# Gradle 侧 buildUponDefaultConfig = true,因此这里只写与官方默认不同的项;
+# 未列出的规则沿用 detekt 2.0.0-alpha.6 默认配置。
+config:
+  validation: true
+  warningsAsErrors: false
+
+naming:
+  FunctionNaming:
+    # Compose 组件按 PascalCase 命名(Compose API Guidelines)
+    ignoreAnnotated: ['Composable']
+  TopLevelPropertyNaming:
+    # 同时接受 UPPER_SNAKE 与 Compose 推荐的 PascalCase 顶层常量
+    constantPattern: '[A-Z][A-Za-z0-9_]*'
+  MatchingDeclarationName:
+    # 允许同文件存在辅助声明;单类文件的文件名匹配由 ktlint standard:filename 负责
+    active: false
+
+complexity:
+  LongMethod:
+    # 导航 DSL / 协议解析等声明式函数适度放宽(默认 60)
+    allowedLines: 100
+  CyclomaticComplexMethod:
+    # 与 LongMethod 同步放宽;超限函数用 @Suppress 精确豁免
+    allowedComplexity: 20
+  LongParameterList:
+    # Compose 函数大量使用默认参数(官方建议)
+    ignoreDefaultParameters: true
+    allowedFunctionParameters: 8
+    allowedConstructorParameters: 8
+  TooManyFunctions:
+    # 数据仓库/协议编解码器按能力聚合函数
+    allowedFunctionsPerFile: 20
+    allowedFunctionsPerClass: 20
+    allowedFunctionsPerInterface: 20
+    allowedFunctionsPerObject: 20
+    allowedFunctionsPerEnum: 20
+
+style:
+  ReturnCount:
+    # Kotlin 卫语句(early return)是刻意风格,不视为缺陷
+    active: false
+  DestructuringDeclarationWithTooManyEntries:
+    maxDestructuringEntries: 5
+  MagicNumber:
+    # 交通协议/GTFS 字段常量密集;命名常量由 review 与测试保证
+    active: false
+  MaxLineLength:
+    # 行宽由 ktlint 的 max_line_length=140 统一检查,避免双份噪音
+    active: false
+  LoopWithTooManyJumpStatements:
+    # 逐行解析器(CSV/GTFS/Protobuf)常见多出口
+    active: false
+  ThrowsCount:
+    # 校验函数对每种非法输入抛出不同异常,属预期设计
+    active: false
+
+exceptions:
+  TooGenericExceptionCaught:
+    # 网络/插件沙箱边界需要捕获宽泛异常(取消、I/O、第三方运行时)
+    active: false
+
+# Compose 专用规则集(io.nlopez.compose.rules 0.6.8 默认配置)。
+# 内联的上游 floatingtabbar 代码在 Gradle 任务层整体排除,见 QualityConventionPlugin。
+Compose:
+  ComposableAnnotationNaming:
+    active: true
+  ComposableNaming:
+    active: true
+  ComposableNestingDepth:
+    active: false
+  ComposableParamOrder:
+    active: true
+  CompositionLocalAllowlist:
+    active: true
+    allowedCompositionLocals: LocalTopBarState
+  CompositionLocalNaming:
+    active: true
+  ConditionHoist:
+    active: true
+  ContentEmitterReturningValues:
+    active: true
+  ContentSlotReused:
+    active: true
+  ContentTrailingLambda:
+    active: true
+  DefaultsVisibility:
+    active: true
+  InvalidReadOnlyComposable:
+    active: true
+  LambdaParameterEventTrailing:
+    active: true
+  LambdaParameterInRestartableEffect:
+    active: true
+  Material2:
+    # 工程统一使用 Material3,禁止新增 Material2 依赖
+    active: true
+  MissingNonRestartableComposable:
+    active: true
+  MissingReadOnlyComposable:
+    active: true
+  ModifierClickableOrder:
+    active: true
+  ModifierComposed:
+    active: true
+  ModifierMissing:
+    active: true
+  ModifierNaming:
+    active: true
+  ModifierNotUsedAtRoot:
+    active: true
+  ModifierReused:
+    active: true
+  ModifierShouldBeForwardedToEveryBranch:
+    # 需要类型解析任务(detektMain / detekt<Variant>);普通 detekt 任务不执行
+    active: true
+  ModifierWithoutDefault:
+    active: true
+  MultipleEmitters:
+    active: true
+  MutableParams:
+    active: true
+  MutableStateAutoboxing:
+    active: true
+  MutableStateParam:
+    active: true
+  ParameterNaming:
+    active: true
+  PreviewAnnotationNaming:
+    active: true
+  PreviewNaming:
+    active: false
+  PreviewPublic:
+    active: true
+  RememberContentMissing:
+    active: true
+  RememberMissing:
+    active: true
+  StaleRememberUpdatedStateInRemember:
+    active: true
+  StateParam:
+    active: true
+  UnnecessaryComposable:
+    active: true
+  UnnecessaryLaunchedEffect:
+    active: true
+  UnstableCollections:
+    active: false
+  VarsWithoutStateBacking:
+    active: true
+  ViewModelForwarding:
+    active: true
+  ViewModelInjection:
+    active: true

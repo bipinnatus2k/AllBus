@@ -1,6 +1,6 @@
 # AllBus Android 架构设计说明
 
-> 状态：权威设计文档（2026-11-16 计划批准）。配套文档：[transit-api-v1.md](transit-api-v1.md)、[plugin-authoring.md](plugin-authoring.md)、[manual-e2e-checklist.md](manual-e2e-checklist.md)、[gtfs-native.md](gtfs-native.md)（原生协议族 allbus.gtfs/1）。
+> 状态：权威设计文档（2026-11-16 计划批准）。配套文档：[transit-api-v1.md](transit-api-v1.md)、[plugin-authoring.md](plugin-authoring.md)、[manual-e2e-checklist.md](manual-e2e-checklist.md)、[gtfs-native.md](gtfs-native.md)（原生协议族 allbus.gtfs/1）、[quality.md](quality.md)（Detekt/ktlint 质量门禁）。
 > 设计语言沿用 codebase-design 术语：module（模块）/ interface（接口=调用者必须知道的一切）/ seam（接缝）/ adapter（适配器）/ depth（接口处的杠杆）/ locality（变更局部性）。
 
 ## 0. 背景与目标

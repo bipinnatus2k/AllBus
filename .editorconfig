@@ -1,0 +1,29 @@
+# 全工程统一的编码与静态检查配置(ktlint 1.x 读取本文件)。
+# 根标记:子目录不再向上查找,保证 IDE 与命令行行为一致。
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+[*.{kt,kts}]
+# 本工程为 Android 工程,采用 Android Studio 代码风格(比 ktlint_official 更宽松,迁移成本低)
+ktlint_code_style = android_studio
+# 现有代码最长约 150 列;统一到 140,避免与 Detekt 的 120 重复且制造大量噪音。
+# 行宽由 ktlint 负责,Detekt 的 MaxLineLength 已在 detekt.yml 中关闭。
+max_line_length = 140
+# 保留现有的尾随逗号写法,避免 ktlintFormat 大规模删除逗号产生无意义 diff
+ij_kotlin_allow_trailing_comma = true
+ij_kotlin_allow_trailing_comma_on_call_site = true
+# Compose 组件按 PascalCase 命名(@Composable),ktlint 的 function-naming 默认只接受 camelCase
+ktlint_function_naming_ignore_when_annotated_with = Composable
+# 以下规则与工程既有风格冲突,显式关闭(而非让格式器大面积重排):
+# 1) 多行签名是刻意选择(参数多、可读性优先),不强制折叠成单行
+ktlint_standard_class-signature = disabled
+ktlint_standard_function-signature = disabled
+# 2) when 分支之间不强制空行(现有代码按语义分组)
+ktlint_standard_blank-line-between-when-conditions = disabled
