@@ -20,6 +20,8 @@ plugins {
     id("com.mikepenz.aboutlibraries.plugin")
     // 静态分析:Detekt(含 Compose 规则集)+ ktlint
     id("allbus.quality")
+    // 截图测试三件套(application 模块同样支持 screenshotTest 源集与 JVM 截图)
+    id("allbus.screenshots")
 }
 
 // :core:plugin-engine 是 JVM 模块,其 quickjs-kt GMM 依赖在 JVM 解析为 desktop 变体;

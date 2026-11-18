@@ -1,5 +1,6 @@
 plugins {
     id("allbus.android.feature")
+    id("allbus.screenshots")
 }
 
 android {

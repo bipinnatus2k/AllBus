@@ -5,6 +5,7 @@ plugins {
     alias(libs.plugins.kotlinSerialization)
     id("allbus.android.library")
     alias(libs.plugins.kotlinCompose)
+    id("allbus.screenshots")
 }
 
 android {

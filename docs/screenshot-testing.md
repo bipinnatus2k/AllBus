@@ -15,6 +15,10 @@
 三者均无需设备/模拟器。运行 HTML 报告:Paparazzi 见 `build/reports/paparazzi/`;
 Preview 工具见 `build/reports/screenshotTest/preview/{variant}/index.html`。
 
+> 2026-11-19 起全部 11 个 Compose 模块(:app、:widget、:core:designsystem、:core:component、
+> 7 个 :feature:*)均已接线;application 模块同样支持。上表的示范测试暂落在三个模块,
+> 其余模块写测试时零额外配置。
+
 > record 与 verify 不能在同一 Gradle 调用里同时执行(同一个 test 任务无法既录制又比对),分开跑。
 
 ## 接入示例

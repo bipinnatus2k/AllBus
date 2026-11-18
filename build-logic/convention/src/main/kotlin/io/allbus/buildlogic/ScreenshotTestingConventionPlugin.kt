@@ -1,5 +1,6 @@
 package io.allbus.buildlogic
 
+import com.android.build.api.dsl.ApplicationExtension
 import com.android.build.api.dsl.LibraryExtension
 import org.gradle.api.Plugin
 import org.gradle.api.Project
@@ -38,6 +39,13 @@ internal class ScreenshotTestingConventionPlugin : Plugin<Project> {
             extensions.configure<LibraryExtension>("android") {
                 experimentalProperties["android.experimental.enableScreenshotTest"] = true
                 // Robolectric 截图渲染需要合并后的资源与清单(含 ui-test-manifest 声明的测试 Activity)
+                testOptions.unitTests.isIncludeAndroidResources = true
+            }
+        }
+        // application 模块(:app)同样可写 screenshotTest 源集与 JVM 截图测试
+        pluginManager.withPlugin("com.android.application") {
+            extensions.configure<ApplicationExtension>("android") {
+                experimentalProperties["android.experimental.enableScreenshotTest"] = true
                 testOptions.unitTests.isIncludeAndroidResources = true
             }
         }
