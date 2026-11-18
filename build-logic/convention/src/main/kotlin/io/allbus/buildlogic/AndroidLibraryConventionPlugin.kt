@@ -18,6 +18,7 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
 internal class AndroidLibraryConventionPlugin : Plugin<Project> {
     override fun apply(target: Project) = with(target) {
         pluginManager.apply("com.android.library")
+        pluginManager.apply("allbus.quality")
 
         extensions.configure<LibraryExtension>("android") {
             compileSdk = 37

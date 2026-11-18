@@ -41,6 +41,12 @@ slf4jSimple = "2.0.17"
 splittiesSystemservices = "3.0.0"
 appcompat = "1.6.1"
 material = "1.10.0"
+# 静态分析(2026-11):detekt 2.0.0-alpha.6(官方兼容矩阵: Gradle 9.6.1 / Kotlin 2.4.10 / AGP 9.3.1),
+# Compose 规则集 0.6.3+ 明确要求 detekt 2.0.0-alpha.6;ktlint 1.8.0 已支持 Kotlin 2.4。
+detekt = "2.0.0-alpha.6"
+composeRulesDetekt = "0.6.8"
+ktlint = "1.8.0"
+ktlintGradle = "14.2.0"
 [libraries]
 aboutlibraries-compose = { module = "com.mikepenz:aboutlibraries-compose", version.ref = "latestAboutLibsRelease" }
 aboutlibraries-core = { module = "com.mikepenz:aboutlibraries-core", version.ref = "latestAboutLibsRelease" }
@@ -120,6 +126,10 @@ kotlin-gradlePlugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", ve
 compose-gradlePlugin = { module = "org.jetbrains.kotlin:compose-compiler-gradle-plugin", version.ref = "kotlin" }
 kotlin-serialization-gradlePlugin = { module = "org.jetbrains.kotlin:kotlin-serialization", version.ref = "kotlin" }
 ksp-gradlePlugin = { module = "com.google.devtools.ksp:symbol-processing-gradle-plugin", version.ref = "ksp" }
+detekt-gradlePlugin = { module = "dev.detekt:detekt-gradle-plugin", version.ref = "detekt" }
+ktlint-gradlePlugin = { module = "org.jlleitschuh.gradle:ktlint-gradle", version.ref = "ktlintGradle" }
+# Compose 专用 Detekt 规则集(注入所有模块;非 Compose 模块规则自然空转)
+detekt-rules-compose = { module = "io.nlopez.compose.rules:detekt", version.ref = "composeRulesDetekt" }
 androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
 material = { group = "com.google.android.material", name = "material", version.ref = "material" }
 [plugins]
@@ -131,3 +141,5 @@ kotlinCompose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kot
 kotlinSerialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin"}
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 aboutLib = { id = "com.mikepenz.aboutlibraries.plugin" , version.ref = "latestAboutLibsRelease"}
+detekt = { id = "dev.detekt", version.ref = "detekt" }
+ktlint = { id = "org.jlleitschuh.gradle.ktlint", version.ref = "ktlintGradle" }

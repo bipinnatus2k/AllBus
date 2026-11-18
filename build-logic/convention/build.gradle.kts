@@ -9,6 +9,9 @@ dependencies {
     implementation(libs.compose.gradlePlugin)
     implementation(libs.kotlin.serialization.gradlePlugin)
     implementation(libs.ksp.gradlePlugin)
+    // 静态分析约定插件(allbus.quality)的运行时
+    implementation(libs.detekt.gradlePlugin)
+    implementation(libs.ktlint.gradlePlugin)
 }
 
 // 类实现约定插件(NiA 风格):预编译脚本插件无法使用 version catalog 访问器,故弃用。
@@ -25,6 +28,10 @@ gradlePlugin {
         register("allbus.android.feature") {
             id = "allbus.android.feature"
             implementationClass = "io.allbus.buildlogic.AndroidFeatureConventionPlugin"
+        }
+        register("allbus.quality") {
+            id = "allbus.quality"
+            implementationClass = "io.allbus.buildlogic.QualityConventionPlugin"
         }
     }
 }

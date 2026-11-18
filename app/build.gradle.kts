@@ -1,4 +1,3 @@
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.io.File
 import java.util.Properties
 import org.gradle.api.DefaultTask
@@ -9,6 +8,7 @@ import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.TaskAction
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
 
 plugins {
@@ -18,6 +18,8 @@ plugins {
     // Compose 编译器插件(替代旧的 composeOptions.kotlinCompilerExtensionVersion)
     alias(libs.plugins.kotlinCompose)
     id("com.mikepenz.aboutlibraries.plugin")
+    // 静态分析:Detekt(含 Compose 规则集)+ ktlint
+    id("allbus.quality")
 }
 
 // :core:plugin-engine 是 JVM 模块,其 quickjs-kt GMM 依赖在 JVM 解析为 desktop 变体;

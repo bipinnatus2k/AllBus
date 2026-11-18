@@ -19,6 +19,7 @@ internal class KotlinJvmConventionPlugin : Plugin<Project> {
     override fun apply(target: Project) = with(target) {
         pluginManager.apply("org.jetbrains.kotlin.jvm")
         pluginManager.apply("java-library")
+        pluginManager.apply("allbus.quality")
 
         extensions.configure<JavaPluginExtension>("java") {
             sourceCompatibility = JavaVersion.VERSION_17
