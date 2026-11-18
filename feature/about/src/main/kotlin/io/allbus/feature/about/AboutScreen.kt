@@ -30,6 +30,7 @@ import io.allbus.core.component.image.AppIcon
 import io.allbus.core.component.layout.ProvideTopBarConfig
 import io.allbus.core.component.layout.TopBarConfig
 import io.allbus.core.component.text.CopiableText
+import io.allbus.core.component.util.PackageUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -74,7 +75,7 @@ fun AboutScreen(onNavigateUp: () -> Unit = {}) {
                 modifier = Modifier.padding(top = 16.dp),
             )
             CopiableText(
-                text = "Version ",
+                text = "Version ${PackageUtils.getVersionName(context)}(${PackageUtils.getLongVersionCode(context)})",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 5.dp)
