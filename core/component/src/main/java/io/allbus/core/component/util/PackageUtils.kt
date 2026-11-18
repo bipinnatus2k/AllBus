@@ -6,15 +6,12 @@ import androidx.core.content.pm.PackageInfoCompat
 
 object PackageUtils {
 
-    fun getLongVersionCode(context: Context): Long {
-        return PackageInfoCompat.getLongVersionCode(
-            context.packageManager.getPackageInfo(
-                context.packageName,
-                PackageManager.GET_CONFIGURATIONS
-            )
-        )
-
-    }
+    fun getLongVersionCode(context: Context): Long = PackageInfoCompat.getLongVersionCode(
+        context.packageManager.getPackageInfo(
+            context.packageName,
+            PackageManager.GET_CONFIGURATIONS,
+        ),
+    )
 
     fun getVersionName(context: Context): String? {
         val info = context.packageManager

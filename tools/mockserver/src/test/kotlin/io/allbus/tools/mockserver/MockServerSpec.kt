@@ -13,8 +13,8 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.testApplication
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
@@ -172,7 +172,8 @@ class MockServerSpec {
     @Test
     fun `合同_realtime与arrivals与notices经codec解码`() = serve { client ->
         val rt = codec.routeRealtime(
-            client.enveloped("/v1/routes/r-101/realtime?direction=r-101.outbound"), "mockserver",
+            client.enveloped("/v1/routes/r-101/realtime?direction=r-101.outbound"),
+            "mockserver",
         ).getOrNull()!!
         assertEquals(4, rt.vehicles.size)
 

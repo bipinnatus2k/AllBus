@@ -89,18 +89,16 @@ fun AppScaffold(
     containerColor: Color = MaterialTheme.colorScheme.background,
     contentColor: Color = contentColorFor(containerColor),
     contentWindowInsets: WindowInsets = ScaffoldDefaults.contentWindowInsets,
-    content: @Composable (PaddingValues) -> Unit
-) {
-    return Scaffold(
-        modifier = modifier,
-        topBar = topBar,
-        bottomBar = bottomBar,
-        snackbarHost = snackBarHost,
-        floatingActionButton = floatingActionButton,
-        floatingActionButtonPosition = floatingActionButtonPosition,
-        containerColor = containerColor,
-        contentColor = contentColor,
-        contentWindowInsets = contentWindowInsets,
-        content = content
-    )
-}
+    content: @Composable (PaddingValues) -> Unit,
+) = Scaffold(
+    modifier = modifier,
+    topBar = topBar,
+    bottomBar = bottomBar,
+    snackbarHost = snackBarHost,
+    floatingActionButton = floatingActionButton,
+    floatingActionButtonPosition = floatingActionButtonPosition,
+    containerColor = containerColor,
+    contentColor = contentColor,
+    contentWindowInsets = contentWindowInsets,
+    content = content,
+)

@@ -16,7 +16,8 @@ class AlertSchedulerPolicySpec {
         stop = StopSummary(io.allbus.core.model.StopId("s-1"), "站"),
         routes = listOf(
             RouteArrivals(
-                RouteSummary(io.allbus.core.model.RouteId("r-1"), "1路"), null,
+                RouteSummary(io.allbus.core.model.RouteId("r-1"), "1路"),
+                null,
                 etas.mapIndexed { i, eta -> Arrival(vehicleId = VehicleId("v-$i"), eta = eta) },
             ),
         ),

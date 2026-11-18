@@ -1,7 +1,7 @@
 package io.allbus.core.plugin.gtfs
 
-import io.allbus.core.backend.BackendManifest
 import io.allbus.core.backend.BackendId
+import io.allbus.core.backend.BackendManifest
 import io.allbus.core.backend.EngineKind
 import io.allbus.core.backend.SettingKind
 import io.allbus.core.backend.SettingSpec
@@ -48,21 +48,27 @@ class GtfsSpecSpec {
 
     @Test
     fun `feeds_kind派生能力_缺kind视为all`() {
-        val s = spec("""
+        val s =
+            spec(
+                """
             {"id":"g","name":"g","version":"1","protocol":"allbus.gtfs/1",
              "static":{"url":"https://a.org/static.zip"},
              "feeds":[{"url":"https://a.org/vp.pb","kind":"vehicle_positions"},
                       {"url":"https://a.org/alerts.pb","kind":"alerts"}]}
-        """.trimIndent())
+                """.trimIndent(),
+            )
         assertTrue(Capability.ROUTE_REALTIME in s.derivedCaps)
         assertTrue(Capability.NOTICES in s.derivedCaps)
         assertEquals(2, s.feeds.size)
 
-        val merged = spec("""
+        val merged =
+            spec(
+                """
             {"id":"g","name":"g","version":"1","protocol":"allbus.gtfs/1",
              "static":{"url":"https://a.org/static.zip"},
              "feeds":[{"url":"https://a.org/rt.pb"}]}
-        """.trimIndent())
+                """.trimIndent(),
+            )
         assertTrue(Capability.ROUTE_REALTIME in merged.derivedCaps)
         assertTrue(Capability.NOTICES in merged.derivedCaps) // 缺 kind = all
         assertEquals(15, merged.pollHints[Capability.ROUTE_REALTIME])
@@ -72,18 +78,26 @@ class GtfsSpecSpec {
 
     @Test
     fun `trip_updates单独不新增能力`() {
-        val s = spec("""
+        val s =
+            spec(
+                """
             {"id":"g","name":"g","version":"1","protocol":"allbus.gtfs/1",
              "static":{"url":"https://a.org/static.zip"},
              "feeds":[{"url":"https://a.org/tu.pb","kind":"trip_updates"}]}
-        """.trimIndent())
+                """.trimIndent(),
+            )
         assertTrue(Capability.ROUTE_REALTIME !in s.derivedCaps)
         assertTrue(Capability.NOTICES !in s.derivedCaps)
     }
 
     @Test
     fun `禁用字段出现_Parse报不生效`() {
-        for (field in listOf("\"capabilities\":[\"route_catalog\"]", "\"pollHintSeconds\":{\"notices\":10}", "\"minHostApi\":2", "\"scope\":{\"city\":\"x\"}")) {
+        for (field in listOf(
+            "\"capabilities\":[\"route_catalog\"]",
+            "\"pollHintSeconds\":{\"notices\":10}",
+            "\"minHostApi\":2",
+            "\"scope\":{\"city\":\"x\"}",
+        )) {
             val bad = minimal.dropLast(1) + ",$field}"
             val err = GtfsSpec.validate(manifest(bad)).errorOrNull()
             assertTrue("字段 $field 应被拒绝", err?.message?.contains("不生效") == true)
@@ -97,23 +111,38 @@ class GtfsSpecSpec {
 
     @Test
     fun `static_url缺失或非法_Parse`() {
-        assertTrue(GtfsSpec.validate(manifest("""
+        assertTrue(
+            GtfsSpec.validate(
+                manifest(
+                    """
             {"id":"g","name":"g","version":"1","protocol":"allbus.gtfs/1"}
-        """.trimIndent())).errorOrNull() != null)
-        assertTrue(GtfsSpec.validate(manifest("""
+                    """.trimIndent(),
+                ),
+            ).errorOrNull() != null,
+        )
+        assertTrue(
+            GtfsSpec.validate(
+                manifest(
+                    """
             {"id":"g","name":"g","version":"1","protocol":"allbus.gtfs/1","static":{"url":"ftp://x/y.zip"}}
-        """.trimIndent())).errorOrNull() != null)
+                    """.trimIndent(),
+                ),
+            ).errorOrNull() != null,
+        )
     }
 
     @Test
     fun `auth逐URL覆盖_setting必须SECRET`() {
-        val s = spec("""
+        val s =
+            spec(
+                """
             {"id":"g","name":"g","version":"1","protocol":"allbus.gtfs/1",
              "static":{"url":"https://a.org/static.zip","auth":{"in":"header","name":"x-api-key","setting":"mtaKey"}},
              "feeds":[{"url":"https://rt.obanyc.com/vp.pb"}],
              "auth":{"in":"query","name":"apikey","setting":"apiKey"},
              "settings":[{"key":"apiKey","kind":"SECRET"},{"key":"mtaKey","kind":"SECRET"}]}
-        """.trimIndent())
+                """.trimIndent(),
+            )
         assertEquals(GtfsSpec.AuthSpec.Location.HEADER, s.staticAuth!!.location)
         assertEquals("mtaKey", s.staticAuth!!.settingKey)
         // feed 无显式 auth → 继承顶层 query 注入
@@ -128,11 +157,14 @@ class GtfsSpecSpec {
 
     @Test
     fun `attribution与include_routeTypes`() {
-        val s = spec("""
+        val s =
+            spec(
+                """
             {"id":"g","name":"g","version":"1","protocol":"allbus.gtfs/1",
              "static":{"url":"https://a.org/static.zip"},
              "include":{"routeTypes":[3]},"attribution":"Data: MBTA"}
-        """.trimIndent())
+                """.trimIndent(),
+            )
         assertEquals("Data: MBTA", s.attribution)
         assertEquals(setOf(3), s.includeRouteTypes)
     }

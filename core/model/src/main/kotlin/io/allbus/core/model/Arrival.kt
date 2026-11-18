@@ -4,7 +4,7 @@ import java.time.Instant
 
 /**
  * 到站时间的领域语义(docs/architecture.md §3)。
- * 约定:上游 etaMinutes==0 映射为 [Eta.AtStop](由 codec 负责),[Eta.In] 恒为正数分钟。
+ * 约定:上游 etaMinutes==0 映射为 [Eta.AtStop](由 codec 负责), [Eta.In] 恒为正数分钟。
  */
 sealed interface Eta {
     /** 实时倒计时(整数分钟,恒 ≥ 1)。 */

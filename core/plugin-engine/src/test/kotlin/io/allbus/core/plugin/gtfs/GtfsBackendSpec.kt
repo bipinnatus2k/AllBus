@@ -74,7 +74,10 @@ class GtfsBackendSpec {
         var x = v
         val out = ArrayList<Byte>(10)
         while (true) {
-            if (x and 0x7F.inv() == 0L) { out.add(x.toByte()); break }
+            if (x and 0x7F.inv() == 0L) {
+                out.add(x.toByte())
+                break
+            }
             out.add(((x and 0x7F) or 0x80).toByte())
             x = x ushr 7
         }
@@ -96,7 +99,11 @@ class GtfsBackendSpec {
         return msg(1, uint(3, 1_782_950_400L)) + msg(2, str(1, "e1") + msg(3, tu))
     }
 
-    private fun tempDir(): File = File.createTempFile("gtfs-data", "").let { it.delete(); it.mkdirs(); it }
+    private fun tempDir(): File = File.createTempFile("gtfs-data", "").let {
+        it.delete()
+        it.mkdirs()
+        it
+    }
 
     /** 等待准备态就绪(真实时间轮询;准备任务在真实 IO scope 上)。 */
     private fun awaitPrep(backend: PreparationReporter): BackendPreparation {

@@ -35,8 +35,22 @@ class CapabilityResolverSpec {
     private val detail = RouteDetail(
         route = RouteSummary(RouteId("r-101"), "1路"),
         directions = listOf(
-            RouteDirection(DirectionId("r-101.outbound"), "去程", firstBus = LocalTime.of(6, 0), stops = (0..5).map { stop("s-00${it + 1}", it) }),
-            RouteDirection(DirectionId("r-101.inbound"), "回程", lastBus = LocalTime.of(22, 30), stops = (0..5).map { stop("s-00${6 - it}", it) }),
+            RouteDirection(
+                DirectionId("r-101.outbound"),
+                "去程",
+                firstBus = LocalTime.of(6, 0),
+                stops = (0..5).map {
+                    stop("s-00${it + 1}", it)
+                },
+            ),
+            RouteDirection(
+                DirectionId("r-101.inbound"),
+                "回程",
+                lastBus = LocalTime.of(22, 30),
+                stops = (0..5).map {
+                    stop("s-00${6 - it}", it)
+                },
+            ),
         ),
     )
 
@@ -66,11 +80,13 @@ class CapabilityResolverSpec {
             realtime = { _, _ ->
                 TransitOutcome.Ok(
                     RouteRealtime(
-                        RouteId("r-101"), DirectionId("r-101.outbound"), listOf(
+                        RouteId("r-101"),
+                        DirectionId("r-101.outbound"),
+                        listOf(
                             vehicle("v-2041", 1, VehicleStatus.AT_STOP, Eta.AtStop),
                             vehicle("v-2042", 3, VehicleStatus.MOVING, Eta.In(4)),
-                            vehicle("v-2043", 5, VehicleStatus.MOVING, null),        // 无 eta → Unknown
-                            vehicle("v-2044", 0, VehicleStatus.OFFLINE, Eta.In(1)),  // 停运 → 排除
+                            vehicle("v-2043", 5, VehicleStatus.MOVING, null), // 无 eta → Unknown
+                            vehicle("v-2044", 0, VehicleStatus.OFFLINE, Eta.In(1)), // 停运 → 排除
                         ),
                     ),
                 )
@@ -97,7 +113,9 @@ class CapabilityResolverSpec {
             realtime = { _, _ ->
                 TransitOutcome.Ok(
                     RouteRealtime(
-                        RouteId("r-101"), DirectionId("r-101.outbound"), listOf(
+                        RouteId("r-101"),
+                        DirectionId("r-101.outbound"),
+                        listOf(
                             vehicle("v-dwelling", 3, VehicleStatus.AT_STOP, Eta.AtStop), // 别站停靠 → 排除
                             vehicle("v-approaching", 2, VehicleStatus.MOVING, Eta.In(1)),
                         ),

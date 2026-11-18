@@ -42,8 +42,11 @@ class RouteDetailCache(
     }
 
     fun invalidate(backendId: BackendId, routeId: RouteId? = null) {
-        if (routeId == null) byBackend.remove(backendId.raw)
-        else byBackend[backendId.raw]?.remove(routeId.raw)
+        if (routeId == null) {
+            byBackend.remove(backendId.raw)
+        } else {
+            byBackend[backendId.raw]?.remove(routeId.raw)
+        }
     }
 
     /** 全部后端配置/启停变化后清空(线路静态数据可能随后端切换而变)。 */

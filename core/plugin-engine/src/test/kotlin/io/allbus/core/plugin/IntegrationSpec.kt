@@ -1,10 +1,10 @@
 package io.allbus.core.plugin
 
 import io.allbus.core.backend.Negotiation
-import io.allbus.core.plugin.PluginLoader
 import io.allbus.core.backend.ProtocolCodec
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.StopId
+import io.allbus.core.plugin.PluginLoader
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -50,7 +50,9 @@ class IntegrationSpec {
                 url.matches(Regex(".*/v1/routes/[^/]+/realtime")) ->
                     fixture("realtime/${url.substringAfterLast("/routes/").substringBefore("/realtime")}@${query["direction"]}.json")
                 url.matches(Regex(".*/v1/routes/[^/]+")) -> fixture("route-detail/${url.substringAfterLast("/routes/")}.json")
-                url.matches(Regex(".*/v1/stops/[^/]+/arrivals")) -> fixture("arrivals/${url.substringAfterLast("/stops/").substringBefore("/arrivals")}.json")
+                url.matches(
+                    Regex(".*/v1/stops/[^/]+/arrivals"),
+                ) -> fixture("arrivals/${url.substringAfterLast("/stops/").substringBefore("/arrivals")}.json")
                 url.endsWith("/v1/stops") -> filterNamed(fixture("stops-index.json"), "stops", query["query"])
                 url.contains("/v1/notices") -> fixture("notices/page-${query["page"] ?: 0}.json")
                 else -> null
@@ -102,7 +104,8 @@ class IntegrationSpec {
         val (backend, codec) = referenceClient()
         val viaPlugin = backend.routeRealtime(RouteId("r-101"), io.allbus.core.model.DirectionId("r-101.outbound")).getOrNull()!!
         val viaDirect = codec.routeRealtime(
-            fixtureEnvelope("realtime/r-101@r-101.outbound.json"), "direct",
+            fixtureEnvelope("realtime/r-101@r-101.outbound.json"),
+            "direct",
         ).getOrNull()!!
         assertEquals(viaDirect, viaPlugin)
     }
@@ -136,10 +139,10 @@ class IntegrationSpec {
                 {"id":"s-004","name":"人民广场","lat":31.2298,"lon":121.4749}]}""",
         ) as JsonObject
         val viaDirect = codec.stopSearch(
-            json.parseToJsonElement("""{"v":1,"ok":true,"data":$direct}""") as JsonObject, "direct",
+            json.parseToJsonElement("""{"v":1,"ok":true,"data":$direct}""") as JsonObject,
+            "direct",
         ).getOrNull()!!
         assertEquals(viaDirect, viaPlugin)
         assertTrue(viaPlugin.isNotEmpty())
     }
 }
-

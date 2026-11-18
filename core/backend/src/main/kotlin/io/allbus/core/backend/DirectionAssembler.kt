@@ -54,7 +54,9 @@ class DirectionAssembler {
         }
         val stopsList = results.filterIsInstance<TransitOutcome.Ok<List<StopOnRoute>>>().map { it.value }
         TransitOutcome.Ok(
-            directions.zip(stopsList) { meta, stops -> RouteDirection(meta.id, meta.name, meta.headsign, meta.firstBus, meta.lastBus, meta.fare, stops) },
+            directions.zip(stopsList) { meta, stops ->
+                RouteDirection(meta.id, meta.name, meta.headsign, meta.firstBus, meta.lastBus, meta.fare, stops)
+            },
         )
     }
 }

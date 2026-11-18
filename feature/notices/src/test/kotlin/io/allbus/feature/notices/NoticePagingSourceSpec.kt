@@ -1,9 +1,9 @@
 package io.allbus.feature.notices
 
 import androidx.paging.PagingSource
-import io.allbus.core.data.BackendRegistry
 import io.allbus.core.backend.CapabilityResolver
 import io.allbus.core.backend.RouteDetailCache
+import io.allbus.core.data.BackendRegistry
 import io.allbus.core.data.BackendSelector
 import io.allbus.core.data.PollEngine
 import io.allbus.core.data.RealtimeOrchestrator

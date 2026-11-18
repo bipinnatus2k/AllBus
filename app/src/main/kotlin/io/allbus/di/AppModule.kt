@@ -7,9 +7,8 @@ import io.allbus.MainActivity
 import io.allbus.core.alerting.AlertNavigation
 import io.allbus.core.backend.BackendId
 import io.allbus.core.backend.BackendState
-import io.allbus.core.backend.EngineKind
-import io.allbus.core.model.TransitOutcome
 import io.allbus.core.backend.CapabilityResolver
+import io.allbus.core.backend.EngineKind
 import io.allbus.core.backend.Negotiation
 import io.allbus.core.backend.PluginEngine
 import io.allbus.core.backend.PluginSource
@@ -27,9 +26,12 @@ import io.allbus.core.data.SearchRepository
 import io.allbus.core.data.TransitClient
 import io.allbus.core.database.AllBusDatabase
 import io.allbus.core.datastore.SettingsStore
+import io.allbus.core.model.TransitOutcome
 import io.allbus.core.plugin.PluginContentReader
 import io.allbus.core.plugin.PluginLoader
 import io.allbus.core.plugin.QuickJsEngine
+import io.allbus.core.plugin.gtfs.GtfsBackendFactory
+import io.allbus.core.plugin.gtfs.KtorFeedFetcher
 import io.allbus.feature.settings.BackendSettingsGateway
 import io.allbus.plugin.AndroidPluginReader
 import io.allbus.plugin.PluginZipInstaller
@@ -41,9 +43,6 @@ import java.time.Clock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-
-import io.allbus.core.plugin.gtfs.GtfsBackendFactory
-import io.allbus.core.plugin.gtfs.KtorFeedFetcher
 import org.koin.android.ext.koin.androidContext
 import org.koin.dsl.module
 
@@ -226,8 +225,11 @@ val appModule = module {
                 value: String,
                 secret: Boolean,
             ) {
-                if (secret) settings.setBackendSecret(backendId, key, value)
-                else settings.setBackendValue(backendId, key, value)
+                if (secret) {
+                    settings.setBackendSecret(backendId, key, value)
+                } else {
+                    settings.setBackendValue(backendId, key, value)
+                }
             }
 
             override suspend fun reloadBackends() {
@@ -236,12 +238,14 @@ val appModule = module {
             }
 
             override fun bundledPluginIds(): List<String> =
-                (BUNDLED_PLUGINS.map { it.second } +
-                    File(appContext.filesDir, "plugins")
-                        .listFiles()
-                        ?.filter { it.isDirectory && !it.name.startsWith(".") }
-                        ?.map { it.name }
-                        .orEmpty()).distinct()
+                (
+                    BUNDLED_PLUGINS.map { it.second } +
+                        File(appContext.filesDir, "plugins")
+                            .listFiles()
+                            ?.filter { it.isDirectory && !it.name.startsWith(".") }
+                            ?.map { it.name }
+                            .orEmpty()
+                    ).distinct()
 
             override suspend fun installPlugin(uri: Uri): Result<String> {
                 val result = installer.install(uri)

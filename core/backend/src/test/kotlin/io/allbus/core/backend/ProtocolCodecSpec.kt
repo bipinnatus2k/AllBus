@@ -33,17 +33,31 @@ class ProtocolCodecSpec {
     }
 
     private fun okDetail(): JsonObject = buildJsonObject {
-        put("route", buildJsonObject { put("id", "r-1"); put("name", "1路") })
-        put("directions", buildJsonArray {
-            add(buildJsonObject {
-                put("id", "d1")
-                put("name", "上行")
-                put("stops", buildJsonArray {
-                    add(stop("s-1", 0))
-                    add(stop("s-2", 1))
-                })
-            })
-        })
+        put(
+            "route",
+            buildJsonObject {
+                put("id", "r-1")
+                put("name", "1路")
+            },
+        )
+        put(
+            "directions",
+            buildJsonArray {
+                add(
+                    buildJsonObject {
+                        put("id", "d1")
+                        put("name", "上行")
+                        put(
+                            "stops",
+                            buildJsonArray {
+                                add(stop("s-1", 0))
+                                add(stop("s-2", 1))
+                            },
+                        )
+                    },
+                )
+            },
+        )
     }
 
     // ── fixtures → 领域 ────────────────────────────────────────────────────────
@@ -127,19 +141,39 @@ class ProtocolCodecSpec {
     @Test
     fun `未知字段容忍_解码成功`() {
         val data = buildJsonObject {
-            put("route", buildJsonObject { put("id", "r-1"); put("name", "1路"); put("vendorExtra", "x") })
-            put("directions", buildJsonArray {
-                add(buildJsonObject {
-                    put("id", "d1")
-                    put("name", "上行")
-                    put("futureField", true)
-                    put("stops", buildJsonArray {
-                        add(buildJsonObject {
-                            put("id", "s-1"); put("name", "A"); put("seq", 0); put("memo", "x")
-                        })
-                    })
-                })
-            })
+            put(
+                "route",
+                buildJsonObject {
+                    put("id", "r-1")
+                    put("name", "1路")
+                    put("vendorExtra", "x")
+                },
+            )
+            put(
+                "directions",
+                buildJsonArray {
+                    add(
+                        buildJsonObject {
+                            put("id", "d1")
+                            put("name", "上行")
+                            put("futureField", true)
+                            put(
+                                "stops",
+                                buildJsonArray {
+                                    add(
+                                        buildJsonObject {
+                                            put("id", "s-1")
+                                            put("name", "A")
+                                            put("seq", 0)
+                                            put("memo", "x")
+                                        },
+                                    )
+                                },
+                            )
+                        },
+                    )
+                },
+            )
         }
         val detail = codec.routeDetail(envelope(data = data), pluginId).getOrNull()!!
         assertEquals("1路", detail.route.name)
@@ -149,7 +183,13 @@ class ProtocolCodecSpec {
     @Test
     fun `缺必填字段_Parse_消息含插件与op`() {
         val data = buildJsonObject {
-            put("route", buildJsonObject { put("id", "r-1"); put("name", "1路") })
+            put(
+                "route",
+                buildJsonObject {
+                    put("id", "r-1")
+                    put("name", "1路")
+                },
+            )
         }
         val err = codec.routeDetail(envelope(data = data), pluginId).errorOrNull()
         assertTrue(err is TransitError.Parse)
@@ -191,17 +231,43 @@ class ProtocolCodecSpec {
     @Test
     fun `stops 的 seq 违例_Parse`() {
         val data = buildJsonObject {
-            put("route", buildJsonObject { put("id", "r-1"); put("name", "1路") })
-            put("directions", buildJsonArray {
-                add(buildJsonObject {
-                    put("id", "d1")
-                    put("name", "上行")
-                    put("stops", buildJsonArray {
-                        add(buildJsonObject { put("id", "s-1"); put("name", "A"); put("seq", 0) })
-                        add(buildJsonObject { put("id", "s-2"); put("name", "B"); put("seq", 7) })
-                    })
-                })
-            })
+            put(
+                "route",
+                buildJsonObject {
+                    put("id", "r-1")
+                    put("name", "1路")
+                },
+            )
+            put(
+                "directions",
+                buildJsonArray {
+                    add(
+                        buildJsonObject {
+                            put("id", "d1")
+                            put("name", "上行")
+                            put(
+                                "stops",
+                                buildJsonArray {
+                                    add(
+                                        buildJsonObject {
+                                            put("id", "s-1")
+                                            put("name", "A")
+                                            put("seq", 0)
+                                        },
+                                    )
+                                    add(
+                                        buildJsonObject {
+                                            put("id", "s-2")
+                                            put("name", "B")
+                                            put("seq", 7)
+                                        },
+                                    )
+                                },
+                            )
+                        },
+                    )
+                },
+            )
         }
         val err = codec.routeDetail(envelope(data = data), pluginId).errorOrNull()
         assertTrue(err is TransitError.Parse)
@@ -213,11 +279,19 @@ class ProtocolCodecSpec {
         val data = buildJsonObject {
             put("routeId", "r-1")
             put("directionId", "d1")
-            put("vehicles", buildJsonArray {
-                add(buildJsonObject {
-                    put("id", "v-1"); put("atStopSeq", 2); put("status", "hovering"); put("occupancy", "packed")
-                })
-            })
+            put(
+                "vehicles",
+                buildJsonArray {
+                    add(
+                        buildJsonObject {
+                            put("id", "v-1")
+                            put("atStopSeq", 2)
+                            put("status", "hovering")
+                            put("occupancy", "packed")
+                        },
+                    )
+                },
+            )
         }
         val rt = codec.routeRealtime(envelope(data = data), pluginId).getOrNull()!!
         assertEquals(VehicleStatus.OFFLINE, rt.vehicles[0].status)
@@ -227,12 +301,21 @@ class ProtocolCodecSpec {
     @Test
     fun `etaMinutes 负数视为无效`() {
         val data = buildJsonObject {
-            put("routeId", "r-1"); put("directionId", "d1")
-            put("vehicles", buildJsonArray {
-                add(buildJsonObject {
-                    put("id", "v-1"); put("atStopSeq", 1); put("status", "moving"); put("etaMinutes", -3)
-                })
-            })
+            put("routeId", "r-1")
+            put("directionId", "d1")
+            put(
+                "vehicles",
+                buildJsonArray {
+                    add(
+                        buildJsonObject {
+                            put("id", "v-1")
+                            put("atStopSeq", 1)
+                            put("status", "moving")
+                            put("etaMinutes", -3)
+                        },
+                    )
+                },
+            )
         }
         val rt = codec.routeRealtime(envelope(data = data), pluginId).getOrNull()!!
         assertNull(rt.vehicles[0].eta)
@@ -243,11 +326,14 @@ class ProtocolCodecSpec {
     private fun errEnvelope(code: String, retryAfterMs: Long? = null): JsonObject = buildJsonObject {
         put("v", 1)
         put("ok", false)
-        put("error", buildJsonObject {
-            put("code", code)
-            put("message", "boom")
-            if (retryAfterMs != null) put("retryAfterMs", retryAfterMs)
-        })
+        put(
+            "error",
+            buildJsonObject {
+                put("code", code)
+                put("message", "boom")
+                if (retryAfterMs != null) put("retryAfterMs", retryAfterMs)
+            },
+        )
     }
 
     @Test
@@ -273,7 +359,10 @@ class ProtocolCodecSpec {
 
     @Test
     fun `ok_false 缺 error_Parse`() {
-        val raw = buildJsonObject { put("v", 1); put("ok", false) }
+        val raw = buildJsonObject {
+            put("v", 1)
+            put("ok", false)
+        }
         assertTrue(codec.routeCatalog(raw, pluginId).errorOrNull() is TransitError.Parse)
     }
 }

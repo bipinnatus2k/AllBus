@@ -80,7 +80,8 @@ class HistoryRepository(
 enum class HistoryKind(val raw: String) {
     ROUTE("route"),
     STOP("stop"),
-    QUERY("query");
+    QUERY("query"),
+    ;
 
     companion object {
         fun fromRaw(raw: String): HistoryKind =

@@ -1,8 +1,8 @@
 package io.allbus.core.data
 
 import io.allbus.core.model.Capability
-import io.allbus.core.model.RouteSummary
 import io.allbus.core.model.RouteId
+import io.allbus.core.model.RouteSummary
 import io.allbus.core.model.TransitOutcome
 import io.allbus.core.testing.FakeBackend
 import io.allbus.core.testing.FakeClock

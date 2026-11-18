@@ -1,10 +1,8 @@
 package io.allbus.core.plugin
 
 import io.allbus.core.backend.Negotiation
-import io.allbus.core.backend.ProviderConfig
-import io.ktor.client.engine.mock.respond
-import io.allbus.core.plugin.PluginLoader
 import io.allbus.core.backend.PluginManifestParser
+import io.allbus.core.backend.ProviderConfig
 import io.allbus.core.model.Capability
 import io.allbus.core.model.DirectionId
 import io.allbus.core.model.Eta
@@ -12,6 +10,8 @@ import io.allbus.core.model.Occupancy
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.StopId
 import io.allbus.core.model.TransitError
+import io.allbus.core.plugin.PluginLoader
+import io.ktor.client.engine.mock.respond
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals

@@ -61,7 +61,10 @@ class PluginBackend(
         codec.routeRealtime(
             call(
                 Capability.ROUTE_REALTIME,
-                buildJsonObject { put("routeId", routeId.raw); put("directionId", directionId.raw) },
+                buildJsonObject {
+                    put("routeId", routeId.raw)
+                    put("directionId", directionId.raw)
+                },
             ),
             pluginId,
         )
@@ -87,7 +90,13 @@ class PluginBackend(
 
     override suspend fun notices(cursor: Int, pageSize: Int): TransitOutcome<Page<Notice>> =
         codec.notices(
-            call(Capability.NOTICES, buildJsonObject { put("cursor", cursor); put("pageSize", pageSize) }),
+            call(
+                Capability.NOTICES,
+                buildJsonObject {
+                    put("cursor", cursor)
+                    put("pageSize", pageSize)
+                },
+            ),
             pluginId,
             cursor,
         )

@@ -33,7 +33,7 @@ fun CopiableText(
     fontStyle: FontStyle? = null,
     fontWeight: FontWeight? = null,
     fontFamily: FontFamily? = null,
-    style: TextStyle = LocalTextStyle.current
+    style: TextStyle = LocalTextStyle.current,
 ) {
     val clipboardManager = LocalClipboardManager.current
     Text(
@@ -47,6 +47,6 @@ fun CopiableText(
         fontStyle = fontStyle,
         fontWeight = fontWeight,
         fontFamily = fontFamily,
-        style = style
+        style = style,
     )
 }

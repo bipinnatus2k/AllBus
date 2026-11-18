@@ -45,47 +45,59 @@ class ProtocolCodec {
     private val json = Json { ignoreUnknownKeys = true }
 
     fun routeCatalog(raw: JsonObject, pluginId: String): TransitOutcome<List<RouteSummary>> =
-        envelope(Capability.ROUTE_CATALOG, pluginId, raw).flatMap { data -> decode(Capability.ROUTE_CATALOG, pluginId) {
-            json.decodeFromJsonElement<CatalogData>(data).routes.map { it.toSummary() }
-        } }
+        envelope(Capability.ROUTE_CATALOG, pluginId, raw).flatMap { data ->
+            decode(Capability.ROUTE_CATALOG, pluginId) {
+                json.decodeFromJsonElement<CatalogData>(data).routes.map { it.toSummary() }
+            }
+        }
 
     fun routeDetail(raw: JsonObject, pluginId: String): TransitOutcome<RouteDetail> =
-        envelope(Capability.ROUTE_DETAIL, pluginId, raw).flatMap { data -> decode(Capability.ROUTE_DETAIL, pluginId) {
-            val d = json.decodeFromJsonElement<DetailData>(data)
-            RouteDetail(d.route.toSummary(), d.directions.map { it.toDirection(pluginId) })
-        } }
+        envelope(Capability.ROUTE_DETAIL, pluginId, raw).flatMap { data ->
+            decode(Capability.ROUTE_DETAIL, pluginId) {
+                val d = json.decodeFromJsonElement<DetailData>(data)
+                RouteDetail(d.route.toSummary(), d.directions.map { it.toDirection(pluginId) })
+            }
+        }
 
     fun routeRealtime(raw: JsonObject, pluginId: String): TransitOutcome<RouteRealtime> =
-        envelope(Capability.ROUTE_REALTIME, pluginId, raw).flatMap { data -> decode(Capability.ROUTE_REALTIME, pluginId) {
-            val d = json.decodeFromJsonElement<RealtimeData>(data)
-            RouteRealtime(RouteId(d.routeId), DirectionId(d.directionId), d.vehicles.map { it.toVehicle() })
-        } }
+        envelope(Capability.ROUTE_REALTIME, pluginId, raw).flatMap { data ->
+            decode(Capability.ROUTE_REALTIME, pluginId) {
+                val d = json.decodeFromJsonElement<RealtimeData>(data)
+                RouteRealtime(RouteId(d.routeId), DirectionId(d.directionId), d.vehicles.map { it.toVehicle() })
+            }
+        }
 
     fun stopArrivals(raw: JsonObject, pluginId: String): TransitOutcome<StopArrivals> =
-        envelope(Capability.STOP_ARRIVALS, pluginId, raw).flatMap { data -> decode(Capability.STOP_ARRIVALS, pluginId) {
-            val d = json.decodeFromJsonElement<ArrivalsData>(data)
-            StopArrivals(
-                stop = d.stop.toStop(),
-                routes = d.routes.map { r ->
-                    io.allbus.core.model.RouteArrivals(
-                        route = r.route.toSummary(),
-                        directionId = r.directionId?.let(::DirectionId),
-                        arrivals = r.arrivals.map { it.toArrival() },
-                    )
-                },
-            )
-        } }
+        envelope(Capability.STOP_ARRIVALS, pluginId, raw).flatMap { data ->
+            decode(Capability.STOP_ARRIVALS, pluginId) {
+                val d = json.decodeFromJsonElement<ArrivalsData>(data)
+                StopArrivals(
+                    stop = d.stop.toStop(),
+                    routes = d.routes.map { r ->
+                        io.allbus.core.model.RouteArrivals(
+                            route = r.route.toSummary(),
+                            directionId = r.directionId?.let(::DirectionId),
+                            arrivals = r.arrivals.map { it.toArrival() },
+                        )
+                    },
+                )
+            }
+        }
 
     fun stopSearch(raw: JsonObject, pluginId: String): TransitOutcome<List<StopSummary>> =
-        envelope(Capability.STOP_SEARCH, pluginId, raw).flatMap { data -> decode(Capability.STOP_SEARCH, pluginId) {
-            json.decodeFromJsonElement<SearchData>(data).stops.map { it.toStop() }
-        } }
+        envelope(Capability.STOP_SEARCH, pluginId, raw).flatMap { data ->
+            decode(Capability.STOP_SEARCH, pluginId) {
+                json.decodeFromJsonElement<SearchData>(data).stops.map { it.toStop() }
+            }
+        }
 
     fun notices(raw: JsonObject, pluginId: String, cursor: Int): TransitOutcome<Page<Notice>> =
-        envelope(Capability.NOTICES, pluginId, raw).flatMap { data -> decode(Capability.NOTICES, pluginId) {
-            val d = json.decodeFromJsonElement<NoticesData>(data)
-            Page(d.items.map { it.toNotice() }, if (d.hasMore) cursor + 1 else null)
-        } }
+        envelope(Capability.NOTICES, pluginId, raw).flatMap { data ->
+            decode(Capability.NOTICES, pluginId) {
+                val d = json.decodeFromJsonElement<NoticesData>(data)
+                Page(d.items.map { it.toNotice() }, if (d.hasMore) cursor + 1 else null)
+            }
+        }
 
     // ── 信封与校验 ─────────────────────────────────────────────────────────────
 
@@ -115,8 +127,11 @@ class ProtocolCodec {
     private fun ErrorWire?.toError(pluginId: String, op: Capability): TransitError {
         val err = this ?: return TransitError.Parse("ok=false 且缺少 error: $pluginId/${op.wireName}")
         fun located(message: String?): String =
-            if (message.isNullOrBlank()) "$pluginId/${op.wireName}"
-            else "$message ($pluginId/${op.wireName})"
+            if (message.isNullOrBlank()) {
+                "$pluginId/${op.wireName}"
+            } else {
+                "$message ($pluginId/${op.wireName})"
+            }
         return when (err.code) {
             "auth" -> TransitError.Auth(located(err.message))
             "network" -> TransitError.Network(

@@ -21,17 +21,19 @@ class KtorFeedFetcherSpec {
     private val requests = mutableListOf<String>() // "method url | headers"
 
     private fun client(handler: (url: String, headers: Map<String, String>) -> MockResponseData): HttpClient =
-        HttpClient(MockEngine { request ->
-            val url = request.url.toString()
-            val headers = request.headers.entries().associate { it.key.lowercase() to it.value.joinToString(",") }
-            requests += "url=$url if-none-match=${headers["if-none-match"] ?: "-"} x-api-key=${headers["x-api-key"] ?: "-"}"
-            val r = handler(url, headers)
-            respond(
-                content = r.body,
-                status = HttpStatusCode.fromValue(r.status),
-                headers = headersOf(*r.headers.map { (k, v) -> k to listOf(v) }.toTypedArray()),
-            )
-        }) {
+        HttpClient(
+            MockEngine { request ->
+                val url = request.url.toString()
+                val headers = request.headers.entries().associate { it.key.lowercase() to it.value.joinToString(",") }
+                requests += "url=$url if-none-match=${headers["if-none-match"] ?: "-"} x-api-key=${headers["x-api-key"] ?: "-"}"
+                val r = handler(url, headers)
+                respond(
+                    content = r.body,
+                    status = HttpStatusCode.fromValue(r.status),
+                    headers = headersOf(*r.headers.map { (k, v) -> k to listOf(v) }.toTypedArray()),
+                )
+            },
+        ) {
             followRedirects = false // 与生产客户端同配:重定向由 fetcher 显式处理(§8.1)
         }
 
@@ -55,8 +57,11 @@ class KtorFeedFetcherSpec {
     fun `条件请求_ETag与304`() = runTest {
         var first = true
         val c = client { url, headers ->
-            if (headers["if-none-match"] == "W/\"abc\"") MockResponseData(304)
-            else MockResponseData(200, "zip".toByteArray(), mapOf(HttpHeaders.ETag to "W/\"abc\"")).also { first = !first }
+            if (headers["if-none-match"] == "W/\"abc\"") {
+                MockResponseData(304)
+            } else {
+                MockResponseData(200, "zip".toByteArray(), mapOf(HttpHeaders.ETag to "W/\"abc\"")).also { first = !first }
+            }
         }
         val f = KtorFeedFetcher(c)
         val r1 = f.fetch(FeedRequest(url = "https://a.org/static.zip", etag = null))
@@ -70,9 +75,15 @@ class KtorFeedFetcherSpec {
         val c = client { url, headers ->
             when {
                 url.startsWith("https://a.org/move") -> MockResponseData(302, headers = mapOf(HttpHeaders.Location to "https://a.org/dest"))
-                url.startsWith("https://a.org/dest") -> MockResponseData(200, headers = mapOf("Seen-Auth" to (headers["x-api-key"] ?: "none")))
-                url.startsWith("https://b.org/dest") -> MockResponseData(200, headers = mapOf("Seen-Auth" to (headers["x-api-key"] ?: "none")))
-                url.startsWith("https://a.org/cross") -> MockResponseData(302, headers = mapOf(HttpHeaders.Location to "https://b.org/dest"))
+                url.startsWith(
+                    "https://a.org/dest",
+                ) -> MockResponseData(200, headers = mapOf("Seen-Auth" to (headers["x-api-key"] ?: "none")))
+                url.startsWith(
+                    "https://b.org/dest",
+                ) -> MockResponseData(200, headers = mapOf("Seen-Auth" to (headers["x-api-key"] ?: "none")))
+                url.startsWith(
+                    "https://a.org/cross",
+                ) -> MockResponseData(302, headers = mapOf(HttpHeaders.Location to "https://b.org/dest"))
                 else -> error("unexpected $url")
             }
         }

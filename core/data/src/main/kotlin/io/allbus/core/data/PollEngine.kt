@@ -2,8 +2,8 @@ package io.allbus.core.data
 
 import io.allbus.core.model.Capability
 import io.allbus.core.model.DirectionId
-import io.allbus.core.model.RefreshPolicy
 import io.allbus.core.model.Realtime
+import io.allbus.core.model.RefreshPolicy
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.StopId
 import io.allbus.core.model.TransitError

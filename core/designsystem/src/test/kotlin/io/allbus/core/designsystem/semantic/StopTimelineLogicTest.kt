@@ -6,8 +6,8 @@ import io.allbus.core.model.Eta
 import io.allbus.core.model.RouteDirection
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.RouteRealtime
-import io.allbus.core.model.StopOnRoute
 import io.allbus.core.model.StopId
+import io.allbus.core.model.StopOnRoute
 import io.allbus.core.model.VehicleId
 import io.allbus.core.model.VehicleStatus
 import org.junit.Assert.assertEquals
@@ -17,7 +17,8 @@ import org.junit.Test
 class StopTimelineLogicTest {
 
     private fun direction() = RouteDirection(
-        DirectionId("d1"), "上行",
+        DirectionId("d1"),
+        "上行",
         stops = (0..5).map { StopOnRoute(StopId("s-00${it + 1}"), "站$it", it) },
     )
 
@@ -27,9 +28,12 @@ class StopTimelineLogicTest {
     @Test
     fun `每站过滤已驶过车辆_按剩余站数升序`() {
         val realtime = RouteRealtime(
-            RouteId("r-101"), DirectionId("d1"),
+            RouteId("r-101"),
+            DirectionId("d1"),
             vehicles = listOf(
-                bus("v1", 3), bus("v0", 0), bus("v2", 4),
+                bus("v1", 3),
+                bus("v0", 0),
+                bus("v2", 4),
             ),
         )
         val views = stopRealtimeViews(direction(), realtime)
@@ -42,7 +46,8 @@ class StopTimelineLogicTest {
     @Test
     fun `停运车不参与视图`() {
         val realtime = RouteRealtime(
-            RouteId("r-101"), DirectionId("d1"),
+            RouteId("r-101"),
+            DirectionId("d1"),
             vehicles = listOf(bus("v-off", 1, status = VehicleStatus.OFFLINE)),
         )
         val views = stopRealtimeViews(direction(), realtime)
@@ -55,5 +60,4 @@ class StopTimelineLogicTest {
         assertEquals(6, views.size)
         assertTrue(views.all { it.buses.isEmpty() })
     }
-
-    }
+}

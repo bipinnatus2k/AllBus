@@ -1,6 +1,5 @@
 package io.allbus.core.data
 
-import kotlin.time.Duration.Companion.milliseconds
 import app.cash.turbine.test
 import io.allbus.core.backend.BackendId
 import io.allbus.core.backend.BackendState
@@ -24,6 +23,7 @@ import io.allbus.core.model.TransitOutcome
 import io.allbus.core.testing.FakeBackend
 import io.allbus.core.testing.FakeClock
 import io.allbus.core.testing.fakeManifest
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -107,9 +107,13 @@ class ClientSpec {
     fun `selector_选择指定后端`() = runTest {
         val a = fullBackend("a")
         val b = fullBackend("b")
-        val c = client(a, b, selector = BackendSelector { states ->
-            states.filterIsInstance<BackendState.Active>().firstOrNull { it.manifest.id.raw == "b" }?.manifest?.id
-        })
+        val c = client(
+            a,
+            b,
+            selector = BackendSelector { states ->
+                states.filterIsInstance<BackendState.Active>().firstOrNull { it.manifest.id.raw == "b" }?.manifest?.id
+            },
+        )
         assertEquals(BackendId("b"), c.activeBackendId())
     }
 
@@ -138,7 +142,8 @@ class ClientSpec {
         val b = fullBackend("b")
         var active = "a"
         val c = client(
-            a, b,
+            a,
+            b,
             selector = BackendSelector { states ->
                 states.filterIsInstance<BackendState.Active>()
                     .firstOrNull { it.manifest.id.raw == active }?.manifest?.id
@@ -213,7 +218,8 @@ class ClientSpec {
             clock = clock,
         )
         c.observeStopArrivals(StopId("s-1"), policy = null).test {
-            awaitItem(); awaitItem()
+            awaitItem()
+            awaitItem()
             // hint=7s:虚拟时间推进 7s 应触发第二拉(而非默认 15s)
             this@runTest.advanceTimeBy(7_000.milliseconds)
             awaitItem()
@@ -233,7 +239,8 @@ class ClientSpec {
         }
         val policy = RefreshPolicy(intervalMs = 60_000, jitterMs = 0)
         c.observeStopArrivals(StopId("s-1"), policy = policy).test {
-            awaitItem(); awaitItem() // Loading, Ready
+            awaitItem()
+            awaitItem() // Loading, Ready
             c.refresh(PollKey.Arrivals(StopId("s-1")))
             val overlay = awaitItem() as Realtime.Ready<StopArrivals>
             assertTrue(overlay.refreshing)

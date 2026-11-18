@@ -26,7 +26,10 @@ class TokenSessionSpec {
             TransitOutcome.Ok("ok")
         }
         assertEquals("ok", out.getOrNull())
-        session.withToken { blockCalls++; TransitOutcome.Ok(Unit) } // 第二次:token 仍有效
+        session.withToken {
+            blockCalls++
+            TransitOutcome.Ok(Unit)
+        } // 第二次:token 仍有效
         assertEquals(1, acquireCalls)
         assertEquals(2, blockCalls)
     }
@@ -90,7 +93,10 @@ class TokenSessionSpec {
             TransitOutcome.Err(TransitError.Auth("登录失败"))
         }
         var blockCalls = 0
-        val err = session.withToken { blockCalls++; TransitOutcome.Ok(Unit) }.errorOrNull()
+        val err = session.withToken {
+            blockCalls++
+            TransitOutcome.Ok(Unit)
+        }.errorOrNull()
         assertTrue(err is TransitError.Auth)
         assertEquals(0, blockCalls)
     }

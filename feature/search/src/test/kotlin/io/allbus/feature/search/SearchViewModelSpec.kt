@@ -2,10 +2,10 @@ package io.allbus.feature.search
 
 import androidx.lifecycle.viewModelScope
 import app.cash.turbine.test
-import io.allbus.core.data.BackendRegistry
 import io.allbus.core.backend.CapabilityResolver
 import io.allbus.core.backend.RouteDetailCache
 import io.allbus.core.backend.TransitBackend
+import io.allbus.core.data.BackendRegistry
 import io.allbus.core.data.BackendSelector
 import io.allbus.core.data.HistoryRepository
 import io.allbus.core.data.PollEngine

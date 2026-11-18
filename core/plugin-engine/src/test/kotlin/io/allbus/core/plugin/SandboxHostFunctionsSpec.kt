@@ -35,7 +35,8 @@ class SandboxHostFunctionsSpec {
     @Test
     fun `httpRequest_白名单内_返回status与headers`() = runBlocking {
         val host = SandboxHostFunctions(
-            backendId = "t", httpClient = client(okHandler),
+            backendId = "t",
+            httpClient = client(okHandler),
             netAllowlist = listOf("http://localhost:8080/*"),
         )
         val resp = host.httpRequest(HostHttpRequest(url = "http://localhost:8080/v1/routes"))
@@ -48,7 +49,10 @@ class SandboxHostFunctionsSpec {
         var networkTouched = false
         val host = SandboxHostFunctions(
             backendId = "t",
-            httpClient = client { networkTouched = true; respond("", HttpStatusCode.OK) },
+            httpClient = client {
+                networkTouched = true
+                respond("", HttpStatusCode.OK)
+            },
             netAllowlist = listOf("http://localhost:8080/*"),
         )
         val e = runCatching {
@@ -63,7 +67,10 @@ class SandboxHostFunctionsSpec {
         var networkTouched = false
         val host = SandboxHostFunctions(
             backendId = "t",
-            httpClient = client { networkTouched = true; respond("", HttpStatusCode.OK) },
+            httpClient = client {
+                networkTouched = true
+                respond("", HttpStatusCode.OK)
+            },
         )
         val e = runCatching {
             host.httpRequest(HostHttpRequest(url = "http://localhost:8080/v1"))
@@ -78,10 +85,12 @@ class SandboxHostFunctionsSpec {
         var requests = 0
         val host = SandboxHostFunctions(
             backendId = "t",
-            httpClient = HttpClient(MockEngine {
-                requests++
-                respond("", HttpStatusCode.Found, headersOf("Location", "http://evil.example.com/"))
-            }) { followRedirects = false },
+            httpClient = HttpClient(
+                MockEngine {
+                    requests++
+                    respond("", HttpStatusCode.Found, headersOf("Location", "http://evil.example.com/"))
+                },
+            ) { followRedirects = false },
             netAllowlist = listOf("http://localhost:8080/*"),
         )
         val resp = host.httpRequest(HostHttpRequest(url = "http://localhost:8080/redirect"))
@@ -140,7 +149,8 @@ class SandboxHostFunctionsSpec {
     @Test
     fun `hmac按名解析密钥_未知密钥名拒绝`() = runBlocking {
         val host = SandboxHostFunctions(
-            backendId = "t", httpClient = client(okHandler),
+            backendId = "t",
+            httpClient = client(okHandler),
             secrets = mapOf("appKey" to "secret123"),
         )
         // 已知向量:HMAC-SHA256("secret123", "data")

@@ -148,8 +148,7 @@ class RouteDetailsGlanceWidget : GlanceAppWidget() {
             }
         }
     }
-
-    }
+}
 
 /** 点击组件进入站点详情。 */
 class StationOpenAction : ActionCallback {

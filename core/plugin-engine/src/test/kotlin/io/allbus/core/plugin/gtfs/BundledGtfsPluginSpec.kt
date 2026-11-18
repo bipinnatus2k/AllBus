@@ -59,7 +59,11 @@ class BundledGtfsPluginSpec {
         override fun instant(): Instant = Instant.ofEpochMilli(1_782_950_400_000L)
     }
 
-    private fun tempDir(): File = File.createTempFile("gtfs-elk-data", "").let { it.delete(); it.mkdirs(); it }
+    private fun tempDir(): File = File.createTempFile("gtfs-elk-data", "").let {
+        it.delete()
+        it.mkdirs()
+        it
+    }
 
     private fun awaitPrep(backend: PreparationReporter): BackendPreparation {
         val deadline = System.currentTimeMillis() + 10_000
@@ -97,10 +101,18 @@ class BundledGtfsPluginSpec {
 
             // 声明即真相:静态四能力 + kind=all → ROUTE_REALTIME + NOTICES
             val caps = install.backend.manifest.capabilities
-            assertTrue(caps.containsAll(listOf(
-                Capability.ROUTE_CATALOG, Capability.ROUTE_DETAIL, Capability.STOP_ARRIVALS,
-                Capability.STOP_SEARCH, Capability.ROUTE_REALTIME, Capability.NOTICES,
-            )))
+            assertTrue(
+                caps.containsAll(
+                    listOf(
+                        Capability.ROUTE_CATALOG,
+                        Capability.ROUTE_DETAIL,
+                        Capability.STOP_ARRIVALS,
+                        Capability.STOP_SEARCH,
+                        Capability.ROUTE_REALTIME,
+                        Capability.NOTICES,
+                    ),
+                ),
+            )
             assertEquals(15, install.backend.manifest.pollHintSeconds[Capability.ROUTE_REALTIME])
             assertEquals(300, install.backend.manifest.pollHintSeconds[Capability.NOTICES])
 

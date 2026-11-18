@@ -5,8 +5,8 @@ import io.allbus.core.backend.RouteRealtimeStreaming
 import io.allbus.core.backend.StopArrivalsStreaming
 import io.allbus.core.backend.TransitBackend
 import io.allbus.core.model.DirectionId
-import io.allbus.core.model.RefreshPolicy
 import io.allbus.core.model.Realtime
+import io.allbus.core.model.RefreshPolicy
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.RouteRealtime
 import io.allbus.core.model.StopArrivals

@@ -8,9 +8,9 @@ import androidx.compose.ui.test.performTextInput
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import io.allbus.core.data.BackendRegistry
 import io.allbus.core.backend.CapabilityResolver
 import io.allbus.core.backend.RouteDetailCache
+import io.allbus.core.data.BackendRegistry
 import io.allbus.core.data.BackendSelector
 import io.allbus.core.data.HistoryRepository
 import io.allbus.core.data.PollEngine

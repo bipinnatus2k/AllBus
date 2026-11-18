@@ -38,7 +38,7 @@ private val darkColorScheme = darkColorScheme(
     inverseOnSurface = Grey20,
     surfaceVariant = BlueGrey30,
     onSurfaceVariant = BlueGrey80,
-    outline = BlueGrey60
+    outline = BlueGrey60,
 )
 
 private val lightColorScheme = lightColorScheme(
@@ -67,15 +67,14 @@ private val lightColorScheme = lightColorScheme(
     inverseOnSurface = Grey95,
     surfaceVariant = BlueGrey90,
     onSurfaceVariant = BlueGrey30,
-    outline = BlueGrey50
+    outline = BlueGrey50,
 )
-
 
 @Composable
 fun AllBusTheme(
     isDarkTheme: Boolean = isSystemInDarkTheme(),
     isDynamicColor: Boolean = true,
-    content: @Composable () -> Unit
+    content: @Composable () -> Unit,
 ) {
     val dynamicColor = isDynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val myColorScheme = when {
@@ -92,6 +91,6 @@ fun AllBusTheme(
     MaterialTheme(
         colorScheme = myColorScheme,
         typography = AllBusTypography,
-        content = content
+        content = content,
     )
 }

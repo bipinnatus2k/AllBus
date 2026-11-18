@@ -1,9 +1,9 @@
 package io.allbus.core.model
 
+import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
-import java.time.Instant
 
 class EtaSpec {
 

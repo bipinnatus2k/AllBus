@@ -9,6 +9,8 @@ import io.allbus.core.gtfs.ingest.SnapshotZip
 import io.allbus.core.model.DirectionId
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.TransitError
+import io.allbus.core.plugin.mockHttpClient
+import io.ktor.client.HttpClient
 import java.io.File
 import java.time.Clock
 import java.time.Instant
@@ -17,9 +19,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import io.allbus.core.plugin.mockHttpClient
 import kotlinx.coroutines.test.runTest
-import io.ktor.client.HttpClient
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
@@ -86,7 +86,11 @@ class HookSpec {
             files[path] ?: error("文件不存在: $path")
     }
 
-    private fun tempDir(): File = File.createTempFile("gtfs-hook", "").let { it.delete(); it.mkdirs(); it }
+    private fun tempDir(): File = File.createTempFile("gtfs-hook", "").let {
+        it.delete()
+        it.mkdirs()
+        it
+    }
 
     private fun awaitPrep(backend: PreparationReporter): BackendPreparation {
         val deadline = System.currentTimeMillis() + 10_000
@@ -104,7 +108,10 @@ class HookSpec {
             var x = v
             val out = ArrayList<Byte>(10)
             while (true) {
-                if (x and 0x7F.inv() == 0L) { out.add(x.toByte()); break }
+                if (x and 0x7F.inv() == 0L) {
+                    out.add(x.toByte())
+                    break
+                }
                 out.add(((x and 0x7F) or 0x80).toByte())
                 x = x ushr 7
             }
@@ -133,7 +140,7 @@ class HookSpec {
     @Test
     fun `钩子注入header_authFailed一次重入成功`() = runTest {
         val fetcher = FakeFetcher().apply {
-            rtResponses.addLast(FeedResponse(401, null, null, ByteArray(0)))   // 第一跳 401 → 钩子换 token
+            rtResponses.addLast(FeedResponse(401, null, null, ByteArray(0))) // 第一跳 401 → 钩子换 token
             rtResponses.addLast(FeedResponse(200, null, null, emptyFeedBytes()))
         }
         val backend = setup(fetcher, tokenJs)

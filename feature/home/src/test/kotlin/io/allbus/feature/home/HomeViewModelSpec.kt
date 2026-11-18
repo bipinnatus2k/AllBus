@@ -4,10 +4,10 @@ import androidx.lifecycle.viewModelScope
 import app.cash.turbine.test
 import io.allbus.core.data.FavoriteRepository
 import io.allbus.core.data.HistoryRepository
-import io.allbus.core.database.FavoriteDao
-import io.allbus.core.database.FavoriteEntity
 import io.allbus.core.database.BrowseHistoryDao
 import io.allbus.core.database.BrowseHistoryEntity
+import io.allbus.core.database.FavoriteDao
+import io.allbus.core.database.FavoriteEntity
 import io.allbus.core.database.SearchHistoryDao
 import io.allbus.core.database.SearchHistoryEntity
 import io.allbus.core.model.RouteId

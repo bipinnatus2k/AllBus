@@ -3,11 +3,11 @@ package io.allbus.feature.settings
 import androidx.lifecycle.viewModelScope
 import app.cash.turbine.test
 import io.allbus.core.backend.BackendManifest
-import io.allbus.core.backend.ProviderConfig
-import io.allbus.core.data.BackendRegistry
 import io.allbus.core.backend.BackendState
 import io.allbus.core.backend.CapabilityResolver
+import io.allbus.core.backend.ProviderConfig
 import io.allbus.core.backend.RouteDetailCache
+import io.allbus.core.data.BackendRegistry
 import io.allbus.core.data.BackendSelector
 import io.allbus.core.data.PollEngine
 import io.allbus.core.data.RealtimeOrchestrator

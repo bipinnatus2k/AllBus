@@ -1,6 +1,5 @@
 package io.allbus.core.data
 
-import kotlin.time.Duration.Companion.milliseconds
 import app.cash.turbine.test
 import io.allbus.core.model.Capability
 import io.allbus.core.model.Realtime
@@ -10,9 +9,10 @@ import io.allbus.core.model.StopId
 import io.allbus.core.model.TransitError
 import io.allbus.core.model.TransitOutcome
 import io.allbus.core.testing.FakeClock
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -87,7 +87,8 @@ class PollEngineSpec {
                 else -> TransitOutcome.Ok(2)
             }
         }.test {
-            awaitItem(); awaitItem()
+            awaitItem()
+            awaitItem()
             this@runTest.advanceTimeBy(10_000.milliseconds)
             awaitItem() // Error
             this@runTest.advanceTimeBy(30_000.milliseconds)
@@ -105,7 +106,8 @@ class PollEngineSpec {
             n++
             if (n <= 2) TransitOutcome.Ok(n) else TransitOutcome.Err(TransitError.Unsupported(Capability.STOP_ARRIVALS))
         }.test {
-            awaitItem(); awaitItem() // Loading, Ready(1)
+            awaitItem()
+            awaitItem() // Loading, Ready(1)
             this@runTest.advanceTimeBy(10_000.milliseconds)
             awaitItem() // Ready(2)
             this@runTest.advanceTimeBy(10_000.milliseconds)
@@ -148,7 +150,8 @@ class PollEngineSpec {
             n++
             TransitOutcome.Ok(n)
         }.test {
-            awaitItem(); awaitItem() // Loading, Ready(1)
+            awaitItem()
+            awaitItem() // Loading, Ready(1)
             engine.refresh(key)
             val overlay = awaitItem() as Realtime.Ready<Int>
             assertTrue(overlay.refreshing)
@@ -210,7 +213,8 @@ class PollEngineSpec {
                 else -> TransitOutcome.Err(TransitError.Network())
             }
         }.test {
-            awaitItem(); awaitItem() // Loading, Ready(1)
+            awaitItem()
+            awaitItem() // Loading, Ready(1)
             this@runTest.advanceTimeBy(10_000.milliseconds)
             awaitItem() // Error1, 退避 30s
             this@runTest.advanceTimeBy(30_000.milliseconds)
@@ -238,7 +242,8 @@ class PollEngineSpec {
                 else -> TransitOutcome.Err(TransitError.Network())
             }
         }.test {
-            awaitItem(); awaitItem()
+            awaitItem()
+            awaitItem()
             this@runTest.advanceTimeBy(10_000.milliseconds)
             assertEquals(Realtime.Empty, awaitItem())
             engine.refresh(key)
@@ -277,7 +282,8 @@ class PollEngineSpec {
                 else -> TransitOutcome.Err(TransitError.Network())
             }
         }.test {
-            awaitItem(); awaitItem()
+            awaitItem()
+            awaitItem()
             this@runTest.advanceTimeBy(10_000.milliseconds)
             val err1 = awaitItem() as Realtime.Error<Int>
             assertEquals(7, err1.last)

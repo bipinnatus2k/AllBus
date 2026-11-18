@@ -18,25 +18,49 @@ class PluginManifestParserSpec {
         put("name", "参考后端")
         put("version", "1.0.0")
         put("protocol", Negotiation.HOST_PROTOCOL)
-        put("capabilities", buildJsonArray {
-            add(JsonPrimitive("route_catalog")); add(JsonPrimitive("stop_arrivals")); add(JsonPrimitive("mystery_op"))
-        })
-        put("pollHintSeconds", buildJsonObject {
-            put("stop_arrivals", 10)
-            put("unknown_cap", 99)
-        })
+        put(
+            "capabilities",
+            buildJsonArray {
+                add(JsonPrimitive("route_catalog"))
+                add(JsonPrimitive("stop_arrivals"))
+                add(JsonPrimitive("mystery_op"))
+            },
+        )
+        put(
+            "pollHintSeconds",
+            buildJsonObject {
+                put("stop_arrivals", 10)
+                put("unknown_cap", 99)
+            },
+        )
         put("net", buildJsonArray { add(JsonPrimitive("http://localhost:8080/*")) })
-        put("settings", buildJsonArray {
-            add(buildJsonObject {
-                put("key", "endpoint"); put("title", "API 地址"); put("kind", "ENDPOINT"); put("required", true)
-            })
-            add(buildJsonObject {
-                put("key", "weird"); put("kind", "BIOMETRIC")
-            })
-            add(buildJsonObject {
-                put("key", "password"); put("title", "密码"); put("kind", "SECRET"); put("required", true)
-            })
-        })
+        put(
+            "settings",
+            buildJsonArray {
+                add(
+                    buildJsonObject {
+                        put("key", "endpoint")
+                        put("title", "API 地址")
+                        put("kind", "ENDPOINT")
+                        put("required", true)
+                    },
+                )
+                add(
+                    buildJsonObject {
+                        put("key", "weird")
+                        put("kind", "BIOMETRIC")
+                    },
+                )
+                add(
+                    buildJsonObject {
+                        put("key", "password")
+                        put("title", "密码")
+                        put("kind", "SECRET")
+                        put("required", true)
+                    },
+                )
+            },
+        )
         put("entry", "main.js")
     }
 
@@ -58,7 +82,10 @@ class PluginManifestParserSpec {
     @Test
     fun `能力全未知或缺失_解析失败`() {
         val bad = buildJsonObject {
-            put("id", "x"); put("name", "x"); put("version", "1"); put("protocol", Negotiation.HOST_PROTOCOL)
+            put("id", "x")
+            put("name", "x")
+            put("version", "1")
+            put("protocol", Negotiation.HOST_PROTOCOL)
             put("capabilities", buildJsonArray { add(JsonPrimitive("mystery")) })
         }
         assertTrue(parser.parse(bad).errorOrNull() is io.allbus.core.model.TransitError.Parse)
@@ -67,7 +94,9 @@ class PluginManifestParserSpec {
     @Test
     fun `缺 id_解析失败`() {
         val bad = buildJsonObject {
-            put("name", "x"); put("version", "1"); put("protocol", Negotiation.HOST_PROTOCOL)
+            put("name", "x")
+            put("version", "1")
+            put("protocol", Negotiation.HOST_PROTOCOL)
             put("capabilities", buildJsonArray { add(JsonPrimitive("notices")) })
         }
         assertTrue(parser.parse(bad).errorOrNull() is io.allbus.core.model.TransitError.Parse)

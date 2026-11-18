@@ -51,8 +51,11 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
 
     suspend fun setPluginEnabled(pluginId: String, enabled: Boolean) {
         dataStore.edit {
-            if (enabled) it.remove(key("$KEY_PLUGIN_ENABLED.$pluginId"))
-            else it[key("$KEY_PLUGIN_ENABLED.$pluginId")] = "false"
+            if (enabled) {
+                it.remove(key("$KEY_PLUGIN_ENABLED.$pluginId"))
+            } else {
+                it[key("$KEY_PLUGIN_ENABLED.$pluginId")] = "false"
+            }
         }
     }
 
@@ -97,8 +100,11 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
 
     suspend fun setRefreshIntervalOverrideMs(ms: Long?) {
         dataStore.edit {
-            if (ms == null) it.remove(key(KEY_REFRESH_OVERRIDE))
-            else it[key(KEY_REFRESH_OVERRIDE)] = ms.toString()
+            if (ms == null) {
+                it.remove(key(KEY_REFRESH_OVERRIDE))
+            } else {
+                it[key(KEY_REFRESH_OVERRIDE)] = ms.toString()
+            }
         }
     }
 

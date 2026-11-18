@@ -25,7 +25,7 @@ fun SearchTextField(
     placeholderText: String = "",
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
-    visualTransformation: VisualTransformation = VisualTransformation.None
+    visualTransformation: VisualTransformation = VisualTransformation.None,
 ) {
     BasicTextField(
         value = value,
@@ -36,16 +36,16 @@ fun SearchTextField(
         keyboardActions = keyboardActions,
         singleLine = true,
         visualTransformation = visualTransformation,
-        cursorBrush = SolidColor(LocalContentColor.current)
+        cursorBrush = SolidColor(LocalContentColor.current),
     ) {
         AnimatedVisibility(
             visible = value.isEmpty(),
             enter = fadeIn(spring(stiffness = 3000f)),
-            exit = fadeOut(spring(stiffness = 3000f))
+            exit = fadeOut(spring(stiffness = 3000f)),
         ) {
             Text(
                 color = LocalContentColor.current.copy(alpha = 0.7f),
-                text = placeholderText
+                text = placeholderText,
             )
         }
         it()

@@ -1,24 +1,24 @@
 package io.allbus.core.data
 
-import kotlin.time.Duration.Companion.milliseconds
 import app.cash.turbine.test
 import io.allbus.core.backend.CapabilityResolver
 import io.allbus.core.backend.RouteDetailCache
 import io.allbus.core.model.Capability
 import io.allbus.core.model.Realtime
-import io.allbus.core.model.RouteRealtime
 import io.allbus.core.model.RefreshPolicy
 import io.allbus.core.model.RouteId
+import io.allbus.core.model.RouteRealtime
 import io.allbus.core.model.StopArrivals
 import io.allbus.core.model.StopArrivalsQuery
 import io.allbus.core.model.StopId
 import io.allbus.core.model.StopSummary
 import io.allbus.core.model.TransitError
 import io.allbus.core.model.TransitOutcome
-import io.allbus.core.testing.FakeClock
 import io.allbus.core.testing.FakeBackend
+import io.allbus.core.testing.FakeClock
 import io.allbus.core.testing.FakeStreamingArrivalsBackend
 import io.allbus.core.testing.fakeManifest
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest

@@ -17,7 +17,11 @@ class RouteDetailCacheSpec {
     private fun detail(routeId: RouteId) = io.allbus.core.model.RouteDetail(
         route = io.allbus.core.model.RouteSummary(routeId, "线路"),
         directions = listOf(
-            io.allbus.core.model.RouteDirection(io.allbus.core.model.DirectionId("d1"), "方向", stops = listOf(io.allbus.core.model.StopOnRoute(io.allbus.core.model.StopId("s-1"), "站", 0))),
+            io.allbus.core.model.RouteDirection(
+                io.allbus.core.model.DirectionId("d1"),
+                "方向",
+                stops = listOf(io.allbus.core.model.StopOnRoute(io.allbus.core.model.StopId("s-1"), "站", 0)),
+            ),
         ),
     )
 

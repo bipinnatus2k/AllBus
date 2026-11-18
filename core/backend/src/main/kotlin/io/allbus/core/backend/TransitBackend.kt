@@ -59,7 +59,6 @@ abstract class AbstractBackend(final override val manifest: BackendManifest) : T
     override suspend fun stopArrivals(stopId: StopId, routeId: RouteId?, limit: Int?): TransitOutcome<StopArrivals> =
         unsupported(Capability.STOP_ARRIVALS)
 
-
     override suspend fun stopSearch(query: String): TransitOutcome<List<StopSummary>> =
         unsupported(Capability.STOP_SEARCH)
 

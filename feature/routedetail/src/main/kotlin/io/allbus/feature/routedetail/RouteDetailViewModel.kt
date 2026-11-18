@@ -48,6 +48,7 @@ class RouteDetailViewModel(
     private val detail = MutableStateFlow<TransitOutcome<RouteDetail>?>(null)
     private val direction = MutableStateFlow<DirectionId?>(null)
     private val favorite = MutableStateFlow(false)
+
     // 每秒时钟只在有订阅者时运行(WhileSubscribed),不随 VM 常驻
     private val now = flow {
         while (true) {
@@ -106,7 +107,6 @@ class RouteDetailViewModel(
             favorite.value = favorites.isFavorite(routeFavoriteKey(d.route.id))
         }
     }
-
-    }
+}
 
 fun routeFavoriteKey(id: RouteId) = "route:${id.raw}"
