@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.paging.compose.collectAsLazyPagingItems
+import androidx.paging.compose.itemContentType
 import androidx.paging.compose.itemKey
 import io.allbus.core.component.layout.ProvideTopBarConfig
 import io.allbus.core.component.layout.TopBarConfig
@@ -45,7 +46,11 @@ fun NoticesScreen(
             else -> Unit
         }
         LazyColumn(Modifier.fillMaxSize()) {
-            items(count = items.itemCount, key = items.itemKey { it.id }) { index ->
+            items(
+                count = items.itemCount,
+                key = items.itemKey { it.id },
+                contentType = items.itemContentType { "notice" },
+            ) { index ->
                 val notice = items[index] ?: return@items
                 Card(
                     Modifier.fillMaxWidth()

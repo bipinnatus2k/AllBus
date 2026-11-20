@@ -13,6 +13,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
+import androidx.paging.PagingData
 import androidx.paging.PagingSource
 import androidx.paging.PagingSource.LoadParams
 import androidx.paging.PagingSource.LoadResult
@@ -49,7 +50,7 @@ fun HistoryDetailScreen(
     viewModel: HistoryDetailViewModel,
     modifier: Modifier = Modifier,
 ) {
-    val pagingItems = viewModel.getData().collectAsLazyPagingItems()
+    val pagingItems = viewModel.data.collectAsLazyPagingItems()
     var alertTarget by remember { mutableStateOf<AlertTarget?>(null) }
     val emptyText = stringResource(HomePanel.HISTORY.emptyRes)
     HomeDetailScaffold(
@@ -115,10 +116,15 @@ class HistoryDetailViewModel(
     private val rows: TransitRowRepository,
 ) : ViewModel() {
 
-    /** 浏览历史分页(线路+站点混排,与主页预览同 ts 顺序)。 */
-    fun getData() = Pager(PagingConfig(pageSize = 5, initialLoadSize = 5, enablePlaceholders = false)) {
-        HistoryDetailDataSource(history)
-    }.flow
+    /**
+     * 浏览历史分页(线路+站点混排,与主页预览同 ts 顺序)。
+     * 必须是 VM 属性:collectAsLazyPagingItems 以 Flow 实例为 remember key,
+     * 每次组合新建 Pager/Flow 会重置分页并重新加载。
+     */
+    val data: Flow<PagingData<HistoryEntry>> =
+        Pager(PagingConfig(pageSize = 5, initialLoadSize = 5, enablePlaceholders = false)) {
+            HistoryDetailDataSource(history)
+        }.flow
 
     /** 行级数据:线路(参照站/方向)或站点;无 refId 的条目(QUERY)不渲染行。 */
     fun observeRow(entry: HistoryEntry): Flow<HomeRow>? {

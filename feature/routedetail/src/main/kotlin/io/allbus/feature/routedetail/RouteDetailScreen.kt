@@ -1,10 +1,9 @@
 package io.allbus.feature.routedetail
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -30,19 +29,20 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -95,26 +95,30 @@ fun RouteDetailScreen(
         onDispose { viewModel.recordHistoryOnExit() }
     }
     val name = state.detail?.getOrNull()?.route?.name ?: stringResource(R.string.route_title)
-    ProvideTopBarConfig(
+    val currentOnNavigateUp by rememberUpdatedState(onNavigateUp)
+    val favorite = state.favorite
+    // 只在标题/收藏态变化时重建:否则每次轮询都会生成新的 lambda 实例,顶栏槽位随之重组。
+    val topBarConfig = remember(name, favorite) {
         TopBarConfig(
             title = name,
             navigationIcon = {
-                IconButton(onClick = onNavigateUp) {
+                IconButton(onClick = currentOnNavigateUp) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
                 }
             },
             actions = {
                 IconButton(onClick = viewModel::toggleFavorite) {
                     Icon(
-                        imageVector = if (state.favorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                        imageVector = if (favorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                         contentDescription = stringResource(
-                            if (state.favorite) R.string.route_unfavorite else R.string.route_favorite,
+                            if (favorite) R.string.route_unfavorite else R.string.route_favorite,
                         ),
                     )
                 }
             },
-        ),
-    )
+        )
+    }
+    ProvideTopBarConfig(topBarConfig)
     Box(
         modifier = modifier.fillMaxSize(),
     ) {
@@ -171,6 +175,7 @@ private fun RouteDetailContent(
     val pinDoneText = stringResource(R.string.route_pin_done)
     val pinMissingText = stringResource(R.string.route_pin_missing)
     val alertSavedText = stringResource(R.string.route_alert_saved)
+    val stopNames = remember(direction) { direction.stops.map { it.name } }
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -199,7 +204,6 @@ private fun RouteDetailContent(
             RouteTimelineView(
                 direction = direction,
                 realtime = state.realtime,
-                nowMs = state.nowMs,
                 verticalView = verticalView,
                 selectedStopId = state.selectedStopId,
                 onRetry = onRefresh,
@@ -246,7 +250,7 @@ private fun RouteDetailContent(
         AlertRuleSheet(
             routeName = detail.route.name,
             defaultStopName = selectedStop?.name ?: direction.stops.first().name,
-            stopNames = direction.stops.map { it.name },
+            stopNames = stopNames,
             onConfirmRule = { stopName, leadMinutes ->
                 val target = direction.stops.firstOrNull { it.name == stopName } ?: direction.stops.first()
                 onSaveAlertRule(target.stopId, detail.route.id, leadMinutes)
@@ -290,13 +294,18 @@ private fun RefreshFab(
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val transition = rememberInfiniteTransition(label = "route-refresh")
-    val angle by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(durationMillis = 900, easing = LinearEasing)),
-        label = "route-refresh-spin",
-    )
+    // 只在刷新中转动:旋转值在 Draw 阶段读取,不触发重组;空闲时不保留动画时钟。
+    val rotation = remember { Animatable(0f) }
+    LaunchedEffect(refreshing) {
+        if (!refreshing) {
+            rotation.snapTo(0f)
+            return@LaunchedEffect
+        }
+        rotation.animateTo(
+            targetValue = rotation.value + 360f,
+            animationSpec = infiniteRepeatable(tween(durationMillis = 900, easing = LinearEasing)),
+        )
+    }
     val text = if (refreshing) {
         stringResource(R.string.route_refreshing)
     } else {
@@ -325,7 +334,7 @@ private fun RefreshFab(
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
                     .size(16.dp)
-                    .rotate(if (refreshing) angle else 0f),
+                    .graphicsLayer { rotationZ = if (refreshing) rotation.value else 0f },
             )
             Text(
                 text = text,
@@ -341,7 +350,6 @@ private fun RefreshFab(
 private fun RouteTimelineView(
     direction: RouteDirection,
     realtime: Realtime<RouteRealtime>,
-    nowMs: Long,
     verticalView: Boolean,
     selectedStopId: StopId?,
     onRetry: () -> Unit,
@@ -350,11 +358,11 @@ private fun RouteTimelineView(
 ) {
     RealtimeStateView(
         state = realtime,
-        nowMs = nowMs,
         onRetry = onRetry,
         modifier = modifier,
         readyContent = { data, _ ->
-            val views = stopRealtimeViews(direction, data)
+            // 只随方向/实时数据变化重算;避免整屏任意重组都重建每站视图列表。
+            val views = remember(direction, data) { stopRealtimeViews(direction, data) }
             if (verticalView) {
                 VerticalStopTimeline(
                     direction = direction,

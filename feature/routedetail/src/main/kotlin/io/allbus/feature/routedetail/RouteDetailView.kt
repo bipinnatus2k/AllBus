@@ -1,6 +1,5 @@
 package io.allbus.feature.routedetail
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -25,9 +24,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -47,6 +51,7 @@ import io.allbus.core.model.RouteDirection
 import io.allbus.core.model.StopId
 import io.allbus.core.model.StopOnRoute
 import io.allbus.core.model.VehicleStatus
+import kotlinx.coroutines.flow.first
 
 /** 单站在纵向时间轴上的运行状态。 */
 enum class StopState {
@@ -83,19 +88,36 @@ fun VerticalStopTimeline(
         verticalStopStates(direction.stops, realtimeViews)
     }
     val anchors = remember(realtimeViews) { verticalVehicleAnchors(realtimeViews) }
+    // 每行只做 O(1) 查表,替代原来每行 4 次全量 filter。
+    val atStopBySeq = remember(anchors) { anchors.filter { it.atStop }.groupBy { it.targetSeq } }
+    val approachingBySeq = remember(anchors) { anchors.filterNot { it.atStop }.groupBy { it.targetSeq } }
     val listState = rememberLazyListState()
     val density = LocalDensity.current
+    val selectedSeq = selectedStopId?.let { sel -> direction.stops.firstOrNull { it.stopId == sel }?.seq }
+    val frontAnchorSeq = anchors.firstOrNull()?.targetSeq
+    var autoScrolled by remember(direction) { mutableStateOf(false) }
 
-    // 自动滚动:优先选中站,回退 front-most 车目标站,置于视口中部
-    LaunchedEffect(selectedStopId, anchors, direction.stops.size) {
-        val focusSeq = selectedStopId?.let { sel -> direction.stops.firstOrNull { it.stopId == sel }?.seq }
-            ?: anchors.firstOrNull()?.targetSeq
-            ?: return@LaunchedEffect
+    suspend fun scrollToFocus(seq: Int) {
+        // 视口高度在 Layout 后才有值;在协程里等非零快照,避免组合期读写 state。
+        val viewportHeight = snapshotFlow { listState.layoutInfo.viewportSize.height }.first { it > 0 }
         val rowPx = with(density) { VerticalRowHeight.roundToPx() }
         listState.scrollToItem(
-            index = focusSeq.coerceIn(0, direction.stops.lastIndex),
-            scrollOffset = -((listState.layoutInfo.viewportSize.height - rowPx) / 2).coerceAtLeast(0),
+            index = seq.coerceIn(0, direction.stops.lastIndex),
+            scrollOffset = -((viewportHeight - rowPx) / 2).coerceAtLeast(0),
         )
+    }
+
+    // 用户选中站:定位到该站(仅随选中态/方向变化触发)。
+    LaunchedEffect(selectedSeq, direction.stops.size) {
+        val seq = selectedSeq ?: return@LaunchedEffect
+        scrollToFocus(seq)
+    }
+    // 未选中:只在首轮拿到实时数据时定位一次到前车目标站,后续轮询不再打断手动滚动。
+    LaunchedEffect(frontAnchorSeq != null, direction.stops.size) {
+        if (selectedSeq != null || autoScrolled) return@LaunchedEffect
+        val seq = frontAnchorSeq ?: return@LaunchedEffect
+        autoScrolled = true
+        scrollToFocus(seq)
     }
 
     LazyColumn(
@@ -108,6 +130,7 @@ fun VerticalStopTimeline(
         itemsIndexed(
             items = direction.stops,
             key = { _, stop -> stop.stopId.raw },
+            contentType = { _, _ -> "stop" },
         ) { index, stop ->
             VerticalStopRow(
                 stop = stop,
@@ -116,9 +139,9 @@ fun VerticalStopTimeline(
                 state = states[index],
                 etaSpec = verticalEtaSpec(realtimeViews, index),
                 selected = stop.stopId == selectedStopId,
-                atStopAnchors = anchors.filter { it.atStop && it.targetSeq == index },
-                approachingAnchors = anchors.filter { !it.atStop && it.targetSeq == index },
-                nextSegmentInProgress = anchors.any { !it.atStop && it.targetSeq == index + 1 },
+                atStopAnchors = atStopBySeq[index].orEmpty(),
+                approachingAnchors = approachingBySeq[index].orEmpty(),
+                nextSegmentInProgress = approachingBySeq[index + 1].orEmpty().isNotEmpty(),
                 onClick = { onStopClick(stop.stopId) },
             )
         }
@@ -221,55 +244,57 @@ private fun VerticalAxisCanvas(
     val scheme = MaterialTheme.colorScheme
     val colorPassed = scheme.primary
     val colorUpcoming = scheme.outlineVariant
-    Canvas(modifier = modifier) {
-        val lineX = size.width / 2f
-        val centerY = size.height / 2f
-        val stroke = 3.dp.toPx()
+    // 尺寸换算/Stroke 只在行尺寸或状态变化时重建,绘制期零分配。
+    Box(
+        modifier = modifier.drawWithCache {
+            val lineX = size.width / 2f
+            val centerY = size.height / 2f
+            val stroke = 3.dp.toPx()
+            val strokeStyle = Stroke(stroke)
+            val stationDot = 7.dp.toPx()
+            val innerDot = 2.5.dp.toPx()
+            onDrawBehind {
+                // 上连接线:本站已过/正停靠 → 已过色;否则未到色(在途段由上一行的下连接线着色)
+                if (!isFirst) {
+                    drawLine(
+                        color = if (state == StopState.PASSED || state == StopState.CURRENT) {
+                            colorPassed
+                        } else {
+                            colorUpcoming
+                        },
+                        start = Offset(lineX, 0f),
+                        end = Offset(lineX, centerY),
+                        strokeWidth = stroke,
+                        cap = StrokeCap.Round,
+                    )
+                }
+                // 下连接线:下一站已过 → 全程已过色;有车驶向下一站 → 已过色半段 + 未到色半段
+                if (!isLast) {
+                    val nextPassed = state == StopState.PASSED || state == StopState.CURRENT
+                    val color = if (nextPassed || nextSegmentInProgress) colorPassed else colorUpcoming
+                    drawLine(
+                        color = color,
+                        start = Offset(lineX, centerY),
+                        end = Offset(lineX, size.height),
+                        strokeWidth = stroke,
+                        cap = StrokeCap.Round,
+                    )
+                }
+                // 站圈
+                when (state) {
+                    StopState.PASSED, StopState.CURRENT -> {
+                        drawCircle(colorPassed, stationDot, Offset(lineX, centerY))
+                        drawCircle(scheme.surface, innerDot, Offset(lineX, centerY))
+                    }
 
-        // 上连接线:本站已过/正停靠 → 已过色;否则未到色(在途段由上一行的下连接线着色)
-        if (!isFirst) {
-            drawLine(
-                color = if (state == StopState.PASSED || state == StopState.CURRENT) colorPassed else colorUpcoming,
-                start = Offset(lineX, 0f),
-                end = Offset(lineX, centerY),
-                strokeWidth = stroke,
-                cap = StrokeCap.Round,
-            )
-        }
-        // 下连接线:下一站已过 → 全程已过色;有车驶向下一站 → 已过色半段 + 未到色半段
-        if (!isLast) {
-            val nextPassed = state == StopState.PASSED || state == StopState.CURRENT
-            when {
-                nextPassed || nextSegmentInProgress -> drawLine(
-                    color = colorPassed,
-                    start = Offset(lineX, centerY),
-                    end = Offset(lineX, size.height),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round,
-                )
-
-                else -> drawLine(
-                    color = colorUpcoming,
-                    start = Offset(lineX, centerY),
-                    end = Offset(lineX, size.height),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round,
-                )
+                    StopState.UPCOMING -> {
+                        drawCircle(scheme.surface, stationDot, Offset(lineX, centerY))
+                        drawCircle(colorUpcoming, stationDot, Offset(lineX, centerY), style = strokeStyle)
+                    }
+                }
             }
-        }
-        // 站圈
-        when (state) {
-            StopState.PASSED, StopState.CURRENT -> {
-                drawCircle(colorPassed, 7.dp.toPx(), Offset(lineX, centerY))
-                drawCircle(scheme.surface, 2.5.dp.toPx(), Offset(lineX, centerY))
-            }
-
-            StopState.UPCOMING -> {
-                drawCircle(scheme.surface, 7.dp.toPx(), Offset(lineX, centerY))
-                drawCircle(colorUpcoming, 7.dp.toPx(), Offset(lineX, centerY), style = Stroke(stroke))
-            }
-        }
-    }
+        },
+    )
 }
 
 @Composable

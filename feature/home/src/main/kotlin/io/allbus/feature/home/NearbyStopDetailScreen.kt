@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -18,6 +19,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
+import androidx.paging.PagingData
 import androidx.paging.PagingSource
 import androidx.paging.PagingSource.LoadParams
 import androidx.paging.PagingSource.LoadResult
@@ -61,7 +63,7 @@ fun NearbyStopDetailScreen(
     viewModel: NearbyStopDetailViewModel,
     modifier: Modifier = Modifier,
 ) {
-    val pagingItems = viewModel.getData().collectAsLazyPagingItems()
+    val pagingItems = viewModel.data.collectAsLazyPagingItems()
     var alertTarget by remember { mutableStateOf<AlertTarget?>(null) }
     val emptyText = stringResource(HomePanel.NEARBY.emptyRes)
     HomeDetailScaffold(
@@ -107,13 +109,22 @@ private fun NearbyCandidateCard(
     modifier: Modifier = Modifier,
 ) {
     val state = row?.state
+    // 长列表:可见后才挂共享元素,避免预取 item 提前实例化过渡状态。
+    var visible by remember { mutableStateOf(false) }
     StopCard(
         stopName = state?.stopName ?: candidate.name,
         meta = stopMeta(candidate.distanceMeters, state?.routes?.size ?: candidate.routeCount),
         onOpenStop = onOpenStop,
         modifier = modifier
             .padding(horizontal = 16.dp, vertical = 4.dp)
-            .sharedCardBounds(sharedKey, sharedTransitionScope, animatedVisibilityScope)
+            .onVisibilityChanged(minFractionVisible = 0.001f) { visible = it }
+            .then(
+                if (visible) {
+                    Modifier.sharedCardBounds(sharedKey, sharedTransitionScope, animatedVisibilityScope)
+                } else {
+                    Modifier
+                },
+            )
             .testTag("nearby/stop-card"),
     ) {
         when {
@@ -192,10 +203,15 @@ class NearbyStopDetailViewModel(
     private val rows: TransitRowRepository,
 ) : ViewModel() {
 
-    /** 附近候选分页(距离升序)。 */
-    fun getData() = Pager(PagingConfig(pageSize = 5, initialLoadSize = 5, enablePlaceholders = false)) {
-        NearbyStopDetailDataSource(client, location)
-    }.flow
+    /**
+     * 附近候选分页(距离升序)。
+     * 必须是 VM 属性:collectAsLazyPagingItems 以 Flow 实例为 remember key,
+     * 每次组合新建 Pager/Flow 会重置分页并重新加载。
+     */
+    val data: Flow<PagingData<NearbyCandidate>> =
+        Pager(PagingConfig(pageSize = 5, initialLoadSize = 5, enablePlaceholders = false)) {
+            NearbyStopDetailDataSource(client, location)
+        }.flow
 
     /** 站点行数据:每条线路的到站 + 该线路在本站是否已设提醒。 */
     fun observeRow(candidate: NearbyCandidate): Flow<HomeRow.Stop> =

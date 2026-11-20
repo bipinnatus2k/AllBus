@@ -7,10 +7,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -33,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
@@ -45,8 +48,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEach
-import androidx.constraintlayout.compose.ConstraintLayout
-import androidx.constraintlayout.compose.Dimension
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.allbus.core.component.layout.ProvideTopBarConfig
 import io.allbus.core.component.layout.TopBarConfig
@@ -84,7 +85,8 @@ fun SearchScreen(
     }
     val state by viewModel.state.collectAsStateWithLifecycle()
     var editMode by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(state.history.isEmpty()) {
+    // 历史清空后退出编辑态:同步写,走 SideEffect 即可(无需协程)。
+    SideEffect(state.history.isEmpty()) {
         if (state.history.isEmpty()) editMode = false
     }
 
@@ -185,6 +187,12 @@ fun SearchScreen(
                         is SearchResultItem.Stop -> "stop:${item.summary.id.raw}"
                     }
                 },
+                contentType = { item ->
+                    when (item) {
+                        is SearchResultItem.Route -> "route"
+                        is SearchResultItem.Stop -> "stop"
+                    }
+                },
             ) { item ->
                 SearchListItem(
                     item = item,
@@ -226,61 +234,37 @@ internal fun SearchListItem(
             .padding(horizontal = 16.dp, vertical = 4.dp)
             .testTag("search/result"),
     ) {
-        ConstraintLayout(
+        // 行内只有图标+两行文本+箭头:Row/Column 比每项一个 ConstraintLayout(求解器)轻得多。
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            val (leadingRef, labelRef, descRef, trailingRef) = createRefs()
-
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.constrainAs(labelRef) {
-                    start.linkTo(leadingRef.end, 12.dp)
-                    top.linkTo(parent.top)
-                    end.linkTo(trailingRef.start, 12.dp)
-                    width = Dimension.fillToConstraints
-                },
-            )
-
             Icon(
                 imageVector = leadingIcon,
                 contentDescription = null,
-                modifier = Modifier.constrainAs(leadingRef) {
-                    start.linkTo(parent.start)
-                    top.linkTo(labelRef.top)
-                    bottom.linkTo(labelRef.bottom)
-                    height = Dimension.fillToConstraints
-                    width = Dimension.ratio("1:1")
-                },
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(24.dp),
             )
-
-            if (subtitle.isNotBlank()) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.constrainAs(descRef) {
-                        start.linkTo(labelRef.start)
-                        top.linkTo(labelRef.bottom, 4.dp)
-                        end.linkTo(trailingRef.start, 12.dp)
-                        bottom.linkTo(parent.bottom)
-                        width = Dimension.fillToConstraints
-                    },
-                )
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = title, style = MaterialTheme.typography.titleMedium)
+                if (subtitle.isNotBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
             }
-
+            Spacer(Modifier.width(12.dp))
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
-                modifier = Modifier.constrainAs(trailingRef) {
-                    end.linkTo(parent.end)
-                    top.linkTo(labelRef.top)
-                    bottom.linkTo(if (subtitle.isNotBlank()) descRef.bottom else labelRef.bottom)
-                },
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(24.dp),
             )
         }
     }
@@ -351,7 +335,8 @@ internal fun HistoryChip(
     }
 
     AssistChip(
-        onClick = { if (!editMode) onClick() else onLongClick() },
+        // 点击/长按统一由外层 combinedClickable 处理,芯片自身留空避免二次导航与双 pointer 输入。
+        onClick = {},
         label = { Text(entry.name, maxLines = 1) },
         leadingIcon = leading,
         trailingIcon = trailing,

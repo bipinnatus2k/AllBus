@@ -21,6 +21,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
+import androidx.paging.PagingData
 import androidx.paging.PagingSource
 import androidx.paging.PagingSource.LoadParams
 import androidx.paging.PagingSource.LoadResult
@@ -56,7 +57,7 @@ fun FavoriteDetailScreen(
     viewModel: FavoriteDetailViewModel,
     modifier: Modifier = Modifier,
 ) {
-    val pagingItems = viewModel.getData().collectAsLazyPagingItems()
+    val pagingItems = viewModel.data.collectAsLazyPagingItems()
     var alertTarget by remember { mutableStateOf<AlertTarget?>(null) }
     val emptyText = stringResource(HomePanel.FAVORITES.emptyRes)
     HomeDetailScaffold(
@@ -134,10 +135,15 @@ class FavoriteDetailViewModel(
     private val rows: TransitRowRepository,
 ) : ViewModel() {
 
-    /** 收藏分页(线路+站点,ts 降序)。 */
-    fun getData() = Pager(PagingConfig(pageSize = 5, initialLoadSize = 5, enablePlaceholders = false)) {
-        FavoriteDetailDataSource(favorites)
-    }.flow
+    /**
+     * 收藏分页(线路+站点,ts 降序)。
+     * 必须是 VM 属性:collectAsLazyPagingItems 以 Flow 实例为 remember key,
+     * 每次组合新建 Pager/Flow 会重置分页并重新加载。
+     */
+    val data: Flow<PagingData<FavoriteEntry>> =
+        Pager(PagingConfig(pageSize = 5, initialLoadSize = 5, enablePlaceholders = false)) {
+            FavoriteDetailDataSource(favorites)
+        }.flow
 
     /** 行级数据:线路(收藏时记录的参照站/方向)或站点(首条到站)。 */
     fun observeRow(entry: FavoriteEntry): Flow<HomeRow> {

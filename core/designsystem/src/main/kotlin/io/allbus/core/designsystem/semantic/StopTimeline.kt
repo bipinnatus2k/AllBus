@@ -1,6 +1,5 @@
 package io.allbus.core.designsystem.semantic
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -25,17 +24,16 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -60,6 +58,7 @@ import io.allbus.core.model.VehicleId
 import io.allbus.core.model.VehicleStatus
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.first
 
 /** 路况状态,沿用原版 BusLine 三色语义(数据源扩展后由调用方传入,见 [RoadSegment])。 */
 enum class RoadState { NORMAL, BUSY, BLOCK }
@@ -144,14 +143,18 @@ fun StopTimeline(
     }
 
     val scroll = rememberScrollState()
-    var viewportPx by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
 
-    // 选中站自动滚动到可视区右侧(原版 onTapUp 的 startScroll 行为)
-    LaunchedEffect(selected.stopId, viewportPx, direction.stops.size) {
+    // 选中站自动滚动到可视区右侧(原版 onTapUp 的 startScroll 行为)。
+    // 视口宽度由 ScrollState 在 Layout 阶段写入,这里在协程里读快照值,
+    // 不在组合期读写 state(避免反向写入与每次尺寸变化的重组)。
+    LaunchedEffect(selected.stopId, direction.stops.size) {
         val stationPx = with(density) { BusLineMetrics.stationWidth.toPx() }
+        val viewportPx = snapshotFlow { scroll.viewportSize }.first { it > 0 }
+        val maxScroll = scroll.maxValue
+        if (maxScroll <= 0) return@LaunchedEffect
         val target = (selectedCenterPx(selected.seq, stationPx) - viewportPx + stationPx).roundToInt()
-        scroll.animateScrollTo(target.coerceIn(0, scroll.maxValue))
+        scroll.animateScrollTo(target.coerceIn(0, maxScroll))
     }
 
     val vehicles = realtimeViews.firstOrNull()?.buses.orEmpty().distinctBy { it.vehicleId }
@@ -163,21 +166,24 @@ fun StopTimeline(
         modifier = modifier
             .fillMaxWidth()
             .horizontalScroll(scroll)
-            .onSizeChanged { viewportPx = it.width }
             .testTag("route/timeline")
             .semantics { contentDescription = cdTimeline },
     ) {
-        Box(modifier = Modifier.width(BusLineMetrics.stationWidth * direction.stops.size)) {
-            BusLineCanvas(
-                stops = direction.stops,
-                selectedSeq = selected.seq,
-                trafficSegments = trafficSegments,
-                colorPass = colorPass,
-                colorUnreach = colorUnreach,
-                colorStation = colorStation,
-                accent = accent,
-                modifier = Modifier.matchParentSize(),
-            )
+        Box(
+            modifier = Modifier
+                .width(BusLineMetrics.stationWidth * direction.stops.size)
+                // 连线层直接画在内容 Box 背后:少一个 Canvas 节点,尺寸换算与 Stroke 只在
+                // 尺寸/参数变化时重建,绘制期不再分配。
+                .stopsLineLayer(
+                    stops = direction.stops,
+                    selectedSeq = selected.seq,
+                    trafficSegments = trafficSegments,
+                    colorPass = colorPass,
+                    colorUnreach = colorUnreach,
+                    colorStation = colorStation,
+                    accent = accent,
+                ),
+        ) {
             Row {
                 direction.stops.forEach { stop ->
                     StationColumn(
@@ -210,9 +216,8 @@ fun StopTimeline(
     }
 }
 
-/** 连线(已过/未到/路况)+ 站圈 + 选中标记的画布层。 */
-@Composable
-private fun BusLineCanvas(
+/** 连线绘制层:尺寸换算与 Stroke 在 drawWithCache 初始化时算一次。 */
+private fun Modifier.stopsLineLayer(
     stops: List<StopOnRoute>,
     selectedSeq: Int,
     trafficSegments: Map<Int, List<RoadSegment>>,
@@ -220,55 +225,90 @@ private fun BusLineCanvas(
     colorUnreach: Color,
     colorStation: Color,
     accent: Color,
-    modifier: Modifier = Modifier,
-) {
-    Canvas(modifier) {
-        val stationPx = BusLineMetrics.stationWidth.toPx()
-        val contentPx = stationPx * stops.size
-        val lineY = BusLineMetrics.lineY.toPx()
-        val stroke = BusLineMetrics.strokeWidth.toPx()
-
-        // 整条线用已过色,再覆盖选中站之后的未到段(原版两段 drawLine)
-        drawLine(
-            color = colorPass,
-            start = Offset(stationPx / 2f, lineY),
-            end = Offset(contentPx - stationPx / 2f, lineY),
-            strokeWidth = stroke,
+): Modifier = drawWithCache {
+    val stationPx = BusLineMetrics.stationWidth.toPx()
+    val lineY = BusLineMetrics.lineY.toPx()
+    val strokeWidth = BusLineMetrics.strokeWidth.toPx()
+    val stationRadius = BusLineMetrics.stationRadius.toPx()
+    val markerRadius = BusLineMetrics.markerRadius.toPx()
+    val stationStroke = Stroke(strokeWidth)
+    onDrawBehind {
+        drawBusLine(
+            stops = stops,
+            selectedSeq = selectedSeq,
+            trafficSegments = trafficSegments,
+            colorPass = colorPass,
+            colorUnreach = colorUnreach,
+            colorStation = colorStation,
+            accent = accent,
+            stationPx = stationPx,
+            lineY = lineY,
+            strokeWidth = strokeWidth,
+            stationRadius = stationRadius,
+            markerRadius = markerRadius,
+            stationStroke = stationStroke,
         )
-        if (selectedSeq < stops.lastIndex) {
-            drawLine(
-                color = colorUnreach,
-                start = Offset(selectedCenterPx(selectedSeq, stationPx), lineY),
-                end = Offset(contentPx - stationPx / 2f, lineY),
-                strokeWidth = stroke,
-            )
-        }
-        // 路况三色段覆盖(无数据时保持上面的双色线,即 fallback 样式)
-        stops.forEach { stop ->
-            trafficSegments[stop.seq]?.forEach { segment ->
-                val color = when (segment.state) {
-                    RoadState.NORMAL -> RoadNormal
-                    RoadState.BUSY -> RoadBusy
-                    RoadState.BLOCK -> RoadBlock
-                }
-                val from = selectedCenterPx(stop.seq, stationPx)
-                val startX = (from + segment.start * stationPx).coerceAtLeast(stationPx / 2f)
-                val endX = (from + (segment.start + segment.ratio) * stationPx)
-                    .coerceAtMost(contentPx - stationPx / 2f)
-                if (endX > startX) {
-                    drawLine(color, Offset(startX, lineY), Offset(endX, lineY), stroke)
-                }
+    }
+}
+
+/** 连线(已过/未到/路况)+ 站圈 + 选中标记:尺寸换算与 Stroke 由 drawWithCache 预计算。 */
+private fun DrawScope.drawBusLine(
+    stops: List<StopOnRoute>,
+    selectedSeq: Int,
+    trafficSegments: Map<Int, List<RoadSegment>>,
+    colorPass: Color,
+    colorUnreach: Color,
+    colorStation: Color,
+    accent: Color,
+    stationPx: Float,
+    lineY: Float,
+    strokeWidth: Float,
+    stationRadius: Float,
+    markerRadius: Float,
+    stationStroke: Stroke,
+) {
+    val contentPx = size.width
+
+    // 整条线用已过色,再覆盖选中站之后的未到段(原版两段 drawLine)
+    drawLine(
+        color = colorPass,
+        start = Offset(stationPx / 2f, lineY),
+        end = Offset(contentPx - stationPx / 2f, lineY),
+        strokeWidth = strokeWidth,
+    )
+    if (selectedSeq < stops.lastIndex) {
+        drawLine(
+            color = colorUnreach,
+            start = Offset(selectedCenterPx(selectedSeq, stationPx), lineY),
+            end = Offset(contentPx - stationPx / 2f, lineY),
+            strokeWidth = strokeWidth,
+        )
+    }
+    // 路况三色段覆盖(无数据时保持上面的双色线,即 fallback 样式)
+    stops.forEach { stop ->
+        trafficSegments[stop.seq]?.forEach { segment ->
+            val color = when (segment.state) {
+                RoadState.NORMAL -> RoadNormal
+                RoadState.BUSY -> RoadBusy
+                RoadState.BLOCK -> RoadBlock
+            }
+            val from = selectedCenterPx(stop.seq, stationPx)
+            val startX = (from + segment.start * stationPx).coerceAtLeast(stationPx / 2f)
+            val endX = (from + (segment.start + segment.ratio) * stationPx)
+                .coerceAtMost(contentPx - stationPx / 2f)
+            if (endX > startX) {
+                drawLine(color, Offset(startX, lineY), Offset(endX, lineY), strokeWidth)
             }
         }
-        // 站圈:统一已过色描边 + 底色填充(原版样式)
-        stops.forEach { stop ->
-            val center = Offset(selectedCenterPx(stop.seq, stationPx), lineY)
-            drawCircle(colorStation, BusLineMetrics.stationRadius.toPx(), center)
-            drawCircle(colorPass, BusLineMetrics.stationRadius.toPx(), center, style = Stroke(stroke))
-        }
-        // 选中站:橙色实心标记(白色导航箭头由 overlay Icon 绘制)
-        drawCircle(accent, BusLineMetrics.markerRadius.toPx(), Offset(selectedCenterPx(selectedSeq, stationPx), lineY))
     }
+    // 站圈:统一已过色描边 + 底色填充(原版样式)
+    stops.forEach { stop ->
+        val center = Offset(selectedCenterPx(stop.seq, stationPx), lineY)
+        drawCircle(colorStation, stationRadius, center)
+        drawCircle(colorPass, stationRadius, center, style = stationStroke)
+    }
+    // 选中站:橙色实心标记(白色导航箭头由 overlay Icon 绘制)
+    drawCircle(accent, markerRadius, Offset(selectedCenterPx(selectedSeq, stationPx), lineY))
 }
 
 /** 单站列:公交图标占位 + 站圈槽位 + 序号 + 竖排站名 + 可选地铁图标。 */

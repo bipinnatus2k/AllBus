@@ -50,6 +50,7 @@ import androidx.compose.material3.adaptive.layout.calculateThreePaneScaffoldValu
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -288,7 +289,7 @@ private fun SettingsCategoriesPane(
         modifier = Modifier.fillMaxSize(),
         contentPadding = CategoriesContentPadding,
     ) {
-        items(SettingsSection.entries, key = { it.name }) { section ->
+        items(SettingsSection.entries, key = { it.name }, contentType = { "section" }) { section ->
             SettingsCategoryItem(
                 title = stringResource(section.titleRes),
                 selected = section == selected,
@@ -368,6 +369,8 @@ private fun BackendsPane(
     onSaveConfig: (BackendManifest, Map<String, String>) -> Unit,
     onRetry: () -> Unit,
 ) {
+    // 配置草稿提升到面板级:卡片滚出视口或被重组时不再丢未保存输入。
+    val drafts = remember { mutableStateMapOf<String, Map<String, String>>() }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaneContentPadding) {
         items(
             backends,
@@ -377,16 +380,21 @@ private fun BackendsPane(
                     is BackendState.Disabled -> "disabled:${item.id.raw}"
                 }
             },
+            contentType = { "backend" },
         ) { item ->
+            val backendId = (item as? BackendState.Active)?.manifest?.id?.raw
+            val saved = backendId?.let { configs[it] }.orEmpty()
+            val values = backendId?.let { drafts[it] } ?: saved
             BackendCard(
                 item = item,
                 active = when (item) {
                     is BackendState.Active -> item.manifest.id.raw == activeId
                     is BackendState.Disabled -> false
                 },
-                configValues = (item as? BackendState.Active)
-                    ?.let { configs[it.manifest.id.raw] }
-                    .orEmpty(),
+                configValues = values,
+                onConfigValueChange = { key, value ->
+                    if (backendId != null) drafts[backendId] = values + (key to value)
+                },
                 onActivate = { if (item is BackendState.Active) onActivate(item.manifest.id.raw) },
                 onSaveConfig = onSaveConfig,
                 onRetry = onRetry,
@@ -402,7 +410,7 @@ private fun PluginsPane(
     onInstallClick: () -> Unit,
 ) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaneContentPadding) {
-        items(pluginToggles, key = { "plugin:${it.id}" }) { toggle ->
+        items(pluginToggles, key = { "plugin:${it.id}" }, contentType = { "plugin" }) { toggle ->
             PluginToggleCard(
                 toggle = toggle,
                 onEnabledChange = { enabled -> onEnabledChange(toggle.id, enabled) },
@@ -426,11 +434,27 @@ private fun AlertsPane(
     onEnabledChange: (AlertRuleEntity, Boolean) -> Unit,
     onDelete: (AlertRuleEntity) -> Unit,
 ) {
+    // 编辑器输入提升到面板级:滚出视口不丢草稿。
+    var stopId by remember { mutableStateOf("") }
+    var routeId by remember { mutableStateOf("") }
+    var lead by remember { mutableStateOf("5") }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaneContentPadding) {
-        item {
-            AlertRuleEditor(onAdd = onAdd)
+        item(key = "alert-editor") {
+            AlertRuleEditor(
+                stopId = stopId,
+                routeId = routeId,
+                lead = lead,
+                onStopIdChange = { stopId = it },
+                onRouteIdChange = { routeId = it },
+                onLeadChange = { lead = it.filter(Char::isDigit) },
+                onAdd = {
+                    onAdd(stopId, routeId.ifBlank { null }, lead.toIntOrNull() ?: 0)
+                    stopId = ""
+                    routeId = ""
+                },
+            )
         }
-        items(rules, key = { it.id }) { rule ->
+        items(rules, key = { it.id }, contentType = { "alert-rule" }) { rule ->
             AlertRuleCard(
                 rule = rule,
                 onEnabledChange = { enabled -> onEnabledChange(rule, enabled) },
@@ -446,6 +470,7 @@ private fun BackendCard(
     item: BackendState,
     active: Boolean,
     configValues: Map<String, String>,
+    onConfigValueChange: (String, String) -> Unit,
     onActivate: () -> Unit,
     onSaveConfig: (BackendManifest, Map<String, String>) -> Unit,
     onRetry: () -> Unit,
@@ -520,9 +545,6 @@ private fun BackendCard(
                         }
                     }
                     if (item.manifest.settings.isNotEmpty()) {
-                        var local by remember(item.manifest.id.raw, configValues) {
-                            mutableStateOf(configValues)
-                        }
                         Text(
                             stringResource(R.string.settings_config_title),
                             style = MaterialTheme.typography.titleSmall,
@@ -531,12 +553,12 @@ private fun BackendCard(
                         item.manifest.settings.forEach { spec ->
                             SettingField(
                                 spec = spec,
-                                value = local[spec.key] ?: spec.default.orEmpty(),
-                                onValueChange = { value -> local = local + (spec.key to value) },
+                                value = configValues[spec.key] ?: spec.default.orEmpty(),
+                                onValueChange = { value -> onConfigValueChange(spec.key, value) },
                             )
                         }
                         Button(
-                            onClick = { onSaveConfig(item.manifest, local) },
+                            onClick = { onSaveConfig(item.manifest, configValues) },
                             modifier = Modifier.padding(top = 8.dp).testTag("settings/config-save"),
                         ) {
                             Text(stringResource(R.string.settings_save_config))
@@ -606,40 +628,41 @@ private fun SettingField(spec: SettingSpec, value: String, onValueChange: (Strin
 }
 
 @Composable
-private fun AlertRuleEditor(onAdd: (String, String?, Int) -> Unit) {
-    var stopId by remember { mutableStateOf("") }
-    var routeId by remember { mutableStateOf("") }
-    var lead by remember { mutableStateOf("5") }
+private fun AlertRuleEditor(
+    stopId: String,
+    routeId: String,
+    lead: String,
+    onStopIdChange: (String) -> Unit,
+    onRouteIdChange: (String) -> Unit,
+    onLeadChange: (String) -> Unit,
+    onAdd: () -> Unit,
+) {
     Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Column(Modifier.padding(12.dp)) {
             OutlinedTextField(
                 value = stopId,
-                onValueChange = { stopId = it },
+                onValueChange = onStopIdChange,
                 label = { Text(stringResource(R.string.settings_alert_stop)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().testTag("settings/alert-stop"),
             )
             OutlinedTextField(
                 value = routeId,
-                onValueChange = { routeId = it },
+                onValueChange = onRouteIdChange,
                 label = { Text(stringResource(R.string.settings_alert_route)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
             OutlinedTextField(
                 value = lead,
-                onValueChange = { lead = it.filter(Char::isDigit) },
+                onValueChange = onLeadChange,
                 label = { Text(stringResource(R.string.settings_alert_lead)) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.fillMaxWidth(),
             )
             Button(
-                onClick = {
-                    onAdd(stopId, routeId.ifBlank { null }, lead.toIntOrNull() ?: 0)
-                    stopId = ""
-                    routeId = ""
-                },
+                onClick = onAdd,
                 enabled = stopId.isNotBlank() && (lead.toIntOrNull() ?: 0) > 0,
                 modifier = Modifier.padding(top = 8.dp).testTag("settings/alert-add"),
             ) {

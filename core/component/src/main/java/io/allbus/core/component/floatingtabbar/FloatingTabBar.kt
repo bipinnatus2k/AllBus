@@ -879,10 +879,15 @@ private fun Modifier.animateEnterExitAccessory(
 
         this@animateEnterExitAccessory
             .renderInSharedTransitionScopeOverlay()
-            .graphicsLayer(
-                compositingStrategy = CompositingStrategy.ModulateAlpha,
-                alpha = animatedAlpha,
-            )
+            .graphicsLayer {
+                // 动画值在 Draw 阶段读取;不透明后不再强制 ModulateAlpha 离屏层。
+                compositingStrategy = if (animatedAlpha < 0.999f) {
+                    CompositingStrategy.ModulateAlpha
+                } else {
+                    CompositingStrategy.Auto
+                }
+                alpha = animatedAlpha
+            }
     }
 }
 
@@ -936,10 +941,15 @@ private fun Modifier.animateEnterExitTab(
 
         graphicsLayer {
             alpha = animatedAlpha
-            renderEffect = BlurEffect(
-                radiusX = animatedBlur,
-                radiusY = animatedBlur,
-            )
+            // 静止态(blur≈0)不保留 RenderEffect,否则每个 tab 图标常驻一个离屏层。
+            renderEffect = if (animatedBlur > 0.01f) {
+                BlurEffect(
+                    radiusX = animatedBlur,
+                    radiusY = animatedBlur,
+                )
+            } else {
+                null
+            }
         }
     }
 }

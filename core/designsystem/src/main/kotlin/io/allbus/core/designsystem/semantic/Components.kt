@@ -21,6 +21,11 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -36,6 +41,7 @@ import io.allbus.core.model.Occupancy
 import io.allbus.core.model.Realtime
 import io.allbus.core.model.RouteDirection
 import io.allbus.core.model.TransitError
+import kotlinx.coroutines.delay
 
 /**
  * 方向切换器(M3 SegmentedButton,docs/architecture.md §12)。
@@ -122,7 +128,6 @@ fun ArrivalCard(
 @Composable
 fun <T> RealtimeStateView(
     state: Realtime<T>,
-    nowMs: Long,
     onRetry: () -> Unit,
     readyContent: @Composable (T, refreshing: Boolean) -> Unit,
     modifier: Modifier = Modifier,
@@ -143,7 +148,7 @@ fun <T> RealtimeStateView(
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
                 readyContent(state.data, state.refreshing)
-                UpdatedCaption(state.fetchedAtMs, nowMs)
+                UpdatedCaption(state.fetchedAtMs)
             }
 
             Realtime.Empty -> EmptyState(stringResource(R.string.state_empty_service), Modifier.fillMaxWidth())
@@ -170,8 +175,19 @@ fun <T> RealtimeStateView(
     }
 }
 
+/**
+ * 「N 秒/分钟前更新」:时钟只在本叶子自持,不进入屏幕级 UiState,
+ * 避免每秒把整屏(以及顶栏配置)重组一遍。
+ */
 @Composable
-private fun UpdatedCaption(fetchedAtMs: Long, nowMs: Long) {
+private fun UpdatedCaption(fetchedAtMs: Long) {
+    var nowMs by remember(fetchedAtMs) { mutableLongStateOf(fetchedAtMs) }
+    LaunchedEffect(fetchedAtMs) {
+        while (true) {
+            delay(1_000)
+            nowMs = System.currentTimeMillis()
+        }
+    }
     val seconds = ((nowMs - fetchedAtMs).coerceAtLeast(0)) / 1000
     val text = if (seconds < 60) {
         pluralStringResource(R.plurals.updated_seconds_ago, seconds.toInt(), seconds)

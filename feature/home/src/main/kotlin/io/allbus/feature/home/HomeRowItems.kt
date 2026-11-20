@@ -3,7 +3,12 @@ package io.allbus.feature.home
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onVisibilityChanged
 import io.allbus.core.component.layout.sharedCardBounds
 import io.allbus.core.data.RouteRowState
 import io.allbus.core.data.StopArrivalRow
@@ -31,7 +36,8 @@ data class AlertTarget(
     val stops: List<StopOnRoute>,
     val defaultStop: StopOnRoute,
 ) {
-    val stopNames: List<String> get() = stops.map { it.name }
+    /** 弹层打开期间反复读取,构造时一次成形,避免每次组合重新 map。 */
+    val stopNames: List<String> = stops.map { it.name }
 
     fun resolve(stopName: String): StopOnRoute = stops.firstOrNull { it.name == stopName } ?: defaultStop
 }
@@ -110,7 +116,14 @@ fun HomeRowListItem(
     onClickStop: () -> Unit = {},
     onClickClock: (AlertTarget) -> Unit = {},
 ) {
-    val sharedModifier = modifier.sharedCardBounds(sharedKey, sharedTransitionScope, animatedVisibilityScope)
+    // 分页长列表的预取 item 不必实例化共享元素状态:可见后才挂 sharedBounds(不可见时只保留零成本追踪)。
+    var visible by remember { mutableStateOf(false) }
+    val trackedModifier = modifier.onVisibilityChanged(minFractionVisible = 0.001f) { visible = it }
+    val sharedModifier = if (visible) {
+        trackedModifier.sharedCardBounds(sharedKey, sharedTransitionScope, animatedVisibilityScope)
+    } else {
+        trackedModifier
+    }
     when (row) {
         null -> RouteListItemPlaceholder(sharedModifier)
         is HomeRow.Route -> RouteRowItem(

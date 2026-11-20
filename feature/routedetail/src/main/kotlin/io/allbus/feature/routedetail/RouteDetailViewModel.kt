@@ -16,17 +16,14 @@ import io.allbus.core.model.RouteRealtime
 import io.allbus.core.model.StopArrivals
 import io.allbus.core.model.StopId
 import io.allbus.core.model.TransitOutcome
-import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -36,7 +33,6 @@ data class RouteDetailUiState(
     val directionId: DirectionId? = null,
     val realtime: Realtime<RouteRealtime> = Realtime.Loading,
     val favorite: Boolean = false,
-    val nowMs: Long = 0,
     val selectedStopId: StopId? = null,
 )
 
@@ -56,13 +52,6 @@ class RouteDetailViewModel(
     private val favorite = MutableStateFlow(false)
     private val selectedStop = MutableStateFlow<StopId?>(null)
 
-    // 每秒时钟只在有订阅者时运行(WhileSubscribed),不随 VM 常驻
-    private val now = flow {
-        while (true) {
-            emit(System.currentTimeMillis())
-            delay(1_000.milliseconds)
-        }
-    }
     private var detailJob: Job? = null
 
     private val realtime: StateFlow<Realtime<RouteRealtime>> = direction
@@ -78,12 +67,17 @@ class RouteDetailViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    // 注意:不要把「每秒时钟」并进 UI state —— 那会让整屏(以及顶栏配置)每秒重组;
+    // 「N 秒前更新」由 UpdatedCaption 叶子自己 tick。
     val state: StateFlow<RouteDetailUiState> = combine(
-        combine(detail, direction, realtime, favorite, now) { d, dir, rt, fav, nowMs ->
-            RouteDetailUiState(detail = d, directionId = dir, realtime = rt, favorite = fav, nowMs = nowMs)
-        },
-        selectedStop,
-    ) { s, sel -> s.copy(selectedStopId = sel) }
+        detail,
+        direction,
+        realtime,
+        favorite,
+    ) { d, dir, rt, fav ->
+        RouteDetailUiState(detail = d, directionId = dir, realtime = rt, favorite = fav)
+    }
+        .combine(selectedStop) { s, sel -> s.copy(selectedStopId = sel) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RouteDetailUiState())
 
     init {

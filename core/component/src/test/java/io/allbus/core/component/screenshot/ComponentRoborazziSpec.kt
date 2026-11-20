@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import io.allbus.core.component.floatingtabbar.FloatingTabBar
 import io.allbus.core.component.layout.AppScaffold
-import io.allbus.core.component.text.SearchTextField
+import io.allbus.core.component.text.QuarkTextField
 import io.allbus.core.designsystem.theme.AllBusTheme
 import org.junit.Rule
 import org.junit.Test
@@ -110,7 +110,7 @@ class ComponentRoborazziSpec {
         name = "search_text_field_${themeSuffix(isDarkTheme)}",
         isDarkTheme = isDarkTheme,
     ) {
-        SearchTextField(
+        QuarkTextField(
             value = "",
             onValueChange = {},
             modifier = Modifier.padding(16.dp),

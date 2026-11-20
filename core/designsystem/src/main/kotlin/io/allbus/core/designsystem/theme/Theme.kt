@@ -9,6 +9,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
@@ -77,15 +78,15 @@ fun AllBusTheme(
     content: @Composable () -> Unit,
 ) {
     val dynamicColor = isDynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val myColorScheme = when {
-        dynamicColor && isDarkTheme -> {
-            dynamicDarkColorScheme(LocalContext.current)
+    val context = LocalContext.current
+    // 动态色方案只随主题/系统壁纸(经主题切换)变化,不必在每次重组时重建整套 ColorScheme。
+    val myColorScheme = remember(context, dynamicColor, isDarkTheme) {
+        when {
+            dynamicColor && isDarkTheme -> dynamicDarkColorScheme(context)
+            dynamicColor && !isDarkTheme -> dynamicLightColorScheme(context)
+            isDarkTheme -> darkColorScheme
+            else -> lightColorScheme
         }
-        dynamicColor && !isDarkTheme -> {
-            dynamicLightColorScheme(LocalContext.current)
-        }
-        isDarkTheme -> darkColorScheme
-        else -> lightColorScheme
     }
 
     MaterialTheme(

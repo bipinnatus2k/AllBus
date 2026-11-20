@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -46,6 +47,10 @@ fun AboutScreen(
 ) {
     val context = LocalContext.current
     val title = stringResource(R.string.about_title)
+    // PackageManager 是 binder 调用,组合期只取一次。
+    val versionText = remember(context) {
+        "Version ${PackageUtils.getVersionName(context)}(${PackageUtils.getLongVersionCode(context)})"
+    }
     ProvideTopBarConfig(
         TopBarConfig(
             title = title,
@@ -78,7 +83,7 @@ fun AboutScreen(
                 modifier = Modifier.padding(top = 16.dp),
             )
             CopiableText(
-                text = "Version ${PackageUtils.getVersionName(context)}(${PackageUtils.getLongVersionCode(context)})",
+                text = versionText,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 5.dp),
@@ -105,7 +110,7 @@ fun AboutScreen(
                 modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
             )
         }
-        items(libraries, key = { it.uniqueId }) { library ->
+        items(libraries, key = { it.uniqueId }, contentType = { "library" }) { library ->
             Column(
                 modifier = Modifier
                     .fillMaxWidth()

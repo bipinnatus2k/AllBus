@@ -22,7 +22,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -118,13 +118,16 @@ fun AllBusNavHost(
         }
     }
 
-    LaunchedEffect(backStackEntry) { topBarState.clear() }
+    // 同步清理上一屏顶栏配置:SideEffect 省掉协程分配,且与新屏的 ProvideTopBarConfig 同批应用(父先于子)。
+    SideEffect(backStackEntry) { topBarState.clear() }
 
     CompositionLocalProvider(LocalTopBarState provides topBarState) {
-        val topBarConfig = topBarState.config
         Scaffold(
             modifier = modifier,
             topBar = {
+                // 在顶栏槽位内读取配置:顶栏变化只重组这一槽位。
+                // 若在本层读取,配置变化会让下面的 NavHost builder 换新实例 → 重建 NavGraph。
+                val topBarConfig = topBarState.config
                 if (topBarConfig.visible) {
                     ContextualTopAppBar(
                         title = topBarConfig.title,
@@ -135,6 +138,7 @@ fun AllBusNavHost(
             },
         ) { padding ->
             val scrollConnection = rememberFloatingTabBarScrollConnection()
+            val navModifier = remember(scrollConnection) { Modifier.nestedScroll(scrollConnection) }
             var selectedTabKey by remember { mutableStateOf("home") }
             Box(modifier = Modifier.padding(padding)) {
                 // 共享元素导航:列表行 ↔ 详情行、panel 标题 ↔ 详情标题(docs/architecture.md §12)
@@ -142,7 +146,7 @@ fun AllBusNavHost(
                     NavHost(
                         navController = nav,
                         startDestination = HomeRoute,
-                        modifier = Modifier.nestedScroll(scrollConnection),
+                        modifier = navModifier,
                     ) {
                         composable<HomeRoute> {
                             AnimatedHomeScreen(

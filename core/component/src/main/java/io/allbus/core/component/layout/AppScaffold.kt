@@ -45,9 +45,11 @@ fun ContextualTopAppBar(
     large: Boolean = false,
     scrollBehavior: TopAppBarScrollBehavior? = null,
 ) {
+    val surface = MaterialTheme.colorScheme.surface
+    // 两份顶栏分支共用同一份 colors,避免重复构造 ColorScheme 派生对象。
     val colors = TopAppBarDefaults.topAppBarColors(
-        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
-        scrolledContainerColor = MaterialTheme.colorScheme.surface,
+        containerColor = surface.copy(alpha = 0.98f),
+        scrolledContainerColor = surface,
     )
     // 标题跟随切换(主页面板展开/导航):水平微滑 + 交叉淡化,曲线缓动。
     val titleContent: @Composable () -> Unit = {
@@ -74,10 +76,7 @@ fun ContextualTopAppBar(
             modifier = modifier,
             navigationIcon = navigationIcon,
             actions = actions,
-            colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
-                scrolledContainerColor = MaterialTheme.colorScheme.surface,
-            ),
+            colors = colors,
             scrollBehavior = scrollBehavior,
         )
     } else {

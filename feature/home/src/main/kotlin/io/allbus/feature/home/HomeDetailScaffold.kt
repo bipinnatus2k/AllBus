@@ -131,12 +131,13 @@ fun AlertConfigSheet(
 /**
  * 分页行统一壳:加载骨架 / 空态 / 错误重试 / 追加加载,行内容交给 [row]。
  * 三张详情屏共用,本地 DAO 分页与远端 stop_nearby 分页同构。
+ * [contentType] 必填:漏传会让滚动回收无法复用同类型 item 的槽位。
  */
 fun <T : Any> LazyListScope.pagedRows(
     items: LazyPagingItems<T>,
     emptyText: String,
     key: ((T) -> Any)? = null,
-    contentType: (T) -> Any? = { null },
+    contentType: (T) -> Any?,
     placeholder: @Composable () -> Unit = { RouteListItemPlaceholder() },
     row: @Composable (T) -> Unit,
 ) {
