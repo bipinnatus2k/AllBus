@@ -131,7 +131,7 @@ GtfsStaticStore                GtfsRealtimeStore            ── 设备壳（:
 
 ### 5.2 派生（作者不写、宿主计算）
 
-- **capabilities**：`{ROUTE_CATALOG, ROUTE_DETAIL, STOP_ARRIVALS, STOP_SEARCH}` 恒有（静态可达，到站为时刻表回退形态）；存在 `kind ∈ {vehicle_positions, all, 未声明}` 的 feed → `+ROUTE_REALTIME`；`kind ∈ {alerts, all, 未声明}` → `+NOTICES`（`trip_updates` 只是到站质量增强，不新增能力）。
+- **capabilities**：`{ROUTE_CATALOG, ROUTE_DETAIL, STOP_ARRIVALS, STOP_SEARCH, STOP_NEARBY}` 恒有（静态可达，到站为时刻表回退形态；就近站点由静态索引坐标计算距离）；存在 `kind ∈ {vehicle_positions, all, 未声明}` 的 feed → `+ROUTE_REALTIME`；`kind ∈ {alerts, all, 未声明}` → `+NOTICES`（`trip_updates` 只是到站质量增强，不新增能力）。
 - **pollHintSeconds**：宿主默认 `{ROUTE_REALTIME: 15, STOP_ARRIVALS: 15, NOTICES: 300}`；作者不可声明（v1 固定，将来 minor 以可选字段回填不破坏）。
 - **engine**：`allbus.gtfs` → `NATIVE`（由协议族派生）。
 

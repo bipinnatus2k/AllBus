@@ -10,7 +10,8 @@ class CapabilitySpec {
     fun `wireName 与 op 名一一对应`() {
         assertEquals("route_catalog", Capability.ROUTE_CATALOG.wireName)
         assertEquals("stop_arrivals", Capability.STOP_ARRIVALS.wireName)
-        assertEquals(6, Capability.entries.size)
+        assertEquals("stop_nearby", Capability.STOP_NEARBY.wireName)
+        assertEquals(7, Capability.entries.size)
     }
 
     @Test

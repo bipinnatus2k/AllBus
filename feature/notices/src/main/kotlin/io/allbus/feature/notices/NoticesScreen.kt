@@ -48,7 +48,8 @@ fun NoticesScreen(
             items(count = items.itemCount, key = items.itemKey { it.id }) { index ->
                 val notice = items[index] ?: return@items
                 Card(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+                    Modifier.fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
                         .testTag("notice/${notice.id}"),
                 ) {
                     Column(Modifier.padding(12.dp)) {

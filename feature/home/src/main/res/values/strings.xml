@@ -1,15 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="home_tab_history">历史路线</string>
+    <string name="home_tab_history">历史</string>
     <string name="home_tab_favorites">收藏</string>
     <string name="home_tab_nearby">附近站点</string>
     <string name="home_empty_history">暂无浏览记录</string>
     <string name="home_empty_favorites">暂无收藏</string>
-    <string name="home_nearby_placeholder">附近站点需要定位权限,后续版本提供</string>
+    <string name="home_nearby_empty">暂无附近站点</string>
+    <string name="home_nearby_grant">授权定位</string>
+    <string name="home_nearby_fallback_hint">未获取到定位,无法获取附近站点</string>
+    <string name="home_nearby_loading">到站信息加载中…</string>
+    <string name="home_nearby_distance_m">%1$d m</string>
+    <string name="home_nearby_distance_km">%1$.1f km</string>
+    <string name="home_nearby_distance_unknown">距离未知</string>
+    <string name="home_stop_meta">%1$s · %2$d 条线路</string>
     <string name="home_more">更多</string>
-    <string name="home_collapse">收起</string>
     <string name="home_title">主页</string>
-    <string name="search_kind_route">线路</string>
-    <string name="search_kind_stop">站点</string>
-    <string name="search_kind_query">搜索词</string>
+
+    <!-- 统一列表行 -->
+    <string name="home_row_to">开往 %1$s</string>
+    <string name="home_row_clock_on">已开启</string>
+    <string name="home_row_clock_set">到站提醒</string>
+    <string name="home_row_no_realtime">暂无实时数据</string>
+    <string name="home_row_first_last">首班 %1$s · 末班 %2$s</string>
+
+    <!-- 面板详情页 -->
+    <string name="home_favorite_all">全部收藏</string>
+    <string name="home_detail_back">返回</string>
+    <string name="home_detail_load_error">加载失败,请重试</string>
 </resources>

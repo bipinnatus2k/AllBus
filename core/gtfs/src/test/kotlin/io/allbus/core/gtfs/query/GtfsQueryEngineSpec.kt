@@ -10,9 +10,11 @@ import io.allbus.core.gtfs.rt.RtTripUpdate
 import io.allbus.core.gtfs.rt.RtVehicle
 import io.allbus.core.model.DirectionId
 import io.allbus.core.model.Eta
+import io.allbus.core.model.GeoPoint
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.StopId
 import io.allbus.core.model.TransitError
+import io.allbus.core.model.distanceMetersTo
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -98,6 +100,24 @@ class GtfsQueryEngineSpec {
     @Test
     fun `stopSearch_直通`() = runTest {
         assertEquals(2, engine(index()).stopSearch("广场").getOrNull()!!.size)
+    }
+
+    @Test
+    fun `nearby_距离升序_限量`() {
+        val idx = index()
+        val center = GeoPoint(31.21, 121.41) // mini 固定件中 S1 东广场坐标:自身距离 0 唯一居首
+
+        val all = idx.nearby(center, null)
+        // mini 固定件 6 站,S0 为 location_type=1 车站不入站级索引
+        assertEquals(5, all.size)
+        assertEquals("S1", all.first().id.raw)
+        assertTrue(all.all { it.position != null })
+        val distances = all.map { center.distanceMetersTo(it.position!!) }
+        assertEquals(distances.sorted(), distances)
+
+        val limited = idx.nearby(center, 2)
+        assertEquals(2, limited.size)
+        assertEquals("S1", limited.first().id.raw)
     }
 
     // ── routeRealtime ──

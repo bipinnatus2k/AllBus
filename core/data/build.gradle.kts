@@ -12,4 +12,5 @@ dependencies {
     implementation(project(":core:database"))
     implementation(libs.kotlinx.coroutines.core)
     testImplementation(project(":core:testing"))
+    testImplementation(project(":core:database-testing"))
 }

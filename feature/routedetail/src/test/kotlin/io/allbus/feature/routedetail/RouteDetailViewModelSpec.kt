@@ -13,23 +13,25 @@ import io.allbus.core.data.HistoryRepository
 import io.allbus.core.data.PollEngine
 import io.allbus.core.data.RealtimeOrchestrator
 import io.allbus.core.data.TransitClient
-import io.allbus.core.database.BrowseHistoryDao
-import io.allbus.core.database.BrowseHistoryEntity
-import io.allbus.core.database.FavoriteDao
-import io.allbus.core.database.FavoriteEntity
-import io.allbus.core.database.SearchHistoryDao
-import io.allbus.core.database.SearchHistoryEntity
+import io.allbus.core.database.testing.FakeBrowseHistoryDao
+import io.allbus.core.database.testing.FakeFavoriteDao
+import io.allbus.core.database.testing.FakeSearchHistoryDao
+import io.allbus.core.model.Arrival
 import io.allbus.core.model.BusOnRoute
 import io.allbus.core.model.Capability
 import io.allbus.core.model.DirectionId
+import io.allbus.core.model.Eta
 import io.allbus.core.model.Realtime
+import io.allbus.core.model.RouteArrivals
 import io.allbus.core.model.RouteDetail
 import io.allbus.core.model.RouteDirection
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.RouteRealtime
 import io.allbus.core.model.RouteSummary
+import io.allbus.core.model.StopArrivals
 import io.allbus.core.model.StopId
 import io.allbus.core.model.StopOnRoute
+import io.allbus.core.model.StopSummary
 import io.allbus.core.model.TransitOutcome
 import io.allbus.core.model.VehicleId
 import io.allbus.core.model.VehicleStatus
@@ -39,11 +41,9 @@ import java.time.Clock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -142,6 +142,164 @@ class RouteDetailViewModelSpec {
         }
     }
 
+    @Test
+    fun `favorite records selected stop and current direction`() = runTest(dispatcher) {
+        val fake = FakeBackend(fakeManifest(capabilities = setOf(Capability.ROUTE_DETAIL)))
+        fake.detailHandler = { TransitOutcome.Ok(detail()) }
+        val favorites = FakeFavoriteDao()
+        val vm = RouteDetailViewModel(
+            transit = client(fake),
+            history = HistoryRepository(FakeSearchHistoryDao(), FakeBrowseHistoryDao()),
+            favorites = FavoriteRepository(favorites, clock = { 7L }),
+            savedStateHandle = SavedStateHandle(mapOf("routeId" to "1")),
+        )
+
+        try {
+            vm.state.test {
+                awaitUntil { it.detail is TransitOutcome.Ok<*> }
+                vm.switchDirection(DirectionId("1"))
+                vm.selectStop(StopId("s1"))
+                vm.toggleFavorite()
+                awaitUntil { it.favorite }
+                val entity = favorites.items["route:1"]!!
+                assertEquals("s1", entity.refStopId)
+                assertEquals("1", entity.refDirectionId)
+                cancelAndIgnoreRemainingEvents()
+            }
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun `favorite without selection falls back to first stop of direction`() = runTest(dispatcher) {
+        val fake = FakeBackend(fakeManifest(capabilities = setOf(Capability.ROUTE_DETAIL)))
+        fake.detailHandler = { TransitOutcome.Ok(detail()) }
+        val favorites = FakeFavoriteDao()
+        val vm = RouteDetailViewModel(
+            transit = client(fake),
+            history = HistoryRepository(FakeSearchHistoryDao(), FakeBrowseHistoryDao()),
+            favorites = FavoriteRepository(favorites, clock = { 7L }),
+            savedStateHandle = SavedStateHandle(mapOf("routeId" to "1")),
+        )
+
+        try {
+            vm.state.test {
+                awaitUntil { it.detail is TransitOutcome.Ok<*> }
+                vm.switchDirection(DirectionId("1"))
+                vm.toggleFavorite()
+                awaitUntil { it.favorite }
+                val entity = favorites.items["route:1"]!!
+                assertEquals("s2", entity.refStopId)
+                assertEquals("1", entity.refDirectionId)
+                cancelAndIgnoreRemainingEvents()
+            }
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun `select stop toggles off when tapped again`() = runTest(dispatcher) {
+        val fake = FakeBackend(fakeManifest(capabilities = setOf(Capability.ROUTE_DETAIL)))
+        fake.detailHandler = { TransitOutcome.Ok(detail()) }
+        val vm = RouteDetailViewModel(
+            transit = client(fake),
+            history = HistoryRepository(FakeSearchHistoryDao(), FakeBrowseHistoryDao()),
+            favorites = FavoriteRepository(FakeFavoriteDao()),
+            savedStateHandle = SavedStateHandle(mapOf("routeId" to "1")),
+        )
+
+        try {
+            vm.state.test {
+                awaitUntil { it.detail is TransitOutcome.Ok<*> }
+                vm.selectStop(StopId("s1"))
+                awaitUntil { it.selectedStopId == StopId("s1") }
+                vm.selectStop(StopId("s1"))
+                awaitUntil { it.selectedStopId == null }
+                cancelAndIgnoreRemainingEvents()
+            }
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun `records browse history with selected stop on exit`() = runTest(dispatcher) {
+        val fake = FakeBackend(fakeManifest(capabilities = setOf(Capability.ROUTE_DETAIL)))
+        fake.detailHandler = { TransitOutcome.Ok(detail()) }
+        val browseDao = FakeBrowseHistoryDao()
+        val vm = RouteDetailViewModel(
+            transit = client(fake),
+            history = HistoryRepository(FakeSearchHistoryDao(), browseDao),
+            favorites = FavoriteRepository(FakeFavoriteDao()),
+            savedStateHandle = SavedStateHandle(mapOf("routeId" to "1")),
+        )
+
+        try {
+            vm.state.test {
+                awaitUntil { it.detail is TransitOutcome.Ok<*> }
+                vm.selectStop(StopId("s2"))
+                awaitUntil { it.selectedStopId == StopId("s2") }
+                cancelAndIgnoreRemainingEvents()
+            }
+            // 进入不写历史;退出时写入当前方向 + 选中站
+            assertTrue(browseDao.items.isEmpty())
+            vm.recordHistoryOnExit()
+            advanceUntilIdle()
+            val entry = browseDao.items.single()
+            assertEquals("route", entry.kind)
+            assertEquals("1", entry.refId)
+            assertEquals("s2", entry.refStopId)
+            assertEquals("0", entry.refDirectionId)
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun `arrivals for selected stop follow selection`() = runTest(dispatcher) {
+        val fake = FakeBackend(
+            fakeManifest(capabilities = setOf(Capability.ROUTE_DETAIL, Capability.STOP_ARRIVALS)),
+        )
+        fake.detailHandler = { TransitOutcome.Ok(detail()) }
+        fake.arrivalsHandler = { stopId, _, _ ->
+            TransitOutcome.Ok(
+                StopArrivals(
+                    stop = StopSummary(stopId, "站"),
+                    routes = listOf(
+                        RouteArrivals(
+                            route = RouteSummary(RouteId("1"), "1路"),
+                            directionId = DirectionId("0"),
+                            arrivals = listOf(Arrival(eta = Eta.In(5), stopsAway = 2)),
+                        ),
+                    ),
+                ),
+            )
+        }
+        val vm = RouteDetailViewModel(
+            transit = client(fake),
+            history = HistoryRepository(FakeSearchHistoryDao(), FakeBrowseHistoryDao()),
+            favorites = FavoriteRepository(FakeFavoriteDao()),
+            savedStateHandle = SavedStateHandle(mapOf("routeId" to "1")),
+        )
+
+        try {
+            vm.arrivalsForSelected.test {
+                assertEquals(null, awaitItem())
+                vm.selectStop(StopId("s1"))
+                val ready = awaitUntil { it is Realtime.Ready<*> } as Realtime.Ready<*>
+                val arrival = (ready.data as StopArrivals).routes.single().arrivals.single()
+                assertEquals(5, (arrival.eta as Eta.In).minutes)
+                vm.selectStop(StopId("s1"))
+                awaitUntil { it == null }
+                cancelAndIgnoreRemainingEvents()
+            }
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
+
     private suspend fun <T> ReceiveTurbine<T>.awaitUntil(predicate: (T) -> Boolean): T {
         while (true) {
             val item = awaitItem()
@@ -196,87 +354,5 @@ class RouteDetailViewModelSpec {
             selector = BackendSelector { null },
             clock = clock,
         )
-    }
-}
-
-internal class FakeSearchHistoryDao : SearchHistoryDao {
-    val items = mutableListOf<SearchHistoryEntity>()
-    private val state = MutableStateFlow<List<SearchHistoryEntity>>(emptyList())
-    private var nextId = 1L
-
-    override fun recent(limit: Int): Flow<List<SearchHistoryEntity>> =
-        state.map { list -> list.sortedByDescending { it.ts }.take(limit) }
-
-    override suspend fun insert(entry: SearchHistoryEntity) {
-        items += entry.copy(id = nextId++)
-        state.value = items.toList()
-    }
-
-    override suspend fun deleteByRef(kind: String, refId: String?) {
-        items.removeAll { it.kind == kind && it.refId == refId }
-        state.value = items.toList()
-    }
-
-    override suspend fun deleteById(id: Long) {
-        items.removeAll { it.id == id }
-        state.value = items.toList()
-    }
-
-    override suspend fun clear() {
-        items.clear()
-        state.value = emptyList()
-    }
-}
-
-internal class FakeBrowseHistoryDao : BrowseHistoryDao {
-    val items = mutableListOf<BrowseHistoryEntity>()
-    private val state = MutableStateFlow<List<BrowseHistoryEntity>>(emptyList())
-    private var nextId = 1L
-
-    override fun recent(limit: Int): Flow<List<BrowseHistoryEntity>> =
-        state.map { list -> list.sortedByDescending { it.ts }.take(limit) }
-
-    override fun recentRoutes(limit: Int): Flow<List<BrowseHistoryEntity>> =
-        state.map { list -> list.filter { it.kind == "route" }.sortedByDescending { it.ts }.take(limit) }
-
-    override suspend fun insert(entry: BrowseHistoryEntity) {
-        items += entry.copy(id = nextId++)
-        state.value = items.toList()
-    }
-
-    override suspend fun deleteByRef(kind: String, refId: String) {
-        items.removeAll { it.kind == kind && it.refId == refId }
-        state.value = items.toList()
-    }
-
-    override suspend fun deleteById(id: Long) {
-        items.removeAll { it.id == id }
-        state.value = items.toList()
-    }
-
-    override suspend fun clear() {
-        items.clear()
-        state.value = emptyList()
-    }
-}
-
-internal class FakeFavoriteDao : FavoriteDao {
-    val items = mutableMapOf<String, FavoriteEntity>()
-    private val state = MutableStateFlow<List<FavoriteEntity>>(emptyList())
-
-    override fun all(): Flow<List<FavoriteEntity>> = state.map { list -> list.sortedByDescending { it.ts } }
-
-    override suspend fun exists(key: String): Boolean = key in items
-
-    override fun existsFlow(key: String): Flow<Boolean> = state.map { list -> list.any { it.key == key } }
-
-    override suspend fun upsert(entry: FavoriteEntity) {
-        items[entry.key] = entry
-        state.value = items.values.toList()
-    }
-
-    override suspend fun delete(entry: FavoriteEntity) {
-        items.remove(entry.key)
-        state.value = items.values.toList()
     }
 }

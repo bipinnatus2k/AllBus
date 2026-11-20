@@ -7,6 +7,7 @@ import io.allbus.core.backend.RouteDetailCache
 import io.allbus.core.backend.TransitBackend
 import io.allbus.core.model.Capability
 import io.allbus.core.model.DirectionId
+import io.allbus.core.model.GeoPoint
 import io.allbus.core.model.Notice
 import io.allbus.core.model.Page
 import io.allbus.core.model.Realtime
@@ -80,6 +81,10 @@ class TransitClient(
 
     suspend fun stopSearch(query: String): TransitOutcome<List<StopSummary>> =
         withActive(Capability.STOP_SEARCH) { it.stopSearch(query) }
+
+    /** 就近站点:按 [center] 取距离升序候选;后端未声明 STOP_NEARBY → Unsupported。 */
+    suspend fun stopNearby(center: GeoPoint, limit: Int? = null): TransitOutcome<List<StopSummary>> =
+        withActive(Capability.STOP_NEARBY) { it.stopNearby(center, limit) }
 
     suspend fun notices(cursor: Int = 0, pageSize: Int = 20): TransitOutcome<Page<Notice>> =
         withActive(Capability.NOTICES) { it.notices(cursor, pageSize) }

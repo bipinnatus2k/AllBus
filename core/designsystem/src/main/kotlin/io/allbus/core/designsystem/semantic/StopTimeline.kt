@@ -1,0 +1,482 @@
+package io.allbus.core.designsystem.semantic
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DirectionsBusFilled
+import androidx.compose.material.icons.filled.DirectionsSubway
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Navigation
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.allbus.core.designsystem.R
+import io.allbus.core.designsystem.theme.Orange40
+import io.allbus.core.designsystem.theme.Orange80
+import io.allbus.core.designsystem.theme.RoadBlock
+import io.allbus.core.designsystem.theme.RoadBusy
+import io.allbus.core.designsystem.theme.RoadNormal
+import io.allbus.core.model.BusOnRoute
+import io.allbus.core.model.RouteDirection
+import io.allbus.core.model.StopId
+import io.allbus.core.model.StopOnRoute
+import io.allbus.core.model.VehicleId
+import io.allbus.core.model.VehicleStatus
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/** 路况状态,沿用原版 BusLine 三色语义(数据源扩展后由调用方传入,见 [RoadSegment])。 */
+enum class RoadState { NORMAL, BUSY, BLOCK }
+
+/**
+ * 单站段内的路况段:start/ratio 相对本站站宽(仿 BusLine `BusLineItem.RoadState`)。
+ * 例如 start=0.3、ratio=0.2 表示该站中心往下一站方向 30%~50% 的路段。
+ */
+data class RoadSegment(
+    val start: Float,
+    val ratio: Float,
+    val state: RoadState,
+)
+
+/** 尺寸/字号常量,取值对齐原版 BusLineView 的密度换算并适度紧凑化。 */
+private object BusLineMetrics {
+    val stationWidth = 36.dp
+    val busRowTopPadding = 6.dp
+    val busRowHeight = 22.dp
+    val busRowGap = 2.dp
+    val markerSlotHeight = 22.dp
+    val numberGap = 4.dp
+    val nameLineGap = 1.dp
+    val strokeWidth = 3.dp
+    val stationRadius = 7.dp
+    val markerRadius = 10.dp
+    val busIcon = 18.dp
+    val busIconSmall = 13.dp
+    val pinSize = 12.dp
+    val markerArrowSize = 11.dp
+    val metroIconSize = 16.dp
+    val numberFontSize = 12.sp
+    val nameFont = 18.sp
+    val nameFontSelected = 20.sp
+    val nameFontMin = 9.sp
+    val autoSizeStep = 1.sp
+    const val LUMINANCE_DARK_THRESHOLD = 0.5f
+
+    /** 连线 Y 坐标 = 站圈槽位中心。 */
+    val lineY: Dp = busRowTopPadding + busRowHeight + busRowGap + markerSlotHeight / 2
+}
+
+/**
+ * 仿《车来了》BusLineView 的横向公交线路图(Compose 重写):
+ * 站点横排、站名竖排(CJK 逐字/拉丁逐词)、灰色序号;连线以选中站为界区分
+ * 已过(primary)/未到(outlineVariant);[trafficSegments]/[railwayStops] 无数据时
+ * 回退为纯双色线、无地铁图标;公交车图标在站上方按驶向站定位(最近的画大图);
+ * 选中站橙色高亮并自动滚动到可视区右侧。
+ *
+ * 选中态由调用方持有([selectedStopId],null 回退首站),组件保持无状态,
+ * 便于后续在图上叠加选中站信息卡。
+ */
+@Composable
+fun StopTimeline(
+    direction: RouteDirection,
+    realtimeViews: List<StopRealtimeView>,
+    onStopClick: (StopId) -> Unit,
+    modifier: Modifier = Modifier,
+    selectedStopId: StopId? = null,
+    trafficSegments: Map<Int, List<RoadSegment>> = emptyMap(),
+    railwayStops: Set<StopId> = emptySet(),
+) {
+    val cdTimeline = stringResource(R.string.cd_stop_list)
+    if (direction.stops.isEmpty()) {
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .testTag("route/timeline")
+                .semantics { contentDescription = cdTimeline },
+        )
+        return
+    }
+
+    val selected = direction.stops.firstOrNull { it.stopId == selectedStopId } ?: direction.stops.first()
+    val colorPass = MaterialTheme.colorScheme.primary
+    val colorUnreach = MaterialTheme.colorScheme.outlineVariant
+    val colorStation = MaterialTheme.colorScheme.surface
+    val accent = if (MaterialTheme.colorScheme.background.luminance() < BusLineMetrics.LUMINANCE_DARK_THRESHOLD) {
+        Orange80
+    } else {
+        Orange40
+    }
+
+    val scroll = rememberScrollState()
+    var viewportPx by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+
+    // 选中站自动滚动到可视区右侧(原版 onTapUp 的 startScroll 行为)
+    LaunchedEffect(selected.stopId, viewportPx, direction.stops.size) {
+        val stationPx = with(density) { BusLineMetrics.stationWidth.toPx() }
+        val target = (selectedCenterPx(selected.seq, stationPx) - viewportPx + stationPx).roundToInt()
+        scroll.animateScrollTo(target.coerceIn(0, scroll.maxValue))
+    }
+
+    val vehicles = realtimeViews.firstOrNull()?.buses.orEmpty().distinctBy { it.vehicleId }
+    val nearestVehicleId = vehicles
+        .minByOrNull { abs(it.atStopSeq - selected.seq) }
+        ?.vehicleId
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(scroll)
+            .onSizeChanged { viewportPx = it.width }
+            .testTag("route/timeline")
+            .semantics { contentDescription = cdTimeline },
+    ) {
+        Box(modifier = Modifier.width(BusLineMetrics.stationWidth * direction.stops.size)) {
+            BusLineCanvas(
+                stops = direction.stops,
+                selectedSeq = selected.seq,
+                trafficSegments = trafficSegments,
+                colorPass = colorPass,
+                colorUnreach = colorUnreach,
+                colorStation = colorStation,
+                accent = accent,
+                modifier = Modifier.matchParentSize(),
+            )
+            Row {
+                direction.stops.forEach { stop ->
+                    StationColumn(
+                        stop = stop,
+                        number = stop.seq + 1,
+                        selected = stop.stopId == selected.stopId,
+                        accent = accent,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        mutedColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        railway = stop.stopId in railwayStops,
+                        colorRailway = colorPass,
+                        onClick = { onStopClick(stop.stopId) },
+                    )
+                }
+            }
+            SelectedMarkerArrow(selectedSeq = selected.seq)
+            VehicleOverlay(
+                vehicles = vehicles,
+                nearestVehicleId = nearestVehicleId,
+                stopsCount = direction.stops.size,
+                tint = colorPass,
+            )
+            LocationPinOverlay(
+                vehicles = vehicles,
+                selectedSeq = selected.seq,
+                stopsCount = direction.stops.size,
+                tint = colorPass,
+            )
+        }
+    }
+}
+
+/** 连线(已过/未到/路况)+ 站圈 + 选中标记的画布层。 */
+@Composable
+private fun BusLineCanvas(
+    stops: List<StopOnRoute>,
+    selectedSeq: Int,
+    trafficSegments: Map<Int, List<RoadSegment>>,
+    colorPass: Color,
+    colorUnreach: Color,
+    colorStation: Color,
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier) {
+        val stationPx = BusLineMetrics.stationWidth.toPx()
+        val contentPx = stationPx * stops.size
+        val lineY = BusLineMetrics.lineY.toPx()
+        val stroke = BusLineMetrics.strokeWidth.toPx()
+
+        // 整条线用已过色,再覆盖选中站之后的未到段(原版两段 drawLine)
+        drawLine(
+            color = colorPass,
+            start = Offset(stationPx / 2f, lineY),
+            end = Offset(contentPx - stationPx / 2f, lineY),
+            strokeWidth = stroke,
+        )
+        if (selectedSeq < stops.lastIndex) {
+            drawLine(
+                color = colorUnreach,
+                start = Offset(selectedCenterPx(selectedSeq, stationPx), lineY),
+                end = Offset(contentPx - stationPx / 2f, lineY),
+                strokeWidth = stroke,
+            )
+        }
+        // 路况三色段覆盖(无数据时保持上面的双色线,即 fallback 样式)
+        stops.forEach { stop ->
+            trafficSegments[stop.seq]?.forEach { segment ->
+                val color = when (segment.state) {
+                    RoadState.NORMAL -> RoadNormal
+                    RoadState.BUSY -> RoadBusy
+                    RoadState.BLOCK -> RoadBlock
+                }
+                val from = selectedCenterPx(stop.seq, stationPx)
+                val startX = (from + segment.start * stationPx).coerceAtLeast(stationPx / 2f)
+                val endX = (from + (segment.start + segment.ratio) * stationPx)
+                    .coerceAtMost(contentPx - stationPx / 2f)
+                if (endX > startX) {
+                    drawLine(color, Offset(startX, lineY), Offset(endX, lineY), stroke)
+                }
+            }
+        }
+        // 站圈:统一已过色描边 + 底色填充(原版样式)
+        stops.forEach { stop ->
+            val center = Offset(selectedCenterPx(stop.seq, stationPx), lineY)
+            drawCircle(colorStation, BusLineMetrics.stationRadius.toPx(), center)
+            drawCircle(colorPass, BusLineMetrics.stationRadius.toPx(), center, style = Stroke(stroke))
+        }
+        // 选中站:橙色实心标记(白色导航箭头由 overlay Icon 绘制)
+        drawCircle(accent, BusLineMetrics.markerRadius.toPx(), Offset(selectedCenterPx(selectedSeq, stationPx), lineY))
+    }
+}
+
+/** 单站列:公交图标占位 + 站圈槽位 + 序号 + 竖排站名 + 可选地铁图标。 */
+@Composable
+private fun StationColumn(
+    stop: StopOnRoute,
+    number: Int,
+    selected: Boolean,
+    accent: Color,
+    contentColor: Color,
+    mutedColor: Color,
+    railway: Boolean,
+    colorRailway: Color,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .width(BusLineMetrics.stationWidth)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = stop.name },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Spacer(Modifier.height(BusLineMetrics.busRowTopPadding + BusLineMetrics.busRowHeight + BusLineMetrics.busRowGap))
+        Spacer(Modifier.height(BusLineMetrics.markerSlotHeight))
+        Spacer(Modifier.height(BusLineMetrics.numberGap))
+        BasicText(
+            text = number.toString(),
+            style = TextStyle(fontSize = BusLineMetrics.numberFontSize, color = mutedColor),
+            maxLines = 1,
+        )
+        VerticalName(
+            name = stop.name,
+            selected = selected,
+            color = if (selected) accent else contentColor,
+        )
+        if (railway) {
+            Icon(
+                imageVector = Icons.Filled.DirectionsSubway,
+                contentDescription = null,
+                tint = colorRailway,
+                modifier = Modifier.size(BusLineMetrics.metroIconSize),
+            )
+        }
+    }
+}
+
+/** 竖排站名:CJK 逐字、拉丁逐词,超长词自动缩字号适配站宽。 */
+@Composable
+private fun VerticalName(name: String, selected: Boolean, color: Color) {
+    val chunks = remember(name) { verticalChunks(name) }
+    val font = if (selected) BusLineMetrics.nameFontSelected else BusLineMetrics.nameFont
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(BusLineMetrics.nameLineGap),
+    ) {
+        chunks.forEach { chunk ->
+            BasicText(
+                text = chunk,
+                // 收紧行高,还原原版竖排文字近乎连续的节奏
+                style = TextStyle(fontSize = font, lineHeight = font * 1.1f, color = color),
+                maxLines = 1,
+                autoSize = TextAutoSize.StepBased(
+                    minFontSize = BusLineMetrics.nameFontMin,
+                    maxFontSize = font,
+                    stepSize = BusLineMetrics.autoSizeStep,
+                ),
+            )
+        }
+    }
+}
+
+/** 选中站标记内的白色导航箭头(原版 ic_current_bus_station)。 */
+@Composable
+private fun SelectedMarkerArrow(selectedSeq: Int) {
+    Icon(
+        imageVector = Icons.Filled.Navigation,
+        contentDescription = null,
+        tint = Color.White,
+        modifier = Modifier
+            .size(BusLineMetrics.markerArrowSize)
+            .offset {
+                val stationPx = BusLineMetrics.stationWidth.toPx()
+                val lineY = BusLineMetrics.lineY.toPx()
+                val arrowPx = BusLineMetrics.markerArrowSize.toPx()
+                IntOffset(
+                    (selectedCenterPx(selectedSeq, stationPx) - arrowPx / 2f).roundToInt(),
+                    (lineY - arrowPx / 2f).roundToInt(),
+                )
+            },
+    )
+}
+
+/** 公交车图标层:最近的车大图,其余小图,底对齐公交行。 */
+@Composable
+private fun VehicleOverlay(
+    vehicles: List<BusOnRoute>,
+    nearestVehicleId: VehicleId?,
+    stopsCount: Int,
+    tint: Color,
+) {
+    vehicles.filter { it.status != VehicleStatus.OFFLINE }.forEach { bus ->
+        val big = bus.vehicleId == nearestVehicleId
+        val busSize = if (big) BusLineMetrics.busIcon else BusLineMetrics.busIconSmall
+        Icon(
+            imageVector = Icons.Filled.DirectionsBusFilled,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier
+                .size(busSize)
+                .offset {
+                    val stationPx = BusLineMetrics.stationWidth.toPx()
+                    val contentPx = stationPx * stopsCount
+                    val iconPx = busSize.toPx()
+                    val bottomPx = (BusLineMetrics.busRowTopPadding + BusLineMetrics.busRowHeight).toPx()
+                    val centerX = busCenterPx(bus, stationPx, contentPx, iconPx)
+                    IntOffset((centerX - iconPx / 2f).roundToInt(), (bottomPx - iconPx).roundToInt())
+                },
+        )
+    }
+}
+
+/**
+ * 选中站上方的定位图钉(原版 ic_current_bus_station_location):
+ * 有车正驶向/停靠选中站、且不与公交图标矩形重叠时才显示(原版 hit() 规则)。
+ */
+@Composable
+private fun LocationPinOverlay(vehicles: List<BusOnRoute>, selectedSeq: Int, stopsCount: Int, tint: Color) {
+    val bus = vehicles
+        .firstOrNull { it.atStopSeq == selectedSeq && it.status != VehicleStatus.OFFLINE }
+        ?: return
+    val overlaps = with(LocalDensity.current) {
+        val stationPx = BusLineMetrics.stationWidth.toPx()
+        val contentPx = stationPx * stopsCount
+        val busCenter = busCenterPx(bus, stationPx, contentPx, BusLineMetrics.busIcon.toPx())
+        val pinCenter = selectedCenterPx(selectedSeq, stationPx)
+        abs(busCenter - pinCenter) < (BusLineMetrics.busIcon + BusLineMetrics.pinSize).toPx() / 2f
+    }
+    if (overlaps) return
+    Icon(
+        imageVector = Icons.Filled.LocationOn,
+        contentDescription = null,
+        tint = tint,
+        modifier = Modifier
+            .size(BusLineMetrics.pinSize)
+            .offset {
+                val stationPx = BusLineMetrics.stationWidth.toPx()
+                val markerTopPx = BusLineMetrics.lineY.toPx() - BusLineMetrics.markerRadius.toPx()
+                val pinPx = BusLineMetrics.pinSize.toPx()
+                IntOffset(
+                    (selectedCenterPx(selectedSeq, stationPx) - pinPx / 2f).roundToInt(),
+                    (markerTopPx - pinPx - 2.dp.toPx()).roundToInt(),
+                )
+            },
+    )
+}
+
+/** 站中心 X 坐标(px)。 */
+private fun selectedCenterPx(seq: Int, stationPx: Float): Float = (seq + 0.5f) * stationPx
+
+/**
+ * 车辆中心 X 坐标(px):AT_STOP 停在目标站正上方;MOVING 位于目标站前一站段中部
+ * (对齐原版 demo busPosition 30~80 的站间视觉位置),并收拢在内容范围内。
+ */
+private fun busCenterPx(bus: BusOnRoute, stationPx: Float, contentPx: Float, iconPx: Float): Float {
+    val center = when (bus.status) {
+        VehicleStatus.AT_STOP -> (bus.atStopSeq + 0.5f) * stationPx
+        else -> (bus.atStopSeq - 0.5f) * stationPx
+    }
+    return center.coerceIn(iconPx / 2f, (contentPx - iconPx / 2f).coerceAtLeast(iconPx / 2f))
+}
+
+/**
+ * 竖排分块:CJK(含 CJK 标点/全角符号)逐字成块,拉丁字母/数字等连续串成词,
+ * 空格断行。中文站名与原版逐字竖排一致;波兰文/英文站名按词竖排保证可读。
+ */
+internal fun verticalChunks(name: String): List<String> {
+    val chunks = mutableListOf<String>()
+    val word = StringBuilder()
+    fun flushWord() {
+        if (word.isNotEmpty()) {
+            chunks += word.toString()
+            word.clear()
+        }
+    }
+    name.forEach { char ->
+        when {
+            char.isWhitespace() -> flushWord()
+            isVerticalSingleChar(char) -> {
+                flushWord()
+                chunks += char.toString()
+            }
+
+            else -> word.append(char)
+        }
+    }
+    flushWord()
+    return chunks.ifEmpty { listOf(name) }
+}
+
+private fun isVerticalSingleChar(char: Char): Boolean {
+    when (Character.UnicodeScript.of(char.code)) {
+        Character.UnicodeScript.HAN,
+        Character.UnicodeScript.HIRAGANA,
+        Character.UnicodeScript.KATAKANA,
+        Character.UnicodeScript.HANGUL,
+        -> return true
+
+        else -> Unit
+    }
+    return char.code in 0x3000..0x303F || char.code in 0xFF00..0xFFEF
+}

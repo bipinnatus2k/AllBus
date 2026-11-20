@@ -1,24 +1,43 @@
 package io.allbus.feature.home
 
 import androidx.lifecycle.viewModelScope
+import app.cash.turbine.ReceiveTurbine
 import app.cash.turbine.test
+import io.allbus.core.backend.CapabilityResolver
+import io.allbus.core.backend.RouteDetailCache
+import io.allbus.core.data.BackendRegistry
+import io.allbus.core.data.BackendSelector
 import io.allbus.core.data.FavoriteRepository
+import io.allbus.core.data.HistoryKind
 import io.allbus.core.data.HistoryRepository
-import io.allbus.core.database.BrowseHistoryDao
-import io.allbus.core.database.BrowseHistoryEntity
-import io.allbus.core.database.FavoriteDao
-import io.allbus.core.database.FavoriteEntity
-import io.allbus.core.database.SearchHistoryDao
-import io.allbus.core.database.SearchHistoryEntity
+import io.allbus.core.data.LocationProvider
+import io.allbus.core.data.PollEngine
+import io.allbus.core.data.RealtimeOrchestrator
+import io.allbus.core.data.TransitClient
+import io.allbus.core.data.TransitRowRepository
+import io.allbus.core.database.testing.FakeAlertRuleDao
+import io.allbus.core.database.testing.FakeBrowseHistoryDao
+import io.allbus.core.database.testing.FakeFavoriteDao
+import io.allbus.core.database.testing.FakeSearchHistoryDao
+import io.allbus.core.model.Arrival
+import io.allbus.core.model.Capability
+import io.allbus.core.model.DirectionId
+import io.allbus.core.model.Eta
+import io.allbus.core.model.GeoPoint
+import io.allbus.core.model.RouteArrivals
 import io.allbus.core.model.RouteId
+import io.allbus.core.model.RouteSummary
+import io.allbus.core.model.StopArrivals
 import io.allbus.core.model.StopId
 import io.allbus.core.model.StopSummary
+import io.allbus.core.model.TransitOutcome
+import io.allbus.core.testing.FakeBackend
+import io.allbus.core.testing.fakeManifest
+import java.time.Clock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -26,10 +45,12 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-/** HomeViewModel:历史/收藏合并(docs/architecture.md §11/§12)。 */
+/** HomeViewModel:历史/收藏合并限量、附近定位/回退、收藏线路实时参照(docs/architecture.md §12)。 */
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeViewModelSpec {
 
@@ -43,105 +64,239 @@ class HomeViewModelSpec {
 
     @Test
     fun `combines history and favorites newest first`() = runTest(dispatcher) {
-        val searchHistoryDao = HomeFakeSearchHistoryDao()
-        val browseHistoryDao = HomeFakeBrowseHistoryDao()
-        val favoriteDao = HomeFakeFavoriteDao()
-        val history = HistoryRepository(searchHistoryDao, browseHistoryDao, clock = { 1L })
-        val favorites = FavoriteRepository(favoriteDao, clock = { 2L })
-        history.recordBrowseRoute(io.allbus.core.model.RouteSummary(RouteId("1"), "1路"))
+        var now = 0L
+        val history = HistoryRepository(FakeSearchHistoryDao(), FakeBrowseHistoryDao(), clock = { now })
+        val favorites = FavoriteRepository(FakeFavoriteDao(), clock = { now })
+        now = 1L
+        history.recordBrowseRoute(RouteSummary(RouteId("1"), "1路"))
+        now = 2L
         favorites.toggleStop(StopSummary(StopId("s1"), "中心站"))
+        now = 3L
+        history.recordBrowseRoute(RouteSummary(RouteId("2"), "2路"))
+        now = 4L
+        favorites.toggleRoute(RouteSummary(RouteId("9"), "9路"))
         advanceUntilIdle()
 
-        val vm = HomeViewModel(history, favorites)
-        vm.state.test {
-            var state = awaitItem()
-            if (state.history.isEmpty()) state = awaitItem()
-            assertEquals(listOf("1路"), state.history.map { it.name })
-            assertEquals(listOf("中心站"), state.favorites.map { it.name })
-            cancelAndIgnoreRemainingEvents()
+        val vm = viewModel(history = history, favorites = favorites)
+        try {
+            vm.state.test {
+                val state = awaitUntil { it.history.isNotEmpty() && it.favorites.isNotEmpty() }
+                assertEquals(listOf("2路", "1路"), state.history.map { it.name })
+                assertEquals(listOf("9路", "中心站"), state.favorites.map { it.name })
+                cancelAndIgnoreRemainingEvents()
+            }
+        } finally {
+            vm.viewModelScope.cancel()
         }
-        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `browsed stops appear in history`() = runTest(dispatcher) {
+        val history = HistoryRepository(FakeSearchHistoryDao(), FakeBrowseHistoryDao(), clock = { 1L })
+        history.recordBrowseStop(StopSummary(StopId("s1"), "中心站"))
+        advanceUntilIdle()
+
+        val vm = viewModel(history = history)
+        try {
+            vm.state.test {
+                val state = awaitUntil { it.history.isNotEmpty() }
+                val entry = state.history.single()
+                assertEquals(HistoryKind.STOP, entry.kind)
+                assertEquals("s1", entry.refId)
+                cancelAndIgnoreRemainingEvents()
+            }
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun `favorites preview is capped at five`() = runTest(dispatcher) {
+        val favorites = FavoriteRepository(FakeFavoriteDao(), clock = { 1L })
+        repeat(25) { i -> favorites.toggleStop(StopSummary(StopId("s$i"), "站$i")) }
+        advanceUntilIdle()
+
+        val vm = viewModel(favorites = favorites)
+        try {
+            vm.state.test {
+                val limited = awaitUntil { it.favorites.size == HOME_PREVIEW_LIMIT }
+                assertEquals(HOME_PREVIEW_LIMIT, limited.favorites.size)
+                cancelAndIgnoreRemainingEvents()
+            }
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun `nearby stays empty in fallback mode without location`() = runTest(dispatcher) {
+        val vm = viewModel(location = FakeLocationProvider(null))
+        try {
+            vm.state.test {
+                val state = awaitItem()
+                assertEquals(NearbyMode.FALLBACK, state.nearbyMode)
+                assertTrue(state.nearby.isEmpty())
+                cancelAndIgnoreRemainingEvents()
+            }
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun `nearby candidates come from backend stop_nearby`() = runTest(dispatcher) {
+        val backend = FakeBackend(fakeManifest(capabilities = setOf(Capability.STOP_ARRIVALS, Capability.STOP_NEARBY)))
+        // 后端契约:stop_nearby 返回距离升序候选;近站在前
+        backend.nearbyHandler = { _, _ ->
+            TransitOutcome.Ok(
+                listOf(
+                    StopSummary(StopId("near"), "近站", GeoPoint(31.23, 121.47)),
+                    StopSummary(StopId("far"), "远站", GeoPoint(39.90, 116.40)),
+                ),
+            )
+        }
+        backend.arrivalsHandler = { stopId, _, _ ->
+            TransitOutcome.Ok(
+                StopArrivals(
+                    stop = StopSummary(stopId, stopId.raw),
+                    routes = (1..3).map { i ->
+                        RouteArrivals(
+                            route = RouteSummary(RouteId("r$i"), "${i}路"),
+                            arrivals = listOf(Arrival(eta = Eta.In(i), stopsAway = i)),
+                        )
+                    },
+                ),
+            )
+        }
+        val vm = viewModel(backend = backend, location = FakeLocationProvider(GeoPoint(31.24, 121.48)))
+        try {
+            vm.state.test {
+                val state = awaitUntil { it.nearby.size == 2 && it.nearby.none { n -> n.loading } }
+                assertEquals(NearbyMode.LOCATION, state.nearbyMode)
+                assertEquals(listOf("near", "far"), state.nearby.map { it.stopId.raw })
+                assertTrue(state.nearby.first().distanceMeters!! < state.nearby.last().distanceMeters!!)
+                assertEquals(2, state.nearby.first().routes.size)
+                cancelAndIgnoreRemainingEvents()
+            }
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun `nearby empty when backend lacks stop_nearby capability`() = runTest(dispatcher) {
+        val backend = FakeBackend(fakeManifest(capabilities = setOf(Capability.STOP_ARRIVALS)))
+        val vm = viewModel(backend = backend, location = FakeLocationProvider(GeoPoint(31.24, 121.48)))
+        try {
+            vm.state.test {
+                val state = awaitUntil { it.nearbyMode == NearbyMode.LOCATION && it.nearby.isEmpty() }
+                assertTrue(state.nearby.isEmpty())
+                cancelAndIgnoreRemainingEvents()
+            }
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun `favorite row follows recorded stop and direction`() = runTest(dispatcher) {
+        val favorites = FavoriteRepository(FakeFavoriteDao(), clock = { 1L })
+        favorites.toggleRoute(RouteSummary(RouteId("1"), "1路"), refStopId = StopId("s1"), refDirectionId = DirectionId("1"))
+        favorites.toggleRoute(RouteSummary(RouteId("2"), "2路"))
+        advanceUntilIdle()
+
+        val backend = FakeBackend(fakeManifest(capabilities = setOf(Capability.STOP_ARRIVALS)))
+        backend.arrivalsHandler = { stopId, routeId, _ ->
+            TransitOutcome.Ok(
+                StopArrivals(
+                    stop = StopSummary(stopId, "中心站"),
+                    routes = listOf(
+                        RouteArrivals(
+                            route = RouteSummary(routeId ?: RouteId("1"), "1路"),
+                            directionId = DirectionId("0"),
+                            arrivals = listOf(Arrival(eta = Eta.In(9), stopsAway = 5)),
+                        ),
+                        RouteArrivals(
+                            route = RouteSummary(routeId ?: RouteId("1"), "1路"),
+                            directionId = DirectionId("1"),
+                            arrivals = listOf(Arrival(eta = Eta.In(3), stopsAway = 2)),
+                        ),
+                    ),
+                ),
+            )
+        }
+        val vm = viewModel(favorites = favorites, backend = backend)
+        try {
+            val entries = vm.state.first { it.favorites.size == 2 }.favorites
+            val recorded = entries.single { it.refId == "1" }
+            vm.observeFavoriteRow(recorded).test {
+                val row = awaitUntil { it is HomeRow.Route && it.state.arrival != null } as HomeRow.Route
+                // 按收藏时记录的方向 1 过滤,取到 3 分钟那班
+                assertEquals(Arrival(eta = Eta.In(3), stopsAway = 2), row.state.arrival)
+                cancelAndIgnoreRemainingEvents()
+            }
+            val legacy = entries.single { it.refId == "2" }
+            vm.observeFavoriteRow(legacy).test {
+                val row = awaitUntil { it is HomeRow.Route && !it.state.loading } as HomeRow.Route
+                assertNull(row.state.arrival)
+                cancelAndIgnoreRemainingEvents()
+            }
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun `initial state is empty`() = runTest(dispatcher) {
+        val vm = viewModel()
+        try {
+            vm.state.test {
+                val state = awaitItem()
+                assertTrue(state.history.isEmpty())
+                assertTrue(state.favorites.isEmpty())
+                assertTrue(state.nearby.isEmpty())
+                assertEquals(NearbyMode.FALLBACK, state.nearbyMode)
+                cancelAndIgnoreRemainingEvents()
+            }
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
+
+    private fun viewModel(
+        history: HistoryRepository = HistoryRepository(FakeSearchHistoryDao(), FakeBrowseHistoryDao()),
+        favorites: FavoriteRepository = FavoriteRepository(FakeFavoriteDao()),
+        backend: FakeBackend = FakeBackend(fakeManifest(capabilities = setOf(Capability.STOP_ARRIVALS))),
+        location: LocationProvider = FakeLocationProvider(null),
+    ): HomeViewModel {
+        val client = client(backend)
+        val rows = TransitRowRepository(client, FakeAlertRuleDao())
+        return HomeViewModel(client, history, favorites, location, rows)
+    }
+
+    private fun client(backend: FakeBackend): TransitClient {
+        val clock = Clock.systemUTC()
+        val poller = PollEngine(clock)
+        val cache = RouteDetailCache(clock)
+        val orchestrator = RealtimeOrchestrator(CapabilityResolver(cache), poller, clock)
+        return TransitClient(
+            registry = BackendRegistry(listOf(backend)),
+            orchestrator = orchestrator,
+            detailCache = cache,
+            poller = poller,
+            selector = BackendSelector { null },
+            clock = clock,
+        )
+    }
+
+    private suspend fun <T> ReceiveTurbine<T>.awaitUntil(predicate: (T) -> Boolean): T {
+        while (true) {
+            val item = awaitItem()
+            if (predicate(item)) return item
+        }
     }
 }
 
-private class HomeFakeSearchHistoryDao : SearchHistoryDao {
-    val items = mutableListOf<SearchHistoryEntity>()
-    private val state = MutableStateFlow<List<SearchHistoryEntity>>(emptyList())
-    private var nextId = 1L
-
-    override fun recent(limit: Int): Flow<List<SearchHistoryEntity>> =
-        state.map { list -> list.sortedByDescending { it.ts }.take(limit) }
-
-    override suspend fun insert(entry: SearchHistoryEntity) {
-        items += entry.copy(id = nextId++)
-        state.value = items.toList()
-    }
-
-    override suspend fun deleteByRef(kind: String, refId: String?) {
-        items.removeAll { it.kind == kind && it.refId == refId }
-        state.value = items.toList()
-    }
-
-    override suspend fun deleteById(id: Long) {
-        items.removeAll { it.id == id }
-        state.value = items.toList()
-    }
-
-    override suspend fun clear() {
-        items.clear()
-        state.value = emptyList()
-    }
-}
-
-private class HomeFakeBrowseHistoryDao : BrowseHistoryDao {
-    val items = mutableListOf<BrowseHistoryEntity>()
-    private val state = MutableStateFlow<List<BrowseHistoryEntity>>(emptyList())
-    private var nextId = 1L
-
-    override fun recent(limit: Int): Flow<List<BrowseHistoryEntity>> =
-        state.map { list -> list.sortedByDescending { it.ts }.take(limit) }
-
-    override fun recentRoutes(limit: Int): Flow<List<BrowseHistoryEntity>> =
-        state.map { list -> list.filter { it.kind == "route" }.sortedByDescending { it.ts }.take(limit) }
-
-    override suspend fun insert(entry: BrowseHistoryEntity) {
-        items += entry.copy(id = nextId++)
-        state.value = items.toList()
-    }
-
-    override suspend fun deleteByRef(kind: String, refId: String) {
-        items.removeAll { it.kind == kind && it.refId == refId }
-        state.value = items.toList()
-    }
-
-    override suspend fun deleteById(id: Long) {
-        items.removeAll { it.id == id }
-        state.value = items.toList()
-    }
-
-    override suspend fun clear() {
-        items.clear()
-        state.value = emptyList()
-    }
-}
-
-private class HomeFakeFavoriteDao : FavoriteDao {
-    val items = mutableMapOf<String, FavoriteEntity>()
-    private val state = MutableStateFlow<List<FavoriteEntity>>(emptyList())
-
-    override fun all(): Flow<List<FavoriteEntity>> = state.map { list -> list.sortedByDescending { it.ts } }
-
-    override suspend fun exists(key: String): Boolean = key in items
-
-    override fun existsFlow(key: String): Flow<Boolean> = state.map { list -> list.any { it.key == key } }
-
-    override suspend fun upsert(entry: FavoriteEntity) {
-        items[entry.key] = entry
-        state.value = items.values.toList()
-    }
-
-    override suspend fun delete(entry: FavoriteEntity) {
-        items.remove(entry.key)
-        state.value = items.values.toList()
-    }
+private class FakeLocationProvider(private val point: GeoPoint?) : LocationProvider {
+    override suspend fun lastKnownLocation(): GeoPoint? = point
 }

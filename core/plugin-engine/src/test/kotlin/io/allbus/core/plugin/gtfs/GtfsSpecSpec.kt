@@ -33,11 +33,17 @@ class GtfsSpecSpec {
     """.trimIndent()
 
     @Test
-    fun `最小声明_派生基础四能力`() {
+    fun `最小声明_派生基础五能力`() {
         val s = spec(minimal)
         assertEquals("https://example.org/gtfs.zip", s.staticUrl)
         assertEquals(
-            setOf(Capability.ROUTE_CATALOG, Capability.ROUTE_DETAIL, Capability.STOP_ARRIVALS, Capability.STOP_SEARCH),
+            setOf(
+                Capability.ROUTE_CATALOG,
+                Capability.ROUTE_DETAIL,
+                Capability.STOP_ARRIVALS,
+                Capability.STOP_SEARCH,
+                Capability.STOP_NEARBY,
+            ),
             s.derivedCaps,
         )
         assertTrue(s.feeds.isEmpty())

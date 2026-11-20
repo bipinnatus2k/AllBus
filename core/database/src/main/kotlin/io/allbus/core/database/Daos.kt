@@ -33,6 +33,10 @@ interface BrowseHistoryDao {
     @Query("SELECT * FROM browse_history WHERE kind = 'route' ORDER BY ts DESC LIMIT :limit")
     fun recentRoutes(limit: Int = 20): Flow<List<BrowseHistoryEntity>>
 
+    /** 详情页分页(主页历史面板「更多」):线路+站点混排,ts 降序取一页。 */
+    @Query("SELECT * FROM browse_history ORDER BY ts DESC LIMIT :limit OFFSET :offset")
+    suspend fun page(limit: Int, offset: Int): List<BrowseHistoryEntity>
+
     @Insert
     suspend fun insert(entry: BrowseHistoryEntity)
 
@@ -50,6 +54,9 @@ interface BrowseHistoryDao {
 interface FavoriteDao {
     @Query("SELECT * FROM favorites ORDER BY ts DESC")
     fun all(): Flow<List<FavoriteEntity>>
+
+    @Query("SELECT * FROM favorites ORDER BY ts DESC LIMIT :limit")
+    fun recent(limit: Int = 20): Flow<List<FavoriteEntity>>
 
     @Query("SELECT EXISTS(SELECT 1 FROM favorites WHERE key = :key)")
     suspend fun exists(key: String): Boolean

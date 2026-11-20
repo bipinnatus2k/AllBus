@@ -1,7 +1,6 @@
 package io.allbus.core.designsystem.semantic
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,7 +23,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -37,8 +35,6 @@ import io.allbus.core.model.DirectionId
 import io.allbus.core.model.Occupancy
 import io.allbus.core.model.Realtime
 import io.allbus.core.model.RouteDirection
-import io.allbus.core.model.StopId
-import io.allbus.core.model.StopOnRoute
 import io.allbus.core.model.TransitError
 
 /**
@@ -68,67 +64,6 @@ fun DirectionSwitcher(
         }
     }
 }
-
-/**
- * 有序站点时间线 + 每站实时角标(join 用 [stopRealtimeViews],纯函数已测)。
- */
-@Composable
-fun StopTimeline(
-    direction: RouteDirection,
-    realtimeViews: List<StopRealtimeView>,
-    onStopClick: (StopId) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val cdTimeline = stringResource(R.string.cd_stop_list)
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("route/timeline")
-            .semantics { contentDescription = cdTimeline },
-    ) {
-        direction.stops.forEachIndexed { index, stop ->
-            val view = realtimeViews.getOrNull(index)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onStopClick(stop.stopId) }
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(12.dp)
-                        .background(MaterialTheme.colorScheme.primary, CircleShape),
-                )
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(stop.name, style = MaterialTheme.typography.bodyLarge)
-                    val nearest = view?.buses?.firstOrNull()
-                    if (nearest != null && nearest.atStopSeq > stop.seq) {
-                        Text(
-                            pluralStringResource(
-                                R.plurals.arrival_badge_stops_away,
-                                nearest.atStopSeq - stop.seq,
-                                nearest.atStopSeq - stop.seq,
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                view?.buses?.take(2)?.forEach { bus ->
-                    Spacer(Modifier.width(4.dp))
-                    ArrivalBadge(
-                        eta = bus.eta ?: io.allbus.core.model.Eta.Unknown,
-                        stopsAway = nearestStopsAway(bus, stop.seq),
-                    )
-                }
-            }
-        }
-    }
-}
-
-private fun nearestStopsAway(bus: io.allbus.core.model.BusOnRoute, seq: Int): Int? = bus.atStopSeq - seq
 
 /** 满载度圆点(无障碍读出语义)。 */
 @Composable

@@ -42,3 +42,10 @@ val BlueGrey50 = Color(0xFF767680)
 val BlueGrey60 = Color(0xFF90909A)
 val BlueGrey80 = Color(0xFFC6C5D0)
 val BlueGrey90 = Color(0xFFE2E1EC)
+
+// 线路图(仿 BusLine)专用:选中站强调橙(浅/深色)与路况三色
+val Orange40 = Color(0xFFFE771D)
+val Orange80 = Color(0xFFFFA963)
+val RoadNormal = Color(0xFF00BD00)
+val RoadBusy = Color(0xFFFFAC00)
+val RoadBlock = Color(0xFFF41C0D)

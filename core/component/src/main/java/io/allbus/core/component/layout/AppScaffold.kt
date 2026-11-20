@@ -1,5 +1,13 @@
 package io.allbus.core.component.layout
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
@@ -22,6 +30,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+
+private const val TITLE_ANIM_MILLIS = 240
+private val titleEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -37,12 +49,24 @@ fun ContextualTopAppBar(
         containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
         scrolledContainerColor = MaterialTheme.colorScheme.surface,
     )
+    // 标题跟随切换(主页面板展开/导航):水平微滑 + 交叉淡化,曲线缓动。
     val titleContent: @Composable () -> Unit = {
-        Text(
-            text = title,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        AnimatedContent(
+            targetState = title,
+            label = "top_bar_title",
+            transitionSpec = {
+                val slide = tween<IntOffset>(durationMillis = TITLE_ANIM_MILLIS, easing = titleEasing)
+                val fade = tween<Float>(durationMillis = TITLE_ANIM_MILLIS, easing = titleEasing)
+                (slideInHorizontally(animationSpec = slide) { it / 8 } + fadeIn(animationSpec = fade)) togetherWith
+                    (slideOutHorizontally(animationSpec = slide) { -it / 8 } + fadeOut(animationSpec = fade))
+            },
+        ) { text ->
+            Text(
+                text = text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
     if (large) {
         LargeTopAppBar(

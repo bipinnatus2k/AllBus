@@ -1,14 +1,17 @@
 package io.allbus.core.data
 
-import io.allbus.core.database.BrowseHistoryDao
-import io.allbus.core.database.BrowseHistoryEntity
-import io.allbus.core.database.SearchHistoryDao
-import io.allbus.core.database.SearchHistoryEntity
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.map
+import io.allbus.core.database.testing.FakeBrowseHistoryDao
+import io.allbus.core.database.testing.FakeFavoriteDao
+import io.allbus.core.database.testing.FakeSearchHistoryDao
+import io.allbus.core.model.DirectionId
+import io.allbus.core.model.RouteId
+import io.allbus.core.model.RouteSummary
+import io.allbus.core.model.StopId
+import io.allbus.core.model.StopSummary
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class HistoryRepositorySpec {
@@ -27,65 +30,57 @@ class HistoryRepositorySpec {
         assertEquals("1路", searchDao.items.single().refId)
         assertEquals(0, browseDao.items.size)
     }
-}
 
-private class FakeSearchHistoryDao : SearchHistoryDao {
-    val items = mutableListOf<SearchHistoryEntity>()
-    private val state = MutableStateFlow<List<SearchHistoryEntity>>(emptyList())
-    private var nextId = 1L
+    @Test
+    fun `toggleRoute 收藏往返_type 经枚举映射`() = runTest {
+        val repo = FavoriteRepository(FakeFavoriteDao(), clock = { 7L })
+        val route = RouteSummary(RouteId("1"), "1路")
 
-    override fun recent(limit: Int): Flow<List<SearchHistoryEntity>> =
-        state.map { list -> list.sortedByDescending { it.ts }.take(limit) }
+        repo.toggleRoute(route)
+        val entry = repo.favorites().first().single()
+        assertEquals(FavoriteKind.ROUTE, entry.type)
+        assertEquals("1", entry.refId)
+        assertNull(entry.refStopId)
+        assertNull(entry.refDirectionId)
 
-    override suspend fun insert(entry: SearchHistoryEntity) {
-        items += entry.copy(id = nextId++)
-        state.value = items.toList()
+        repo.toggleRoute(route)
+        assertEquals(emptyList<FavoriteEntry>(), repo.favorites().first())
     }
 
-    override suspend fun deleteByRef(kind: String, refId: String?) {
-        items.removeAll { it.kind == kind && it.refId == refId }
-        state.value = items.toList()
+    @Test
+    fun `toggleRoute 记录参照站点与方向`() = runTest {
+        val repo = FavoriteRepository(FakeFavoriteDao(), clock = { 7L })
+
+        repo.toggleRoute(RouteSummary(RouteId("1"), "1路"), refStopId = StopId("s1"), refDirectionId = DirectionId("0"))
+        val entry = repo.favorites().first().single()
+        assertEquals(StopId("s1"), entry.refStopId)
+        assertEquals(DirectionId("0"), entry.refDirectionId)
     }
 
-    override suspend fun deleteById(id: Long) {
-        items.removeAll { it.id == id }
-        state.value = items.toList()
+    @Test
+    fun `recordBrowseRoute 记录退出时的参照站点与方向`() = runTest {
+        val repo = HistoryRepository(FakeSearchHistoryDao(), FakeBrowseHistoryDao(), clock = { 7L })
+        val route = RouteSummary(RouteId("1"), "1路")
+
+        repo.recordBrowseRoute(route, refStopId = StopId("s1"), refDirectionId = DirectionId("0"))
+        val entry = repo.recentBrowsed().first().single()
+        assertEquals(HistoryKind.ROUTE, entry.kind)
+        assertEquals(StopId("s1"), entry.refStopId)
+        assertEquals(DirectionId("0"), entry.refDirectionId)
+
+        // 再次退出覆盖同一线路行,参照站随最后一次选择更新
+        repo.recordBrowseRoute(route, refStopId = StopId("s2"), refDirectionId = DirectionId("1"))
+        val updated = repo.recentBrowsed().first().single()
+        assertEquals(StopId("s2"), updated.refStopId)
+        assertEquals(DirectionId("1"), updated.refDirectionId)
     }
 
-    override suspend fun clear() {
-        items.clear()
-        state.value = emptyList()
-    }
-}
+    @Test
+    fun `favorites 限量取最近`() = runTest {
+        val repo = FavoriteRepository(FakeFavoriteDao(), clock = { 7L })
+        repeat(5) { i -> repo.toggleStop(StopSummary(StopId("s$i"), "站$i")) }
 
-private class FakeBrowseHistoryDao : BrowseHistoryDao {
-    val items = mutableListOf<BrowseHistoryEntity>()
-    private val state = MutableStateFlow<List<BrowseHistoryEntity>>(emptyList())
-    private var nextId = 1L
-
-    override fun recent(limit: Int): Flow<List<BrowseHistoryEntity>> =
-        state.map { list -> list.sortedByDescending { it.ts }.take(limit) }
-
-    override fun recentRoutes(limit: Int): Flow<List<BrowseHistoryEntity>> =
-        state.map { list -> list.filter { it.kind == "route" }.sortedByDescending { it.ts }.take(limit) }
-
-    override suspend fun insert(entry: BrowseHistoryEntity) {
-        items += entry.copy(id = nextId++)
-        state.value = items.toList()
-    }
-
-    override suspend fun deleteByRef(kind: String, refId: String) {
-        items.removeAll { it.kind == kind && it.refId == refId }
-        state.value = items.toList()
-    }
-
-    override suspend fun deleteById(id: Long) {
-        items.removeAll { it.id == id }
-        state.value = items.toList()
-    }
-
-    override suspend fun clear() {
-        items.clear()
-        state.value = emptyList()
+        assertEquals(3, repo.favorites(limit = 3).first().size)
+        assertEquals(5, repo.allFavorites().first().size)
     }
 }

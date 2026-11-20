@@ -12,8 +12,7 @@ import io.allbus.core.data.FavoriteRepository
 import io.allbus.core.data.PollEngine
 import io.allbus.core.data.RealtimeOrchestrator
 import io.allbus.core.data.TransitClient
-import io.allbus.core.database.FavoriteDao
-import io.allbus.core.database.FavoriteEntity
+import io.allbus.core.database.testing.FakeFavoriteDao
 import io.allbus.core.model.Arrival
 import io.allbus.core.model.Capability
 import io.allbus.core.model.Eta
@@ -31,9 +30,6 @@ import java.time.Clock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -67,7 +63,7 @@ class StationDetailViewModelSpec {
         fake.arrivalsHandler = { stopId, _, _ ->
             TransitOutcome.Ok(arrivals(stopId))
         }
-        val favorites = FakeStopFavoriteDao()
+        val favorites = FakeFavoriteDao()
         val vm = StationDetailViewModel(
             transit = client(fake),
             favorites = FavoriteRepository(favorites, clock = { 9L }),
@@ -104,7 +100,7 @@ class StationDetailViewModelSpec {
         }
         val vm = StationDetailViewModel(
             transit = client(fake),
-            favorites = FavoriteRepository(FakeStopFavoriteDao()),
+            favorites = FavoriteRepository(FakeFavoriteDao()),
             savedStateHandle = SavedStateHandle(mapOf("stopId" to "s1", "routeId" to "r-9")),
         )
 
@@ -128,7 +124,7 @@ class StationDetailViewModelSpec {
         fake.arrivalsHandler = { stopId, _, _ -> TransitOutcome.Ok(arrivals(stopId)) }
         val vm = StationDetailViewModel(
             transit = client(fake),
-            favorites = FavoriteRepository(FakeStopFavoriteDao()),
+            favorites = FavoriteRepository(FakeFavoriteDao()),
             savedStateHandle = SavedStateHandle(mapOf("stopId" to "s1")),
         )
 
@@ -180,26 +176,5 @@ class StationDetailViewModelSpec {
             selector = BackendSelector { null },
             clock = clock,
         )
-    }
-}
-
-internal class FakeStopFavoriteDao : FavoriteDao {
-    val items = mutableMapOf<String, FavoriteEntity>()
-    private val state = MutableStateFlow<List<FavoriteEntity>>(emptyList())
-
-    override fun all(): Flow<List<FavoriteEntity>> = state.map { list -> list.sortedByDescending { it.ts } }
-
-    override suspend fun exists(key: String): Boolean = key in items
-
-    override fun existsFlow(key: String): Flow<Boolean> = state.map { list -> list.any { it.key == key } }
-
-    override suspend fun upsert(entry: FavoriteEntity) {
-        items[entry.key] = entry
-        state.value = items.values.toList()
-    }
-
-    override suspend fun delete(entry: FavoriteEntity) {
-        items.remove(entry.key)
-        state.value = items.values.toList()
     }
 }

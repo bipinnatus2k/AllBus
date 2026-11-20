@@ -10,6 +10,7 @@ enum class Capability(val wireName: String) {
     ROUTE_REALTIME("route_realtime"),
     STOP_ARRIVALS("stop_arrivals"),
     STOP_SEARCH("stop_search"),
+    STOP_NEARBY("stop_nearby"),
     NOTICES("notices"),
     ;
 

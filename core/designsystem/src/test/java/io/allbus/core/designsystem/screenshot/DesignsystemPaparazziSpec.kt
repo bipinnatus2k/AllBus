@@ -12,8 +12,11 @@ import io.allbus.core.designsystem.semantic.ArrivalCard
 import io.allbus.core.designsystem.semantic.DirectionSwitcher
 import io.allbus.core.designsystem.semantic.EmptyState
 import io.allbus.core.designsystem.semantic.ErrorState
+import io.allbus.core.designsystem.semantic.RoadSegment
+import io.allbus.core.designsystem.semantic.RoadState
 import io.allbus.core.designsystem.semantic.StopRealtimeView
 import io.allbus.core.designsystem.semantic.StopTimeline
+import io.allbus.core.designsystem.semantic.stopRealtimeViews
 import io.allbus.core.designsystem.theme.AllBusTheme
 import io.allbus.core.model.Arrival
 import io.allbus.core.model.BusOnRoute
@@ -21,6 +24,8 @@ import io.allbus.core.model.DirectionId
 import io.allbus.core.model.Eta
 import io.allbus.core.model.Occupancy
 import io.allbus.core.model.RouteDirection
+import io.allbus.core.model.RouteId
+import io.allbus.core.model.RouteRealtime
 import io.allbus.core.model.StopId
 import io.allbus.core.model.StopOnRoute
 import io.allbus.core.model.VehicleId
@@ -42,6 +47,12 @@ class DesignsystemPaparazziSpec {
 
     @Test
     fun `站点时间线 - 深色`() = snapshotTimeline(isDarkTheme = true)
+
+    @Test
+    fun `线路图路况与地铁 - 浅色`() = snapshotTimelineTraffic(isDarkTheme = false)
+
+    @Test
+    fun `线路图路况与地铁 - 深色`() = snapshotTimelineTraffic(isDarkTheme = true)
 
     @Test
     fun `到站卡片 - 浅色`() = snapshotArrivalCard(isDarkTheme = false)
@@ -75,7 +86,26 @@ class DesignsystemPaparazziSpec {
         name = "站点时间线_${themeSuffix(isDarkTheme)}",
         isDarkTheme = isDarkTheme,
     ) {
-        StopTimeline(direction = direction, realtimeViews = realtimeViews, onStopClick = {})
+        StopTimeline(
+            direction = lineDirection,
+            realtimeViews = lineViews,
+            onStopClick = {},
+            selectedStopId = StopId("S3"),
+        )
+    }
+
+    private fun snapshotTimelineTraffic(isDarkTheme: Boolean) = snapshot(
+        name = "线路图路况与地铁_${themeSuffix(isDarkTheme)}",
+        isDarkTheme = isDarkTheme,
+    ) {
+        StopTimeline(
+            direction = lineDirection,
+            realtimeViews = lineViews,
+            onStopClick = {},
+            selectedStopId = StopId("S2"),
+            trafficSegments = trafficSegments,
+            railwayStops = railwayStops,
+        )
     }
 
     private fun snapshotArrivalCard(isDarkTheme: Boolean) = snapshot(
@@ -128,20 +158,62 @@ class DesignsystemPaparazziSpec {
             ),
         )
 
-        // 同一辆车(2 站外驶来,3 分钟到站)映到各站的实时视图
-        val bus = BusOnRoute(
-            vehicleId = VehicleId("V-201"),
-            label = "K1",
-            atStopSeq = 2,
-            status = VehicleStatus.MOVING,
-            occupancy = Occupancy.FEW,
-            eta = Eta.In(3),
+        // 线路图夹具:混合中/波兰文站名,含 AT_STOP/MOVING 车(到站时间仅占位,新样式为纯图标)
+        val lineDirection = RouteDirection(
+            id = DirectionId("0"),
+            name = "开往火车站",
+            stops = listOf(
+                StopOnRoute(stopId = StopId("S1"), name = "汽车站", seq = 0),
+                StopOnRoute(stopId = StopId("S2"), name = "人民路口", seq = 1),
+                StopOnRoute(stopId = StopId("S3"), name = "火车站广场", seq = 2),
+                StopOnRoute(stopId = StopId("S4"), name = "Ełk Centrum", seq = 3),
+                StopOnRoute(stopId = StopId("S5"), name = "机场", seq = 4),
+            ),
         )
 
-        val realtimeViews = listOf(
-            StopRealtimeView(seq = 0, buses = listOf(bus)),
-            StopRealtimeView(seq = 1, buses = listOf(bus)),
-            StopRealtimeView(seq = 2, buses = emptyList()),
+        val vehicles = listOf(
+            BusOnRoute(
+                vehicleId = VehicleId("V-1"),
+                label = "K1",
+                atStopSeq = 1,
+                status = VehicleStatus.AT_STOP,
+                occupancy = Occupancy.FEW,
+                eta = Eta.In(1),
+            ),
+            BusOnRoute(
+                vehicleId = VehicleId("V-2"),
+                label = "K2",
+                atStopSeq = 3,
+                status = VehicleStatus.MOVING,
+                occupancy = Occupancy.MANY,
+                eta = Eta.In(6),
+            ),
+            BusOnRoute(
+                vehicleId = VehicleId("V-3"),
+                atStopSeq = 4,
+                status = VehicleStatus.MOVING,
+            ),
         )
+
+        val lineViews = stopRealtimeViews(
+            direction = lineDirection,
+            realtime = RouteRealtime(RouteId("1"), DirectionId("0"), vehicles),
+        )
+
+        val trafficSegments = mapOf(
+            0 to listOf(
+                RoadSegment(start = 0.0f, ratio = 0.4f, state = RoadState.NORMAL),
+                RoadSegment(start = 0.4f, ratio = 0.6f, state = RoadState.BLOCK),
+            ),
+            1 to listOf(
+                RoadSegment(start = 0.0f, ratio = 0.3f, state = RoadState.BUSY),
+                RoadSegment(start = 0.3f, ratio = 0.7f, state = RoadState.NORMAL),
+            ),
+            2 to listOf(
+                RoadSegment(start = 0.0f, ratio = 0.5f, state = RoadState.BUSY),
+            ),
+        )
+
+        val railwayStops = setOf(StopId("S1"), StopId("S4"))
     }
 }

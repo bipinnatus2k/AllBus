@@ -35,6 +35,10 @@
         <item quantity="other">Updated %1$d minutes ago</item>
     </plurals>
 
+    <string name="search_kind_route">Route</string>
+    <string name="search_kind_stop">Stop</string>
+    <string name="search_kind_query">Query</string>
+
     <string name="cd_occupancy">Occupancy</string>
     <string name="cd_direction_switch">Switch direction</string>
     <string name="cd_stop_list">Stop list</string>

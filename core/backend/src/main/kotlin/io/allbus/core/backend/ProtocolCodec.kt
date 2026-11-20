@@ -91,6 +91,14 @@ class ProtocolCodec {
             }
         }
 
+    /** 就近站点:响应结构与 stop_search 完全一致({stops:[…]}),按距离升序由插件保证。 */
+    fun stopNearby(raw: JsonObject, pluginId: String): TransitOutcome<List<StopSummary>> =
+        envelope(Capability.STOP_NEARBY, pluginId, raw).flatMap { data ->
+            decode(Capability.STOP_NEARBY, pluginId) {
+                json.decodeFromJsonElement<SearchData>(data).stops.map { it.toStop() }
+            }
+        }
+
     fun notices(raw: JsonObject, pluginId: String, cursor: Int): TransitOutcome<Page<Notice>> =
         envelope(Capability.NOTICES, pluginId, raw).flatMap { data ->
             decode(Capability.NOTICES, pluginId) {

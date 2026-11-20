@@ -6,6 +6,7 @@ import io.allbus.core.database.FavoriteDao
 import io.allbus.core.database.FavoriteEntity
 import io.allbus.core.database.SearchHistoryDao
 import io.allbus.core.database.SearchHistoryEntity
+import io.allbus.core.model.DirectionId
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.RouteSummary
 import io.allbus.core.model.StopId
@@ -30,6 +31,10 @@ class HistoryRepository(
     fun recentBrowsedRoutes(limit: Int = 20): Flow<List<HistoryEntry>> =
         browseDao.recentRoutes(limit).map { list -> list.map { it.toEntry() } }
 
+    /** 主页历史「更多」详情页分页:线路+站点混排(ts 降序)。 */
+    suspend fun browsePage(limit: Int, offset: Int): List<HistoryEntry> =
+        browseDao.page(limit, offset).map { it.toEntry() }
+
     suspend fun recordSearchQuery(query: String) {
         val q = query.trim()
         if (q.isEmpty()) return
@@ -47,9 +52,23 @@ class HistoryRepository(
         searchDao.insert(SearchHistoryEntity(kind = HistoryKind.STOP.raw, refId = stop.id.raw, name = stop.name, ts = clock()))
     }
 
-    suspend fun recordBrowseRoute(route: RouteSummary) {
+    /** 记录浏览线路;退出详情时带上当前站点/方向,历史行据此展示实时到站(无则 NULL 降级)。 */
+    suspend fun recordBrowseRoute(
+        route: RouteSummary,
+        refStopId: StopId? = null,
+        refDirectionId: DirectionId? = null,
+    ) {
         browseDao.deleteByRef(HistoryKind.ROUTE.raw, route.id.raw)
-        browseDao.insert(BrowseHistoryEntity(kind = HistoryKind.ROUTE.raw, refId = route.id.raw, name = route.name, ts = clock()))
+        browseDao.insert(
+            BrowseHistoryEntity(
+                kind = HistoryKind.ROUTE.raw,
+                refId = route.id.raw,
+                name = route.name,
+                ts = clock(),
+                refStopId = refStopId?.raw,
+                refDirectionId = refDirectionId?.raw,
+            ),
+        )
     }
 
     suspend fun recordBrowseStop(stop: StopSummary) {
@@ -95,48 +114,91 @@ data class HistoryEntry(
     val kind: HistoryKind,
     val refId: String?,
     val name: String,
+    val refStopId: StopId? = null,
+    val refDirectionId: DirectionId? = null,
 )
 
 private fun SearchHistoryEntity.toEntry() = HistoryEntry(id, HistoryKind.fromRaw(kind), refId, name)
 
-private fun BrowseHistoryEntity.toEntry() = HistoryEntry(id, HistoryKind.fromRaw(kind), refId, name)
+private fun BrowseHistoryEntity.toEntry() = HistoryEntry(
+    id = id,
+    kind = HistoryKind.fromRaw(kind),
+    refId = refId,
+    name = name,
+    refStopId = refStopId?.let(::StopId),
+    refDirectionId = refDirectionId?.let(::DirectionId),
+)
 
 /** 收藏(线路/站点)。 */
 class FavoriteRepository(private val dao: FavoriteDao, private val clock: () -> Long = { System.currentTimeMillis() }) {
 
-    fun favorites(): Flow<List<FavoriteEntry>> = dao.all().map { list -> list.map { it.toEntry() } }
+    /** 限量取收藏(ts 降序);主页等 dashboard 场景避免全量加载。 */
+    fun favorites(limit: Int = 20): Flow<List<FavoriteEntry>> = dao.recent(limit).map { list -> list.map { it.toEntry() } }
+
+    fun allFavorites(): Flow<List<FavoriteEntry>> = dao.all().map { list -> list.map { it.toEntry() } }
 
     fun isFavoriteFlow(key: String): Flow<Boolean> = dao.existsFlow(key)
 
     suspend fun isFavorite(key: String): Boolean = dao.exists(key)
 
-    suspend fun toggleRoute(route: RouteSummary) {
+    /** 收藏线路;[refStopId]/[refDirectionId] 记录收藏时页面所在站点/方向,供主页实时到站参照。 */
+    suspend fun toggleRoute(route: RouteSummary, refStopId: StopId? = null, refDirectionId: DirectionId? = null) {
         val key = routeFavoriteKey(route.id)
         if (dao.exists(key)) {
-            dao.delete(FavoriteEntity(key = key, type = "route", refId = route.id.raw, name = route.name, ts = 0))
+            dao.delete(FavoriteEntity(key = key, type = FavoriteKind.ROUTE.raw, refId = route.id.raw, name = route.name, ts = 0))
         } else {
-            dao.upsert(FavoriteEntity(key = key, type = "route", refId = route.id.raw, name = route.name, ts = clock()))
+            dao.upsert(
+                FavoriteEntity(
+                    key = key,
+                    type = FavoriteKind.ROUTE.raw,
+                    refId = route.id.raw,
+                    name = route.name,
+                    ts = clock(),
+                    refStopId = refStopId?.raw,
+                    refDirectionId = refDirectionId?.raw,
+                ),
+            )
         }
     }
 
     suspend fun toggleStop(stop: StopSummary) {
         val key = stopFavoriteKey(stop.id)
         if (dao.exists(key)) {
-            dao.delete(FavoriteEntity(key = key, type = "stop", refId = stop.id.raw, name = stop.name, ts = 0))
+            dao.delete(FavoriteEntity(key = key, type = FavoriteKind.STOP.raw, refId = stop.id.raw, name = stop.name, ts = 0))
         } else {
-            dao.upsert(FavoriteEntity(key = key, type = "stop", refId = stop.id.raw, name = stop.name, ts = clock()))
+            dao.upsert(FavoriteEntity(key = key, type = FavoriteKind.STOP.raw, refId = stop.id.raw, name = stop.name, ts = clock()))
         }
     }
 }
 
+enum class FavoriteKind(val raw: String) {
+    ROUTE("route"),
+    STOP("stop"),
+    ;
+
+    companion object {
+        fun fromRaw(raw: String): FavoriteKind =
+            entries.firstOrNull { it.raw == raw }
+                ?: error("Unknown favorite kind: $raw")
+    }
+}
+
 data class FavoriteEntry(
-    val type: String,
+    val type: FavoriteKind,
     val refId: String,
     val name: String,
+    val refStopId: StopId? = null,
+    val refDirectionId: DirectionId? = null,
 )
 
-private fun FavoriteEntity.toEntry() = FavoriteEntry(type, refId, name)
+private fun FavoriteEntity.toEntry() = FavoriteEntry(
+    type = FavoriteKind.fromRaw(type),
+    refId = refId,
+    name = name,
+    refStopId = refStopId?.let(::StopId),
+    refDirectionId = refDirectionId?.let(::DirectionId),
+)
 
-fun routeFavoriteKey(id: RouteId) = "route:${id.raw}"
+fun routeFavoriteKey(id: RouteId) = "${FavoriteKind.ROUTE.raw}:${id.raw}"
 
-fun stopFavoriteKey(id: StopId) = "stop:${id.raw}"
+fun stopFavoriteKey(id: StopId) = "${FavoriteKind.STOP.raw}:${id.raw}"

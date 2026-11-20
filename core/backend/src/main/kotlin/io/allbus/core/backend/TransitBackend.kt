@@ -2,6 +2,7 @@ package io.allbus.core.backend
 
 import io.allbus.core.model.Capability
 import io.allbus.core.model.DirectionId
+import io.allbus.core.model.GeoPoint
 import io.allbus.core.model.Notice
 import io.allbus.core.model.Page
 import io.allbus.core.model.RouteDetail
@@ -38,6 +39,9 @@ interface TransitBackend {
     /** 站点搜索。 */
     suspend fun stopSearch(query: String): TransitOutcome<List<StopSummary>>
 
+    /** 就近站点:返回 [center] 附近站点摘要(按距离升序),limit=null 由后端自定;无坐标站点剔除。 */
+    suspend fun stopNearby(center: GeoPoint, limit: Int?): TransitOutcome<List<StopSummary>>
+
     /** 公告;cursor 为页游标,返回 nextCursor=null 表示末页。 */
     suspend fun notices(cursor: Int, pageSize: Int): TransitOutcome<Page<Notice>>
 }
@@ -61,6 +65,9 @@ abstract class AbstractBackend(final override val manifest: BackendManifest) : T
 
     override suspend fun stopSearch(query: String): TransitOutcome<List<StopSummary>> =
         unsupported(Capability.STOP_SEARCH)
+
+    override suspend fun stopNearby(center: GeoPoint, limit: Int?): TransitOutcome<List<StopSummary>> =
+        unsupported(Capability.STOP_NEARBY)
 
     override suspend fun notices(cursor: Int, pageSize: Int): TransitOutcome<Page<Notice>> =
         unsupported(Capability.NOTICES)

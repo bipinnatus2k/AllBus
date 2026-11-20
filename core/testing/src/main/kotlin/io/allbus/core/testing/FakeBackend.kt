@@ -8,6 +8,7 @@ import io.allbus.core.backend.Negotiation
 import io.allbus.core.backend.StopArrivalsStreaming
 import io.allbus.core.model.Capability
 import io.allbus.core.model.DirectionId
+import io.allbus.core.model.GeoPoint
 import io.allbus.core.model.Notice
 import io.allbus.core.model.Page
 import io.allbus.core.model.RouteDetail
@@ -49,6 +50,7 @@ class FakeBackend(manifest: BackendManifest) : AbstractBackend(manifest) {
     var realtimeCalls = 0
     var arrivalsCalls = 0
     var stopSearchCalls = 0
+    var nearbyCalls = 0
     var noticesCalls = 0
 
     var catalogHandler: (String?) -> TransitOutcome<List<RouteSummary>> = {
@@ -65,6 +67,9 @@ class FakeBackend(manifest: BackendManifest) : AbstractBackend(manifest) {
     }
     var stopSearchHandler: (String) -> TransitOutcome<List<StopSummary>> = {
         TransitOutcome.Err(io.allbus.core.model.TransitError.Unsupported(Capability.STOP_SEARCH))
+    }
+    var nearbyHandler: (GeoPoint, Int?) -> TransitOutcome<List<StopSummary>> = { _, _ ->
+        TransitOutcome.Err(io.allbus.core.model.TransitError.Unsupported(Capability.STOP_NEARBY))
     }
     var noticesHandler: (Int, Int) -> TransitOutcome<Page<Notice>> = { _, _ ->
         TransitOutcome.Err(io.allbus.core.model.TransitError.Unsupported(Capability.NOTICES))
@@ -84,6 +89,9 @@ class FakeBackend(manifest: BackendManifest) : AbstractBackend(manifest) {
 
     override suspend fun stopSearch(query: String): TransitOutcome<List<StopSummary>> =
         stopSearchHandler(query).also { stopSearchCalls++ }
+
+    override suspend fun stopNearby(center: GeoPoint, limit: Int?): TransitOutcome<List<StopSummary>> =
+        nearbyHandler(center, limit).also { nearbyCalls++ }
 
     override suspend fun notices(cursor: Int, pageSize: Int): TransitOutcome<Page<Notice>> =
         noticesHandler(cursor, pageSize).also { noticesCalls++ }

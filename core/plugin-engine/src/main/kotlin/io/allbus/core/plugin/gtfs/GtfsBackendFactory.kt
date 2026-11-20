@@ -137,6 +137,12 @@ internal class GtfsBackend(
     override suspend fun stopSearch(query: String): TransitOutcome<List<io.allbus.core.model.StopSummary>> =
         requireStatic().map { it.stops(query) }
 
+    override suspend fun stopNearby(
+        center: io.allbus.core.model.GeoPoint,
+        limit: Int?,
+    ): TransitOutcome<List<io.allbus.core.model.StopSummary>> =
+        requireStatic().map { it.nearby(center, limit) }
+
     override suspend fun routeRealtime(
         routeId: io.allbus.core.model.RouteId,
         directionId: io.allbus.core.model.DirectionId,

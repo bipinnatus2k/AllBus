@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="alert_config_title">Alerts for %1$s</string>
+    <string name="alert_config_stop_label">Stop</string>
+    <string name="alert_config_selected_stop">Selected: %1$s</string>
+    <string name="alert_config_lead_label">Lead time</string>
+    <string name="alert_config_minutes">%1$d min</string>
+    <string name="alert_config_lead_hint">Remind %1$d min before arrival</string>
+    <string name="alert_config_cancel">Cancel</string>
+    <string name="alert_config_save">Save</string>
+</resources>

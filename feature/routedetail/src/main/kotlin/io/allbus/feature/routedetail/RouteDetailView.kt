@@ -1,0 +1,357 @@
+package io.allbus.feature.routedetail
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DirectionsBusFilled
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import io.allbus.core.designsystem.semantic.ArrivalBadgeSpec
+import io.allbus.core.designsystem.semantic.StopRealtimeView
+import io.allbus.core.designsystem.semantic.arrivalBadgeSpec
+import io.allbus.core.model.RouteDirection
+import io.allbus.core.model.StopId
+import io.allbus.core.model.StopOnRoute
+import io.allbus.core.model.VehicleStatus
+
+/** 单站在纵向时间轴上的运行状态。 */
+enum class StopState {
+    PASSED,
+    CURRENT,
+    UPCOMING,
+}
+
+/**
+ * 纵向时间轴的车辆锚点:[targetSeq] = 该车正驶向/停靠的站;
+ * [atStop] = true 停靠在站上,false 在途中(协议无站间插值,取段中 0.5,与横向线路图同近似)。
+ */
+data class VerticalVehicleAnchor(val targetSeq: Int, val atStop: Boolean)
+
+private val VerticalRowHeight = 96.dp
+private val VerticalAxisWidth = 40.dp
+private val VerticalVehicleSize = 24.dp
+
+/**
+ * 纵向站点时间轴(smartbus-beijing「纵向视图」还原,由未接线的 BusTimelineScreen 原型改造):
+ * 轴线在左、站名卡片在右;front-most 车决定各站状态,车辆图标按锚点绘制
+ * (途中车画在其目标站行的上缘,避免被 LazyColumn 后续行覆盖);
+ * 选中站高亮并自动滚动到视口中部。配色全部走语义 token。
+ */
+@Composable
+fun VerticalStopTimeline(
+    direction: RouteDirection,
+    realtimeViews: List<StopRealtimeView>,
+    onStopClick: (StopId) -> Unit,
+    modifier: Modifier = Modifier,
+    selectedStopId: StopId? = null,
+) {
+    val states = remember(direction.stops, realtimeViews) {
+        verticalStopStates(direction.stops, realtimeViews)
+    }
+    val anchors = remember(realtimeViews) { verticalVehicleAnchors(realtimeViews) }
+    val listState = rememberLazyListState()
+    val density = LocalDensity.current
+
+    // 自动滚动:优先选中站,回退 front-most 车目标站,置于视口中部
+    LaunchedEffect(selectedStopId, anchors, direction.stops.size) {
+        val focusSeq = selectedStopId?.let { sel -> direction.stops.firstOrNull { it.stopId == sel }?.seq }
+            ?: anchors.firstOrNull()?.targetSeq
+            ?: return@LaunchedEffect
+        val rowPx = with(density) { VerticalRowHeight.roundToPx() }
+        listState.scrollToItem(
+            index = focusSeq.coerceIn(0, direction.stops.lastIndex),
+            scrollOffset = -((listState.layoutInfo.viewportSize.height - rowPx) / 2).coerceAtLeast(0),
+        )
+    }
+
+    LazyColumn(
+        state = listState,
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("route/vertical-timeline"),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+    ) {
+        itemsIndexed(
+            items = direction.stops,
+            key = { _, stop -> stop.stopId.raw },
+        ) { index, stop ->
+            VerticalStopRow(
+                stop = stop,
+                isFirst = index == 0,
+                isLast = index == direction.stops.lastIndex,
+                state = states[index],
+                etaSpec = verticalEtaSpec(realtimeViews, index),
+                selected = stop.stopId == selectedStopId,
+                atStopAnchors = anchors.filter { it.atStop && it.targetSeq == index },
+                approachingAnchors = anchors.filter { !it.atStop && it.targetSeq == index },
+                nextSegmentInProgress = anchors.any { !it.atStop && it.targetSeq == index + 1 },
+                onClick = { onStopClick(stop.stopId) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun VerticalStopRow(
+    stop: StopOnRoute,
+    isFirst: Boolean,
+    isLast: Boolean,
+    state: StopState,
+    etaSpec: ArrivalBadgeSpec?,
+    selected: Boolean,
+    atStopAnchors: List<VerticalVehicleAnchor>,
+    approachingAnchors: List<VerticalVehicleAnchor>,
+    nextSegmentInProgress: Boolean,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(VerticalRowHeight)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = stop.name },
+    ) {
+        // 轴线绘制层:上下连接线 + 站圈
+        VerticalAxisCanvas(
+            isFirst = isFirst,
+            isLast = isLast,
+            state = state,
+            nextSegmentInProgress = nextSegmentInProgress,
+            modifier = Modifier
+                .width(VerticalAxisWidth)
+                .fillMaxHeight(),
+        )
+
+        // 车辆图标层:停靠车压在站圈上;途中车悬在本行上缘(= 上一段中点,叠画在前一行之上)
+        Box(modifier = Modifier.matchParentSize()) {
+            val iconStart = VerticalAxisWidth / 2 - VerticalVehicleSize / 2
+            atStopAnchors.forEach { _ ->
+                VehicleIcon(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(start = iconStart),
+                )
+            }
+            approachingAnchors.forEach { _ ->
+                VehicleIcon(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(start = iconStart)
+                        .offset(y = -VerticalRowHeight / 2),
+                )
+            }
+        }
+
+        // 右侧站点信息
+        Surface(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .padding(start = VerticalAxisWidth)
+                .fillMaxHeight()
+                .padding(vertical = 6.dp)
+                .fillMaxWidth(),
+            shape = MaterialTheme.shapes.medium,
+            color = if (selected) scheme.secondaryContainer else scheme.surface,
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stop.name,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                StopStateTag(state, etaSpec)
+            }
+        }
+    }
+}
+
+/** 轴线画布:上/下连接线(已过色/未到色/在途分段) + 站圈(实心/空心)。 */
+@Composable
+private fun VerticalAxisCanvas(
+    isFirst: Boolean,
+    isLast: Boolean,
+    state: StopState,
+    nextSegmentInProgress: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val colorPassed = scheme.primary
+    val colorUpcoming = scheme.outlineVariant
+    Canvas(modifier = modifier) {
+        val lineX = size.width / 2f
+        val centerY = size.height / 2f
+        val stroke = 3.dp.toPx()
+
+        // 上连接线:本站已过/正停靠 → 已过色;否则未到色(在途段由上一行的下连接线着色)
+        if (!isFirst) {
+            drawLine(
+                color = if (state == StopState.PASSED || state == StopState.CURRENT) colorPassed else colorUpcoming,
+                start = Offset(lineX, 0f),
+                end = Offset(lineX, centerY),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round,
+            )
+        }
+        // 下连接线:下一站已过 → 全程已过色;有车驶向下一站 → 已过色半段 + 未到色半段
+        if (!isLast) {
+            val nextPassed = state == StopState.PASSED || state == StopState.CURRENT
+            when {
+                nextPassed || nextSegmentInProgress -> drawLine(
+                    color = colorPassed,
+                    start = Offset(lineX, centerY),
+                    end = Offset(lineX, size.height),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round,
+                )
+
+                else -> drawLine(
+                    color = colorUpcoming,
+                    start = Offset(lineX, centerY),
+                    end = Offset(lineX, size.height),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round,
+                )
+            }
+        }
+        // 站圈
+        when (state) {
+            StopState.PASSED, StopState.CURRENT -> {
+                drawCircle(colorPassed, 7.dp.toPx(), Offset(lineX, centerY))
+                drawCircle(scheme.surface, 2.5.dp.toPx(), Offset(lineX, centerY))
+            }
+
+            StopState.UPCOMING -> {
+                drawCircle(scheme.surface, 7.dp.toPx(), Offset(lineX, centerY))
+                drawCircle(colorUpcoming, 7.dp.toPx(), Offset(lineX, centerY), style = Stroke(stroke))
+            }
+        }
+    }
+}
+
+@Composable
+private fun VehicleIcon(modifier: Modifier = Modifier) {
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 4.dp,
+        modifier = modifier.size(VerticalVehicleSize),
+    ) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = Icons.Filled.DirectionsBusFilled,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun StopStateTag(state: StopState, etaSpec: ArrivalBadgeSpec?) {
+    val text: String
+    val container: Color
+    val content: Color
+    when (state) {
+        StopState.PASSED -> {
+            text = stringResource(R.string.route_view_stop_passed)
+            container = MaterialTheme.colorScheme.secondaryContainer
+            content = MaterialTheme.colorScheme.onSecondaryContainer
+        }
+
+        StopState.CURRENT -> {
+            text = stringResource(R.string.route_view_stop_current)
+            container = MaterialTheme.colorScheme.primaryContainer
+            content = MaterialTheme.colorScheme.onPrimaryContainer
+        }
+
+        StopState.UPCOMING -> {
+            text = etaSpec?.let { badgeText(it) } ?: stringResource(R.string.route_view_stop_upcoming)
+            container = MaterialTheme.colorScheme.surfaceVariant
+            content = MaterialTheme.colorScheme.onSurfaceVariant
+        }
+    }
+    Surface(color = container, shape = MaterialTheme.shapes.small) {
+        Text(
+            text = text,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = content,
+        )
+    }
+}
+
+// ======================================================
+// 纯函数映射(JVM 可测)
+// ======================================================
+
+/**
+ * 各站状态:front-most 车(非停运、atStopSeq 最大)驶离的站 = PASSED;
+ * 其停靠目标站(AT_STOP)= CURRENT;其余 UPCOMING。无车全 UPCOMING。
+ */
+internal fun verticalStopStates(stops: List<StopOnRoute>, views: List<StopRealtimeView>): List<StopState> {
+    val all = views.firstOrNull()?.buses.orEmpty()
+    if (all.isEmpty()) return stops.map { StopState.UPCOMING }
+    val front = all.maxBy { it.atStopSeq }
+    return stops.map { stop ->
+        when {
+            stop.seq < front.atStopSeq -> StopState.PASSED
+            stop.seq == front.atStopSeq && front.status == VehicleStatus.AT_STOP -> StopState.CURRENT
+            else -> StopState.UPCOMING
+        }
+    }
+}
+
+/** 车辆锚点(按 vehicleId 去重):AT_STOP → 停靠锚点;MOVING → 途中锚点。 */
+internal fun verticalVehicleAnchors(views: List<StopRealtimeView>): List<VerticalVehicleAnchor> =
+    views.firstOrNull()?.buses.orEmpty()
+        .distinctBy { it.vehicleId }
+        .map { VerticalVehicleAnchor(targetSeq = it.atStopSeq, atStop = it.status == VehicleStatus.AT_STOP) }
+
+/** 该站的到站预报规格(驶向该站的最近一辆车);无车或无 eta 时 UPCOMING 标签回退「未到站」。 */
+internal fun verticalEtaSpec(views: List<StopRealtimeView>, seq: Int): ArrivalBadgeSpec? =
+    views.getOrNull(seq)?.buses?.firstOrNull()?.eta?.let { eta -> arrivalBadgeSpec(eta, null) }

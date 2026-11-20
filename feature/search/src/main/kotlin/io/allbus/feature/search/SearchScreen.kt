@@ -50,9 +50,10 @@ import androidx.constraintlayout.compose.Dimension
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.allbus.core.component.layout.ProvideTopBarConfig
 import io.allbus.core.component.layout.TopBarConfig
-import io.allbus.core.component.text.SearchTextField
+import io.allbus.core.component.text.QuarkTextField
 import io.allbus.core.data.HistoryEntry
 import io.allbus.core.data.HistoryKind
+import io.allbus.core.designsystem.R as DesignsystemR
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.RouteSummary
 import io.allbus.core.model.StopId
@@ -62,7 +63,6 @@ import io.allbus.core.model.StopSummary
  * 搜索屏:防抖过滤目录 + 搜索历史(docs/architecture.md §12)。
  */
 @Suppress("LongMethod") // 屏级组合:顶部搜索框 + 历史区 + 结果列表,拆分反而割裂状态
-@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun SearchScreen(
     onNavigateRoute: (RouteSummary) -> Unit,
@@ -89,7 +89,7 @@ fun SearchScreen(
     }
 
     Column(modifier.fillMaxSize()) {
-        SearchTextField(
+        QuarkTextField(
             value = state.query,
             onValueChange = viewModel::onQueryChange,
             modifier = Modifier
@@ -153,8 +153,6 @@ fun SearchScreen(
                     item(key = "history_chips") {
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
                             maxLines = if (expanded || editMode) 10 else 2,
                         ) {
                             state.history.fastForEach { entry ->
@@ -209,14 +207,14 @@ internal fun SearchListItem(
         is SearchResultItem.Route -> SearchListItemContent(
             leadingIcon = Icons.Default.Route,
             title = item.summary.name,
-            subtitle = item.summary.longName ?: stringResource(R.string.search_kind_route),
+            subtitle = item.summary.longName ?: stringResource(DesignsystemR.string.search_kind_route),
             onClick = { onNavigateRoute(item.summary) },
         )
 
         is SearchResultItem.Stop -> SearchListItemContent(
             leadingIcon = Icons.Filled.Place,
             title = item.summary.name,
-            subtitle = stringResource(R.string.search_kind_stop),
+            subtitle = stringResource(DesignsystemR.string.search_kind_stop),
             onClick = { onNavigateStop(item.summary) },
         )
     }

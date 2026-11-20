@@ -10,6 +10,7 @@ import io.allbus.core.model.RouteSummary
 import io.allbus.core.model.StopId
 import io.allbus.core.model.StopOnRoute
 import io.allbus.core.model.StopSummary
+import io.allbus.core.model.distanceMetersTo
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -77,6 +78,23 @@ class GtfsStaticIndex internal constructor(
         }
         return out
     }
+
+    /** 就近站点:携带坐标的站点按到 [center] 距离升序取前 [limit](null=全部);无坐标站点剔除。 */
+    fun nearby(center: GeoPoint, limit: Int?): List<StopSummary> =
+        stops.asSequence()
+            .mapNotNull { s -> s.position?.let { pos -> center.distanceMetersTo(pos) to s } }
+            .sortedBy { (distance, _) -> distance }
+            .let { seq -> if (limit == null) seq else seq.take(limit) }
+            .map { (_, s) ->
+                val rawId = dict[s.idRef]
+                StopSummary(
+                    id = StopId(rawId),
+                    name = s.name,
+                    position = s.position,
+                    routeIds = routesServing(StopId(rawId)).map { it.routeId }.distinct(),
+                )
+            }
+            .toList()
 
     /** 按原始 id 取站点摘要(供引擎组 StopArrivals 站名;免 stops("") 的 50 截断)。 */
     fun stopByRawId(id: StopId): StopSummary? {

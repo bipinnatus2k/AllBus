@@ -44,7 +44,7 @@ GTFS/GTFS-RT 机构不需要写 JS：把下面这个文件打成 zip（或按内
   "name": "AllBus 参考后端",
   "version": "1.0.0",
   "protocol": "allbus.transit/1",
-  "capabilities": ["route_catalog", "route_detail", "stop_arrivals", "route_realtime", "stop_search", "notices"],
+  "capabilities": ["route_catalog", "route_detail", "stop_arrivals", "route_realtime", "stop_search", "stop_nearby", "notices"],
   "pollHintSeconds": { "stop_arrivals": 10, "route_realtime": 15 },
   "net": ["http://localhost:8080/*", "http://10.0.2.2:8080/*"],
   "settings": [
@@ -93,9 +93,10 @@ allbus.plugin({
 | route_realtime | `{routeId*,directionId*}` | `{routeId*,directionId*,vehicles*:[{id*,label?,stopId?,atStopSeq*,status*,occupancy?,etaMinutes?,scheduledAt?}]}` |
 | stop_arrivals | `{stopId*,routeId?,limit?}` | `{stop*:{id*,name*,lat?,lon?}, routes*:[{route*:{id*,name*},directionId?,arrivals*:[{id?,label?,etaMinutes?,scheduledAt?,etaText?,stopsAway?,occupancy?}]}]}` |
 | stop_search | `{query*}` | `{stops*:[{id*,name*,lat?,lon?}]}` |
+| stop_nearby | `{lat*,lon*,limit?}` | `{stops*:[{id*,name*,lat?,lon?}]}` |
 | notices | `{cursor*,pageSize*}` | `{items*:[{id*,title*,body*,publishedAt?,isPinned?}],hasMore*}` |
 
-规则：id 全字符串；时间 ISO-8601（`scheduledAt`/`publishedAt` 带时区偏移；`firstBus`/`lastBus` 为本地时刻 `"HH:mm"`）；枚举封闭小写（`status: moving|at_stop|offline`；`occupancy: empty|few|many|full`）；未知字段忽略、未知枚举值→null；`etaMinutes`（整数分钟）/`scheduledAt`（时刻表）至少其一（`etaText` 可作兜底文案）；数组语义有序（stops 按 seq=下标；arrivals 按到站先后）。
+规则：id 全字符串；时间 ISO-8601（`scheduledAt`/`publishedAt` 带时区偏移；`firstBus`/`lastBus` 为本地时刻 `"HH:mm"`）；枚举封闭小写（`status: moving|at_stop|offline`；`occupancy: empty|few|many|full`）；未知字段忽略、未知枚举值→null；`etaMinutes`（整数分钟）/`scheduledAt`（时刻表）至少其一（`etaText` 可作兜底文案）；数组语义有序（stops 按 seq=下标；arrivals 按到站先后；**stop_nearby 的 stops 按到 `{lat,lon}` 距离升序**，无坐标站点剔除，`limit` 缺省由插件自定）。
 
 ## 5. 宿主函数 `host.*`
 

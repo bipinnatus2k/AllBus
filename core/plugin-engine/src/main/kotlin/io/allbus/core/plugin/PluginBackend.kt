@@ -8,6 +8,7 @@ import io.allbus.core.backend.ProviderConfig
 import io.allbus.core.backend.TransitBackend
 import io.allbus.core.model.Capability
 import io.allbus.core.model.DirectionId
+import io.allbus.core.model.GeoPoint
 import io.allbus.core.model.Notice
 import io.allbus.core.model.Page
 import io.allbus.core.model.RouteDetail
@@ -85,6 +86,19 @@ class PluginBackend(
     override suspend fun stopSearch(query: String): TransitOutcome<List<StopSummary>> =
         codec.stopSearch(
             call(Capability.STOP_SEARCH, buildJsonObject { put("query", query) }),
+            pluginId,
+        )
+
+    override suspend fun stopNearby(center: GeoPoint, limit: Int?): TransitOutcome<List<StopSummary>> =
+        codec.stopNearby(
+            call(
+                Capability.STOP_NEARBY,
+                buildJsonObject {
+                    put("lat", center.lat)
+                    put("lon", center.lon)
+                    limit?.let { put("limit", it) }
+                },
+            ),
             pluginId,
         )
 

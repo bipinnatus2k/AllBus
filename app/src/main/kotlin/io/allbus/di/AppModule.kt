@@ -14,16 +14,19 @@ import io.allbus.core.backend.PluginEngine
 import io.allbus.core.backend.PluginSource
 import io.allbus.core.backend.RouteDetailCache
 import io.allbus.core.backend.TransitBackend
+import io.allbus.core.data.AndroidLocationProvider
 import io.allbus.core.data.BackendRegistry
 import io.allbus.core.data.BackendSelector
 import io.allbus.core.data.FavoriteRepository
 import io.allbus.core.data.HistoryRepository
+import io.allbus.core.data.LocationProvider
 import io.allbus.core.data.ManifestOnlyBackend
 import io.allbus.core.data.PollEngine
 import io.allbus.core.data.RealtimeOrchestrator
 import io.allbus.core.data.RegisteredPlugin
 import io.allbus.core.data.SearchRepository
 import io.allbus.core.data.TransitClient
+import io.allbus.core.data.TransitRowRepository
 import io.allbus.core.database.AllBusDatabase
 import io.allbus.core.datastore.SettingsStore
 import io.allbus.core.model.TransitOutcome
@@ -124,6 +127,7 @@ val appModule = module {
     single { RouteDetailCache(clock) }
     single { CapabilityResolver(get()) }
     single { RealtimeOrchestrator(get(), get(), clock) }
+    single<LocationProvider> { AndroidLocationProvider(androidContext()) }
 
     single {
         val settings = get<SettingsStore>()
@@ -258,4 +262,5 @@ val appModule = module {
     single { SearchRepository(get()) }
     single { HistoryRepository(get(), get()) }
     single { FavoriteRepository(get()) }
+    single { TransitRowRepository(get(), get()) }
 }

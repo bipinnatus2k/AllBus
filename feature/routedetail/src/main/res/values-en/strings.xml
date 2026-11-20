@@ -1,6 +1,47 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="route_title">Route detail</string>
+    <string name="route_title">Route details</string>
     <string name="route_favorite">Favorite route</string>
-    <string name="route_unfavorite">Remove route from favorites</string>
+    <string name="route_unfavorite">Unfavorite route</string>
+
+    <!-- Route meta bar -->
+    <string name="route_toggle_direction">Reverse</string>
+    <string name="route_first_last">Hours %1$s-%2$s</string>
+    <string name="route_fare">Fare %1$s</string>
+    <string name="route_schedule">Timetable</string>
+
+    <!-- Timetable sheet (no protocol timetable; direction-level fields only) -->
+    <string name="route_schedule_title">%1$s timetable</string>
+    <string name="route_depart_to">To %1$s</string>
+    <string name="route_first_bus">First bus %1$s</string>
+    <string name="route_last_bus">Last bus %1$s</string>
+    <string name="route_stop_count">%1$d stops</string>
+
+    <!-- Selected stop focus card -->
+    <string name="route_eta_minutes_unit">min</string>
+    <string name="route_wait_bus">Waiting for departure</string>
+    <string name="route_wait_first_bus">First bus departs at %1$s</string>
+    <string name="route_next_bus">Next: %1$s</string>
+
+    <!-- Refresh FAB -->
+    <string name="route_refresh_updated">Updated %1$s</string>
+    <string name="route_refreshing">Updating…</string>
+
+    <!-- Bottom bar -->
+    <string name="route_bar_alert">Boarding alert</string>
+    <string name="route_bar_view_vertical">Vertical view</string>
+    <string name="route_bar_view_horizontal">Horizontal view</string>
+    <string name="route_bar_pin">Widget shortcut</string>
+    <string name="route_pin_missing">Add the route widget to your home screen first</string>
+    <string name="route_pin_done">Pinned to the route widget</string>
+    <string name="route_alert_saved">Boarding alert set</string>
+
+    <!-- Vertical stop timeline -->
+    <string name="route_view_stop_passed">Passed</string>
+    <string name="route_view_stop_current">At stop</string>
+    <string name="route_view_stop_upcoming">Upcoming</string>
+
+    <!-- Accessibility -->
+    <string name="route_cd_refresh">Refresh</string>
+    <string name="route_cd_pin_widget">Pin widget</string>
 </resources>

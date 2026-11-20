@@ -14,6 +14,7 @@ copperFlow = "1.0.0"
 kotlin = "2.4.20"
 ksp = "2.3.14"
 coroutines = "1.10.2"
+permissionFlowComposeVersion = "2.1.0"
 turbine = "1.2.0"
 koin = "4.1.0"
 quickjsKt = "1.0.0-alpha13"
@@ -56,7 +57,12 @@ paparazzi = "2.0.0-alpha05.1"
 roborazzi = "1.79.0"
 robolectric = "4.18.1"
 screenshotTest = "0.0.1-alpha16"
+transportationConsumer = "5.0.0"
+reorderable = "3.1.0"
 [libraries]
+dev-permission-flow-compose = { module = "dev.shreyaspatil.permission-flow:permission-flow-compose", version.ref = "permissionFlowComposeVersion" }
+permission-flow-android = { module = "dev.shreyaspatil.permission-flow:permission-flow-android", version.ref = "permissionFlowComposeVersion" }
+reorderable = { module = "sh.calvin.reorderable:reorderable", version.ref = "reorderable" }
 aboutlibraries-compose = { module = "com.mikepenz:aboutlibraries-compose", version.ref = "latestAboutLibsRelease" }
 aboutlibraries-core = { module = "com.mikepenz:aboutlibraries-core", version.ref = "latestAboutLibsRelease" }
 accompanist-drawablepainter = { module = "com.google.accompanist:accompanist-drawablepainter", version.ref = "accompanist" }
@@ -149,6 +155,7 @@ screenshot-validation-api = { module = "com.android.tools.screenshot:screenshot-
 screenshot-gradlePlugin = { module = "com.android.compose.screenshot:com.android.compose.screenshot.gradle.plugin", version.ref = "screenshotTest" }
 androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
 material = { group = "com.google.android.material", name = "material", version.ref = "material" }
+transportation-consumer = { group = "com.google.android.libraries.mapsplatform.transportation", name = "transportation-consumer", version.ref = "transportationConsumer" }
 [plugins]
 androidApplication = { id = "com.android.application", version.ref = "agp" }
 androidLibrary = { id = "com.android.library", version.ref = "agp" }

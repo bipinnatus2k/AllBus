@@ -1,15 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="home_tab_history">Route history</string>
+    <string name="home_tab_history">History</string>
     <string name="home_tab_favorites">Favorites</string>
     <string name="home_tab_nearby">Nearby</string>
     <string name="home_empty_history">No browsing history</string>
     <string name="home_empty_favorites">No favorites</string>
-    <string name="home_nearby_placeholder">Nearby stops need location permission; coming later</string>
+    <string name="home_nearby_empty">No nearby stops</string>
+    <string name="home_nearby_grant">Grant location</string>
+    <string name="home_nearby_fallback_hint">No location fix; nearby stops unavailable</string>
+    <string name="home_nearby_loading">Loading arrivals…</string>
+    <string name="home_nearby_distance_m">%1$d m</string>
+    <string name="home_nearby_distance_km">%1$.1f km</string>
+    <string name="home_nearby_distance_unknown">Distance unknown</string>
+    <string name="home_stop_meta">%1$s · %2$d routes</string>
     <string name="home_more">More</string>
-    <string name="home_collapse">Collapse</string>
     <string name="home_title">Home</string>
-    <string name="search_kind_route">Route</string>
-    <string name="search_kind_stop">Stop</string>
-    <string name="search_kind_query">Query</string>
+
+    <!-- Unified list rows -->
+    <string name="home_row_to">To %1$s</string>
+    <string name="home_row_clock_on">Alert on</string>
+    <string name="home_row_clock_set">Arrival alert</string>
+    <string name="home_row_no_realtime">No live data</string>
+    <string name="home_row_first_last">First %1$s · Last %2$s</string>
+
+    <!-- Panel detail screens -->
+    <string name="home_favorite_all">All favorites</string>
+    <string name="home_detail_back">Back</string>
+    <string name="home_detail_load_error">Failed to load. Try again</string>
 </resources>

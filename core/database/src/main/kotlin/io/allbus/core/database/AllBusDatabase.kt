@@ -16,7 +16,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AlertRuleEntity::class,
         ArrivalCacheEntity::class,
     ],
-    version = 2,
+    version = 4,
     exportSchema = true,
 )
 abstract class AllBusDatabase : RoomDatabase() {
@@ -55,11 +55,27 @@ abstract class AllBusDatabase : RoomDatabase() {
             }
         }
 
+        /** v3:收藏线路携带参照站点/方向(主页实时到站尾部);旧行两列为 NULL,优雅降级。 */
+        internal val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `favorites` ADD COLUMN `refStopId` TEXT")
+                db.execSQL("ALTER TABLE `favorites` ADD COLUMN `refDirectionId` TEXT")
+            }
+        }
+
+        /** v4:浏览历史线路行携带退出详情时的参照站点/方向;旧行两列为 NULL,优雅降级。 */
+        internal val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `browse_history` ADD COLUMN `refStopId` TEXT")
+                db.execSQL("ALTER TABLE `browse_history` ADD COLUMN `refDirectionId` TEXT")
+            }
+        }
+
         fun create(context: Context): AllBusDatabase =
             // 不启用 destructive fallback:未来 schema 变更必须显式提供 Migration;
             // 缺失时启动即失败,而不是静默清空用户历史/收藏/提醒。
             Room.databaseBuilder(context, AllBusDatabase::class.java, "allbus.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
     }
 }

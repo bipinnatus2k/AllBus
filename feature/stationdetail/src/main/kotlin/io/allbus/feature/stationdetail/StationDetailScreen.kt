@@ -1,5 +1,7 @@
 package io.allbus.feature.stationdetail
 
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -84,7 +86,10 @@ fun StationDetailScreen(
         ),
     )
 
-    Box(modifier.fillMaxSize()) {
+    Box(
+        modifier
+            .fillMaxSize(),
+    ) {
         PullToRefreshBox(
             isRefreshing = refreshing,
             onRefresh = viewModel::refresh,

@@ -230,7 +230,7 @@ Repository：Search（目录缓存+过滤）/ Stop / Notice（PagingSource 5 行
 
 ## 11. 持久化
 
-- `:core:database`（Room 2.8.5+KSP）：`search_history`、`favorites(type,refId,name,ts)`、`widget_pin`、`alert_rules`、`arrival_cache(stopId,json,fetchedAt)`（widget/提醒共享）。
+- `:core:database`（Room 2.8.5+KSP）：`search_history`、`browse_history(kind,refId,name,ts,refStopId?,refDirectionId?)`（v4：线路详情退出时记录当前方向/选中站，供历史行实时到站参照；旧行 NULL 优雅降级）、`favorites(type,refId,name,ts,refStopId?,refDirectionId?)`（v3：收藏线路时记录页面所在站点/方向，供主页实时到站参照；旧行 NULL 优雅降级）、`widget_pin`、`alert_rules`、`arrival_cache(stopId,json,fetchedAt)`（widget/提醒共享）。
 - `:core:datastore`：`activeBackendId`、`plugin.<id>.enabled`、`backend.<id>.config.<key>`（SECRET 明文 DataStore，Keystore 加密为 hardening 后续项）、`refreshIntervalOverrideMs`、`alertArmed.<ruleId>`。
 
 ## 12. UI 语义重设计
@@ -242,14 +242,15 @@ Repository：Search（目录缓存+过滤）/ Stop / Notice（PagingSource 5 行
 | 屏 | UiState | 交互 |
 |---|---|---|
 | Search | catalog/query/results/history | 防抖过滤；点击→详情+写历史 |
-| RouteDetail | detail: Outcome / direction / realtime: Realtime | DirectionSwitcher→flatMapLatest 换键（免费取消）；下拉=refresh；StopTimeline+角标 |
+| RouteDetail | detail: Outcome / direction / realtime: Realtime / selectedStop | DirectionSwitcher→flatMapLatest 换键（免费取消）；下拉=refresh；StopTimeline+角标；收藏记录当前站点/方向 |
 | StationDetail | stop / arrivals: Realtime / favorite | 收藏切换；下拉刷新 |
-| Home | history/favorites | 历史复访；收藏管理；附近 Tab 占位（需定位，后续项） |
+| Home | history/favorites/nearby | 三个纵向面板预览（附近/收藏/历史，各≤5 条）+ 折叠顶栏；行数据 = `TransitRowRepository`（线路详情 + 提醒规则 + 参照站实时到站），主页预览与详情页渲染同一个 `RouteListItem`（行级收集→轮询跟随可见性）；历史行参照站/方向来自线路详情退出时的记录（v4），收藏行来自收藏时记录；附近每站一卡（≤2 条有更新线路，标题行→站点页；候选 = 后端 `stop_nearby` 能力：定位点 → 距离升序站点，ACCESS_COARSE_LOCATION 授权后获取，拒绝/无定位或后端未声明该能力 → 空态+授权引导）；「更多」路由跳转收藏/历史/附近详情页 |
+| 面板详情（History/Favorite/Nearby） | PagingSource（DAO LIMIT/OFFSET / 后端候选） | 混合历史分页；收藏「全部收藏」头；附近候选分页；行 = 主页预览同一 `RouteListItem`，铃铛拉上车提醒弹层（落 `alert_rules`），点击行进线路/站点详情 |
 | Notices | Paging3 | PagingSource→client.notices |
 | Settings | backends: List<BackendState>/activeId/configs | 启停切换；SAF 安装 .js；SettingSpec 表单校验；提醒规则管理 |
 | About | aboutlibraries | — |
 
-导航类型安全路由（kotlinx-serialization）：`Home / Search / RouteDetail(routeId) / StationDetail(stopId,routeId?) / Notices / Settings / About`。文案全资源化（默认 zh-CN + values-en）+ contentDescription + testTag（`search/input`、`route/timeline`、`arrival/badge`…）。
+导航类型安全路由（kotlinx-serialization）：`Home / Search / RouteDetail(routeId) / StationDetail(stopId,routeId?) / FavoriteDetail / HistoryDetail / NearbyStopDetail / Notices / Settings / About`。`SharedTransitionLayout` 包 NavHost：共享元素 = 主页预览与详情页**同 key 的列表行** + **panel 标题 ↔ 详情顶栏标题**（`core:component` `sharedCardBounds` 助手，scope 为 null 时预览/测试零分支）；详情目的地统一水平转场（进入右→左、退出左→右，300ms 曲线缓动），底栏 Tab 不受影响。文案全资源化（默认 zh-CN + values-en）+ contentDescription + testTag（`search/input`、`route/timeline`、`arrival/badge`、`home/panel-*`、`home/row-*`、`home/nearby-*`…）。
 
 ## 13. TDD 纪律与测试清单
 
@@ -283,7 +284,7 @@ Repository：Search（目录缓存+过滤）/ Stop / Notice（PagingSource 5 行
 
 ## 15. 明确不做（后续项）
 
-附近站点（需定位权限）、`host.io` 推送与 `host.kv`（minHostApi 2）、WASM 引擎、KMP 迁移、Keystore 加密 SECRET、验证码/OTP 登录、目录服务端分页。GTFS 侧后续项（实体映射钩子/混合后端/`host.gtfs.*` 宿主函数，均已有预设计形状）见 [gtfs-native.md](gtfs-native.md) §14。
+`host.io` 推送与 `host.kv`（minHostApi 2）、WASM 引擎、KMP 迁移、Keystore 加密 SECRET、验证码/OTP 登录、目录服务端分页。（附近站点已于 2026-11-19 落地：粗略定位+回退，见 §12 Home 行。）GTFS 侧后续项（实体映射钩子/混合后端/`host.gtfs.*` 宿主函数，均已有预设计形状）见 [gtfs-native.md](gtfs-native.md) §14。
 
 ## 16. 风险与缓解
 
