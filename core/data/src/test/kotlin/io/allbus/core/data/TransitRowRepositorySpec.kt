@@ -4,6 +4,7 @@ import app.cash.turbine.ReceiveTurbine
 import app.cash.turbine.test
 import io.allbus.core.backend.CapabilityResolver
 import io.allbus.core.backend.RouteDetailCache
+import io.allbus.core.database.AlertRuleDao
 import io.allbus.core.database.AlertRuleEntity
 import io.allbus.core.database.testing.FakeAlertRuleDao
 import io.allbus.core.model.Arrival
@@ -21,9 +22,16 @@ import io.allbus.core.model.StopOnRoute
 import io.allbus.core.model.StopSummary
 import io.allbus.core.model.TransitOutcome
 import io.allbus.core.testing.FakeBackend
+import io.allbus.core.testing.FakeClock
 import io.allbus.core.testing.fakeManifest
 import java.time.Clock
 import java.time.LocalTime
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -44,7 +52,7 @@ class TransitRowRepositorySpec {
         val rules = FakeAlertRuleDao().apply {
             upsert(AlertRuleEntity(stopId = "s1", routeId = "1", leadMinutes = 3))
         }
-        val repo = TransitRowRepository(client(backend), rules)
+        val repo = TransitRowRepository(client(backend), rules, backgroundScope)
 
         repo.routeRow(
             RouteRowRef(
@@ -77,7 +85,7 @@ class TransitRowRepositorySpec {
         val rules = FakeAlertRuleDao().apply {
             upsert(AlertRuleEntity(stopId = "s0", routeId = "1", leadMinutes = 3))
         }
-        val repo = TransitRowRepository(client(backend), rules)
+        val repo = TransitRowRepository(client(backend), rules, backgroundScope)
 
         repo.routeRow(RouteRowRef("history:route:1", RouteId("1"), "1路")).test {
             val row = awaitUntil { !it.loading }
@@ -98,7 +106,7 @@ class TransitRowRepositorySpec {
         val rules = FakeAlertRuleDao().apply {
             upsert(AlertRuleEntity(stopId = "s1", routeId = "1", leadMinutes = 3))
         }
-        val repo = TransitRowRepository(client(backend), rules)
+        val repo = TransitRowRepository(client(backend), rules, backgroundScope)
 
         repo.stopRow(StopRowRef("nearby:stop:s1", StopId("s1"), "中心站")).test {
             val row = awaitUntil { !it.loading }
@@ -112,6 +120,164 @@ class TransitRowRepositorySpec {
             cancelAndIgnoreRemainingEvents()
         }
     }
+
+    @Test
+    fun `同语义键双收集者_上游池化去重_display键保持各自`() = runTest {
+        val backend = FakeBackend(fakeManifest(capabilities = setOf(Capability.STOP_ARRIVALS)))
+        backend.arrivalsHandler = { _, _, _ -> TransitOutcome.Ok(arrivals(RouteId("1"))) }
+        val rules = FakeAlertRuleDao()
+        val repo = TransitRowRepository(client(backend), rules, backgroundScope)
+
+        val job = launch {
+            repo.stopRow(StopRowRef("nearby:stop:s1", StopId("s1"), "中心站")).collect { }
+        }
+        runCurrent()
+        assertEquals(1, backend.arrivalsCalls)
+
+        // 不同面板的 display key、同一语义站点:接上池,不重拉
+        repo.stopRow(StopRowRef("favorite:stop:s1", StopId("s1"), "中心站")).test {
+            val row = awaitUntil { !it.loading }
+            assertEquals("favorite:stop:s1", row.key)
+            assertEquals(Eta.In(9), row.routes.first().arrivals.first().eta)
+            assertEquals(1, backend.arrivalsCalls)
+            cancelAndIgnoreRemainingEvents()
+        }
+        job.cancel()
+    }
+
+    @Test
+    fun `滚出宽限期内重挂_续流零网络不重拉`() = runTest {
+        val backend = FakeBackend(fakeManifest(capabilities = setOf(Capability.STOP_ARRIVALS)))
+        backend.arrivalsHandler = { _, _, _ -> TransitOutcome.Ok(arrivals(RouteId("1"))) }
+        val repo = TransitRowRepository(client(backend), FakeAlertRuleDao(), backgroundScope)
+
+        val ref = StopRowRef("nearby:stop:s1", StopId("s1"), "中心站")
+        val job = launch { repo.stopRow(ref).collect { } }
+        runCurrent() // 首拉完成
+        job.cancel()
+        runCurrent() // 不推进虚拟时间:仍在 stopTimeout 宽限内
+
+        repo.stopRow(StopRowRef("favorite:stop:s1", StopId("s1"), "中心站")).test {
+            val row = awaitItem()
+            assertFalse(row.loading) // 直接续上在跑的上游,不发新拉取
+            assertEquals("favorite:stop:s1", row.key)
+            cancelAndIgnoreRemainingEvents()
+        }
+        assertEquals(1, backend.arrivalsCalls)
+    }
+
+    @Test
+    fun `滚出超时重挂_TTL内先发缓存快照再静默更新`() = runTest {
+        val clock = FakeClock()
+        var seq = 0
+        val backend = FakeBackend(fakeManifest(capabilities = setOf(Capability.STOP_ARRIVALS)))
+        backend.arrivalsHandler = { _, _, _ -> TransitOutcome.Ok(arrivalsWithEta(++seq)) }
+        val repo = TransitRowRepository(client(backend), FakeAlertRuleDao(), backgroundScope, clock)
+
+        val ref = StopRowRef("nearby:stop:s1", StopId("s1"), "中心站")
+        val job = launch { repo.stopRow(ref).collect { } }
+        runCurrent() // 首拉完成:eta 1 分钟
+        job.cancel()
+        runCurrent()
+        advanceTimeBy(3_000.milliseconds) // 超过 stopTimeout,上游停轮询
+        clock.advance(5_000) // < 保留 TTL,缓存仍新鲜
+
+        repo.stopRow(ref).test {
+            val warm = awaitItem()
+            assertFalse(warm.loading) // 不回骨架:缓存快照打底
+            assertEquals(Eta.In(1), warm.routes.single().arrivals.single().eta)
+            val fresh = awaitItem()
+            assertEquals(Eta.In(2), fresh.routes.single().arrivals.single().eta) // 后台静默更新到位
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `TTL过期重挂_回Loading重拉不冒充新鲜`() = runTest {
+        val clock = FakeClock()
+        var seq = 0
+        val backend = FakeBackend(fakeManifest(capabilities = setOf(Capability.STOP_ARRIVALS)))
+        backend.arrivalsHandler = { _, _, _ -> TransitOutcome.Ok(arrivalsWithEta(++seq)) }
+        val repo = TransitRowRepository(client(backend), FakeAlertRuleDao(), backgroundScope, clock)
+
+        val ref = StopRowRef("nearby:stop:s1", StopId("s1"), "中心站")
+        val job = launch { repo.stopRow(ref).collect { } }
+        runCurrent()
+        job.cancel()
+        runCurrent()
+        advanceTimeBy(3_000.milliseconds)
+        clock.advance(61_000) // 超过保留 TTL
+
+        repo.stopRow(ref).test {
+            assertTrue((awaitItem()).loading) // 过期数据不冒充新鲜:诚实回加载态
+            assertEquals(Eta.In(2), (awaitItem()).routes.single().arrivals.single().eta)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `线路行重挂_TTL内不发loading快照_静态信息立即可见`() = runTest {
+        val clock = FakeClock()
+        val backend = FakeBackend(fakeManifest(capabilities = setOf(Capability.ROUTE_DETAIL)))
+        backend.detailHandler = { TransitOutcome.Ok(detail()) }
+        val repo = TransitRowRepository(client(backend), FakeAlertRuleDao(), backgroundScope, clock)
+
+        val ref = RouteRowRef("history:route:1", RouteId("1"), "1路")
+        val job = launch { repo.routeRow(ref).collect { } }
+        runCurrent()
+        job.cancel()
+        runCurrent()
+        advanceTimeBy(3_000.milliseconds)
+        clock.advance(5_000)
+
+        repo.routeRow(ref).test {
+            val first = awaitItem()
+            assertFalse(first.loading)
+            assertEquals("终点A", first.headsign)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `提醒规则单飞共享_多行只挂一个DAO订阅`() = runTest {
+        val backend = FakeBackend(fakeManifest(capabilities = setOf(Capability.STOP_ARRIVALS)))
+        backend.arrivalsHandler = { _, _, _ -> TransitOutcome.Ok(arrivals(RouteId("1"))) }
+        val dao = CountingRuleDao()
+        val repo = TransitRowRepository(client(backend), dao, backgroundScope)
+
+        val j1 = launch { repo.stopRow(StopRowRef("a", StopId("s1"), "中心站")).collect { } }
+        val j2 = launch { repo.stopRow(StopRowRef("b", StopId("s2"), "北站")).collect { } }
+        runCurrent()
+        assertEquals(1, dao.subscriptions)
+        j1.cancel()
+        j2.cancel()
+    }
+
+    private class CountingRuleDao : AlertRuleDao {
+        private val delegate = FakeAlertRuleDao()
+        var subscriptions = 0
+
+        override fun enabledRules(): Flow<List<AlertRuleEntity>> = delegate.enabledRules()
+
+        override fun all(): Flow<List<AlertRuleEntity>> = delegate.all().onStart { subscriptions++ }
+
+        override suspend fun byId(id: Long): AlertRuleEntity? = delegate.byId(id)
+
+        override suspend fun upsert(rule: AlertRuleEntity): Long = delegate.upsert(rule)
+
+        override suspend fun delete(rule: AlertRuleEntity) = delegate.delete(rule)
+    }
+
+    private fun arrivalsWithEta(minutes: Int): StopArrivals = StopArrivals(
+        stop = StopSummary(StopId("s1"), "中心站"),
+        routes = listOf(
+            RouteArrivals(
+                route = RouteSummary(RouteId("1"), "1路"),
+                directionId = DirectionId("0"),
+                arrivals = listOf(Arrival(eta = Eta.In(minutes), stopsAway = 5)),
+            ),
+        ),
+    )
 
     private fun detail(): RouteDetail = RouteDetail(
         route = RouteSummary(RouteId("1"), "1路"),

@@ -10,11 +10,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onVisibilityChanged
 import io.allbus.core.component.layout.sharedCardBounds
+import io.allbus.core.data.FavoriteEntry
+import io.allbus.core.data.FavoriteKind
+import io.allbus.core.data.HistoryEntry
+import io.allbus.core.data.HistoryKind
+import io.allbus.core.data.RouteRowRef
 import io.allbus.core.data.RouteRowState
 import io.allbus.core.data.StopArrivalRow
+import io.allbus.core.data.StopRowRef
 import io.allbus.core.data.StopRowState
+import io.allbus.core.data.TransitRowRepository
+import io.allbus.core.data.favoriteRowKey
+import io.allbus.core.data.historyRowKey
 import io.allbus.core.model.RouteId
+import io.allbus.core.model.StopId
 import io.allbus.core.model.StopOnRoute
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 
 /** 列表行(线路或站点):三张详情屏与主页预览共用同一套渲染与共享 key。 */
 sealed interface HomeRow {
@@ -26,6 +38,71 @@ sealed interface HomeRow {
 
     data class Stop(val state: StopRowState) : HomeRow {
         override val key: String get() = state.key
+    }
+}
+
+/** 条目 → 静态初始行(名字立即可见,loading=true 不伪造「暂无实时」):首帧即真布局,不用骨架。 */
+fun FavoriteEntry.staticRow(): HomeRow = when (type) {
+    FavoriteKind.ROUTE -> routeStaticRow(favoriteRowKey(type, refId), refId, name, refStopId)
+    FavoriteKind.STOP -> stopStaticRow(favoriteRowKey(type, refId), refId, name)
+}
+
+/** 历史条目 → 静态初始行;无 refId(QUERY)无可渲染行。 */
+fun HistoryEntry.staticRow(): HomeRow? {
+    val refId = refId ?: return null
+    return when (kind) {
+        HistoryKind.ROUTE -> routeStaticRow(historyRowKey(kind, refId), refId, name, refStopId)
+        HistoryKind.STOP -> stopStaticRow(historyRowKey(kind, refId), refId, name)
+        HistoryKind.QUERY -> null
+    }
+}
+
+private fun routeStaticRow(key: String, refId: String, name: String, refStopId: StopId?) = HomeRow.Route(
+    RouteRowState(key = key, routeId = RouteId(refId), routeName = name, refStopId = refStopId),
+)
+
+private fun stopStaticRow(key: String, refId: String, name: String) = HomeRow.Stop(
+    StopRowState(key = key, stopId = StopId(refId), stopName = name),
+)
+
+/** 历史条目 → 行流(主页预览与历史详情共用的唯一映射;QUERY 不渲染行)。 */
+fun TransitRowRepository.historyRow(entry: HistoryEntry): Flow<HomeRow>? {
+    val refId = entry.refId ?: return null
+    val key = historyRowKey(entry.kind, refId)
+    return when (entry.kind) {
+        HistoryKind.ROUTE -> routeRow(
+            RouteRowRef(
+                key = key,
+                routeId = RouteId(refId),
+                routeName = entry.name,
+                refStopId = entry.refStopId,
+                refDirectionId = entry.refDirectionId,
+            ),
+        ).map { HomeRow.Route(it) }
+
+        HistoryKind.STOP -> stopRow(StopRowRef(key, StopId(refId), entry.name))
+            .map { HomeRow.Stop(it) }
+
+        HistoryKind.QUERY -> null
+    }
+}
+
+/** 收藏条目 → 行流(主页预览与收藏详情共用的唯一映射)。 */
+fun TransitRowRepository.favoriteRow(entry: FavoriteEntry): Flow<HomeRow> {
+    val key = favoriteRowKey(entry.type, entry.refId)
+    return when (entry.type) {
+        FavoriteKind.ROUTE -> routeRow(
+            RouteRowRef(
+                key = key,
+                routeId = RouteId(entry.refId),
+                routeName = entry.name,
+                refStopId = entry.refStopId,
+                refDirectionId = entry.refDirectionId,
+            ),
+        ).map { HomeRow.Route(it) }
+
+        FavoriteKind.STOP -> stopRow(StopRowRef(key, StopId(entry.refId), entry.name))
+            .map { HomeRow.Stop(it) }
     }
 }
 

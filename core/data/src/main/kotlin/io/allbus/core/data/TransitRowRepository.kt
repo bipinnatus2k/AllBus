@@ -12,11 +12,26 @@ import io.allbus.core.model.StopId
 import io.allbus.core.model.StopOnRoute
 import io.allbus.core.model.TransitOutcome
 import io.allbus.core.model.dataOrNull
+import java.time.Clock
 import java.time.LocalTime
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.max
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transform
 
 /**
  * 列表页/详情页行引用:key 由来源面板生成(history/favorite/nearby)。
@@ -79,26 +94,111 @@ fun nearbyStopRowKey(stopId: StopId): String = "nearby:stop:${stopId.raw}"
  * 行数据门面(主页预览 + 历史/收藏/附近详情共用):
  * 线路行走 [RouteDetailCache][io.allbus.core.backend.RouteDetailCache] 取方向/首末班/终点,
  * 叠加提醒规则与参照站实时到站;站点行直接观察站点到站。
- * 行级 collect → 轮询跟随可见性(滚出即取消,与既有 Home 设计一致)。
+ *
+ * 网络部件按语义键池化(与面板 display key 无关):
+ * - 多个收集者共享同一条上游,首拉只发一次(弱网不齐射);
+ * - 滚出 [stopTimeoutMs] 内重挂 → 续流零网络;超过后上游停轮询(「滚出即停」契约不变);
+ * - 滚出 [retainTtlMs] 内重挂 → stale-while-revalidate:先发缓存快照,后台静默刷新。
+ * 拼装(build*)每收集者一份:display key/名称始终来自收集者自己的 ref。
  */
 class TransitRowRepository(
     private val transit: TransitClient,
     private val alertRules: AlertRuleDao,
+    private val scope: CoroutineScope,
+    private val clock: Clock = Clock.systemUTC(),
+    private val retainTtlMs: Long = DEFAULT_RETAIN_TTL_MS,
+    private val stopTimeoutMs: Long = DEFAULT_STOP_TIMEOUT_MS,
 ) {
 
+    /** 池键 = 语义身份(不含 display key/routeName):同线路/同站在不同面板共享上游。 */
+    private data class ArrivalsKey(val stopId: StopId, val routeId: RouteId?)
+
+    private interface PoolEntry {
+        /** 最近一次携带数据的发射时刻(TTL 判定只认数据,不认 Loading)。 */
+        val dataAt: AtomicLong
+
+        val lastAccess: AtomicLong
+
+        /** 存活收集者计数(reap 只清零订阅部件,防活跃上游被误逐出产生双拉)。 */
+        val subscribers: AtomicInteger
+    }
+
+    /** 到站部件:TTL 内重挂先发缓存 Ready(refreshing),重启后的 Loading 被抑制(SWR)。 */
+    private inner class ArrivalsEntry(stopId: StopId, routeId: RouteId?) : PoolEntry {
+        override val dataAt = AtomicLong(0)
+        override val lastAccess = AtomicLong(clock.millis())
+        override val subscribers = AtomicInteger(0)
+
+        private val state: StateFlow<Realtime<StopArrivals>> = transit
+            .observeStopArrivals(stopId, routeId)
+            .onEach { if (it !is Realtime.Loading) dataAt.set(clock.millis()) }
+            .stateIn(scope, SharingStarted.WhileSubscribed(stopTimeoutMs), Realtime.Loading)
+
+        fun warm(): Flow<Realtime<StopArrivals>> = counted(
+            flow {
+                (state.value as? Realtime.Ready)
+                    ?.takeIf { clock.millis() - dataAt.get() < retainTtlMs }
+                    ?.let { emit(it.copy(refreshing = true)) }
+                emitAll(state.filterNotFreshLoading())
+            },
+        )
+
+        private fun StateFlow<Realtime<StopArrivals>>.filterNotFreshLoading(): Flow<Realtime<StopArrivals>> =
+            transform { v ->
+                val fresh = clock.millis() - dataAt.get() < retainTtlMs
+                if (v !is Realtime.Loading || !fresh) emit(v)
+            }
+    }
+
+    /** 线路详情部件:静态信息不过期,保留值打底;重启后的「重取中」null 被抑制。 */
+    private inner class DetailEntry(routeId: RouteId) : PoolEntry {
+        override val dataAt = AtomicLong(0)
+        override val lastAccess = AtomicLong(clock.millis())
+        override val subscribers = AtomicInteger(0)
+
+        private val state: StateFlow<TransitOutcome<RouteDetail>?> = detailFlow(routeId)
+            .onEach { if (it != null) dataAt.set(clock.millis()) }
+            .stateIn(scope, SharingStarted.WhileSubscribed(stopTimeoutMs), null)
+
+        fun warm(): Flow<TransitOutcome<RouteDetail>?> = counted(
+            flow {
+                val snapshot = state.value
+                if (snapshot != null) emit(snapshot)
+                emitAll(
+                    state.transform { v ->
+                        // 已有静态信息时,重启上游的重取中 null 不把行打回 loading
+                        if (v != null || snapshot == null) emit(v)
+                    },
+                )
+            },
+        )
+    }
+
+    /** 收集者计数:onStart/onCompletion 与行收集生命周期一一对应,reap 据此判断部件是否在用。 */
+    private fun <T> PoolEntry.counted(upstream: Flow<T>): Flow<T> = upstream
+        .onStart { subscribers.incrementAndGet() }
+        .onCompletion { subscribers.decrementAndGet() }
+
+    private val detailPool = ConcurrentHashMap<RouteId, DetailEntry>()
+    private val arrivalsPool = ConcurrentHashMap<ArrivalsKey, ArrivalsEntry>()
+
+    /** 提醒规则单飞共享:任意多行只挂一个 DAO Flow。 */
+    private val rules: Flow<List<AlertRuleEntity>> =
+        alertRules.all().shareIn(scope, SharingStarted.WhileSubscribed(stopTimeoutMs), replay = 1)
+
     fun routeRow(ref: RouteRowRef): Flow<RouteRowState> = combine(
-        detailFlow(ref.routeId),
-        alertRules.all(),
-        arrivalFlow(ref),
-    ) { detail, rules, realtime ->
-        buildRouteRow(ref, detail, rules, realtime)
+        pooledDetail(ref.routeId),
+        rules,
+        ref.refStopId?.let { pooledArrivals(it, ref.routeId) } ?: flowOf(null),
+    ) { detail, alertList, realtime ->
+        buildRouteRow(ref, detail, alertList, realtime)
     }
 
     fun stopRow(ref: StopRowRef): Flow<StopRowState> = combine(
-        transit.observeStopArrivals(ref.stopId),
-        alertRules.all(),
-    ) { realtime, rules ->
-        buildStopRow(ref, realtime, rules)
+        pooledArrivals(ref.stopId, routeId = null),
+        rules,
+    ) { realtime, alertList ->
+        buildStopRow(ref, realtime, alertList)
     }
 
     /** 先发 loading 快照(线路名立即可见),再发详情结果;失败时保持静态信息降级。 */
@@ -107,9 +207,31 @@ class TransitRowRepository(
         emit(transit.route(routeId))
     }
 
-    /** 无参照站的线路历史 → 没有可观察的到站流(不伪造实时数据)。 */
-    private fun arrivalFlow(ref: RouteRowRef): Flow<Realtime<StopArrivals>?> =
-        ref.refStopId?.let { stopId -> transit.observeStopArrivals(stopId, ref.routeId) } ?: flowOf(null)
+    private fun pooledDetail(routeId: RouteId): Flow<TransitOutcome<RouteDetail>?> {
+        reap()
+        val entry = detailPool.computeIfAbsent(routeId) { DetailEntry(routeId) }
+        entry.lastAccess.set(clock.millis())
+        return entry.warm()
+    }
+
+    private fun pooledArrivals(stopId: StopId, routeId: RouteId?): Flow<Realtime<StopArrivals>> {
+        reap()
+        val entry = arrivalsPool.computeIfAbsent(ArrivalsKey(stopId, routeId)) {
+            ArrivalsEntry(stopId, routeId)
+        }
+        entry.lastAccess.set(clock.millis())
+        return entry.warm()
+    }
+
+    /** 回收:无收集者且 TTL 内无访问无新数据的部件;有收集者的部件绝不逐出(否则双上游双拉)。 */
+    private fun reap() {
+        val now = clock.millis()
+        detailPool.entries.removeIf { (_, entry) -> entry.evictable(now) }
+        arrivalsPool.entries.removeIf { (_, entry) -> entry.evictable(now) }
+    }
+
+    private fun PoolEntry.evictable(now: Long): Boolean =
+        subscribers.get() == 0 && now - max(dataAt.get(), lastAccess.get()) > retainTtlMs
 
     private fun buildRouteRow(
         ref: RouteRowRef,
@@ -179,5 +301,13 @@ class TransitRowRepository(
         rule.enabled &&
             rule.routeId == ref.routeId.raw &&
             (ref.refStopId == null || rule.stopId == ref.refStopId.raw)
+    }
+
+    private companion object {
+        /** 保留快照 TTL:与 RouteDetailCache 对齐。 */
+        const val DEFAULT_RETAIN_TTL_MS = 60_000L
+
+        /** 滚出后上游停轮询的宽限:快速滚动往返零成本续流。 */
+        const val DEFAULT_STOP_TIMEOUT_MS = 3_000L
     }
 }

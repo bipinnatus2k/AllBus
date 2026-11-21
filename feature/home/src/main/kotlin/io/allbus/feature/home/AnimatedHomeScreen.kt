@@ -176,7 +176,7 @@ private fun HistorySection(
             entries.take(HOME_PREVIEW_LIMIT).forEach { entry ->
                 val refId = entry.refId ?: return@forEach
                 val rowFlow = remember(entry) { observeRow(entry) } ?: emptyHomeRowFlow
-                val row by rowFlow.collectAsStateWithLifecycle(initialValue = null)
+                val row by rowFlow.collectAsStateWithLifecycle(initialValue = entry.staticRow())
                 HomeRowListItem(
                     row = row,
                     sharedKey = historyRowKey(entry.kind, refId),
@@ -217,7 +217,7 @@ private fun FavoriteSection(
         } else {
             entries.take(HOME_PREVIEW_LIMIT).forEach { entry ->
                 val rowFlow = remember(entry) { observeRow(entry) }
-                val row by rowFlow.collectAsStateWithLifecycle(initialValue = null)
+                val row by rowFlow.collectAsStateWithLifecycle(initialValue = entry.staticRow())
                 HomeRowListItem(
                     row = row,
                     sharedKey = favoriteRowKey(entry.type, entry.refId),

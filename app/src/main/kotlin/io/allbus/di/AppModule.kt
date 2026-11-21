@@ -262,5 +262,6 @@ val appModule = module {
     single { SearchRepository(get()) }
     single { HistoryRepository(get(), get()) }
     single { FavoriteRepository(get()) }
-    single { TransitRowRepository(get(), get()) }
+    // 行池的温上游生命周期与应用同长(滚出 3s 停轮询、TTL 内滚回续流),独立 IO scope
+    single { TransitRowRepository(get(), get(), scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)) }
 }

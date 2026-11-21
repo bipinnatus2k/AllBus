@@ -26,6 +26,8 @@ import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.selects.onTimeout
 import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 /**
  * 轮询键:Realtime 状态与刷新信号的标识。
@@ -51,16 +53,24 @@ sealed interface PollKey {
  * - refresh(key)(conflated):Ready 期收到 → 立即重拉并以 Ready(旧, refreshing=true) 过渡;
  *   取数中收到 → 完成后立即再拉一次(不并发堆积);
  * - Err(Empty) → [Realtime.Empty]「已收班」;Ok(空列表) → Ready(空列表)「此刻暂无」;
- * - 收集停止 → 轮询停止(冷流)。
+ * - 收集停止 → 轮询停止(冷流);
+ * - 取数并发受 [maxConcurrentFetches] 闸门限制(弱网下多行同取不齐射);排队只推迟该键本次取数及其后的间隔起点,不放大并发。
  */
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
-class PollEngine(private val clock: Clock) {
+class PollEngine(
+    private val clock: Clock,
+    private val maxConcurrentFetches: Int = DEFAULT_MAX_CONCURRENT_FETCHES,
+) {
+    init {
+        require(maxConcurrentFetches > 0) { "maxConcurrentFetches 必须 > 0" }
+    }
 
     private class Signal(val flow: MutableSharedFlow<Unit>) {
         val refs = AtomicInteger(0)
     }
 
     private val signals = ConcurrentHashMap<PollKey, Signal>()
+    private val fetchGate = Semaphore(maxConcurrentFetches)
 
     /** 请求立即刷新某键;信号 conflated,至多积压一次。无订阅者时直接丢弃。 */
     fun refresh(key: PollKey) {
@@ -136,13 +146,21 @@ class PollEngine(private val clock: Clock) {
 
     private suspend fun <T> fetchSafely(fetch: suspend () -> TransitOutcome<T>): TransitOutcome<T> =
         try {
-            fetch()
+            fetchGate.withPermit { fetch() }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             // 后端/适配器缺陷不得终止整条轮询流;视为可重试的内部错误
             TransitOutcome.Err(TransitError.Backend("engine_exception", message = e.message))
         }
+
+    private companion object {
+        /** 不可重试错误的挂起时长:等待手动 refresh 信号唤醒。 */
+        const val PAUSE_UNTIL_REFRESH = Long.MAX_VALUE / 4
+
+        /** 默认取数并发:常规 1-2 屏行宽裕,弱网下多行同取不齐射。 */
+        const val DEFAULT_MAX_CONCURRENT_FETCHES = 4
+    }
 
     // acquire/release 都用 ConcurrentHashMap.compute:引用计数与增删在同一原子操作内,
 // 新订阅者不会 attach 到刚被移除的 Signal 上而永久丢失 refresh 信号。
@@ -166,9 +184,4 @@ class PollEngine(private val clock: Clock) {
 
     private fun jitter(policy: RefreshPolicy): Long =
         if (policy.jitterMs <= 0) 0 else Random.nextLong(0, policy.jitterMs + 1)
-
-    private companion object {
-        /** 不可重试错误的挂起时长:等待手动 refresh 信号唤醒。 */
-        const val PAUSE_UNTIL_REFRESH = Long.MAX_VALUE / 4
-    }
 }

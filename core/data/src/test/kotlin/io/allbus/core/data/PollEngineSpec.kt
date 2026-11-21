@@ -273,6 +273,55 @@ class PollEngineSpec {
     }
 
     @Test
+    fun `取数并发受闸门限制_慢取数时后到者排队不齐射`() = runTest {
+        val gated = PollEngine(clock, maxConcurrentFetches = 1)
+        val otherKey = PollKey.Arrivals(StopId("s-2"))
+        val starts = mutableListOf<Long>()
+        val completes = mutableListOf<Long>()
+        val jobA = launch {
+            gated.observe(policy, key) {
+                starts += testScheduler.currentTime
+                kotlinx.coroutines.delay(5_000)
+                completes += testScheduler.currentTime
+                TransitOutcome.Ok(1)
+            }.collect { }
+        }
+        val jobB = launch {
+            gated.observe(policy, otherKey) {
+                starts += testScheduler.currentTime
+                kotlinx.coroutines.delay(5_000)
+                completes += testScheduler.currentTime
+                TransitOutcome.Ok(1)
+            }.collect { }
+        }
+        runCurrent()
+        // 闸门=1:先到者占住取数,后到者不得并发齐射
+        assertEquals(1, starts.size)
+        advanceTimeBy(3_000.milliseconds)
+        assertEquals(1, starts.size) // 第一个仍在取数,第二个仍排队
+        advanceTimeBy(3_000.milliseconds) // 第一个 5s 完成,第二个才放行
+        assertEquals(2, starts.size)
+        assertTrue(starts[1] >= completes[0])
+        jobA.cancel()
+        jobB.cancel()
+    }
+
+    @Test
+    fun `闸门默认宽裕_既有轮询节奏不受影响`() = runTest {
+        // 默认 4 并发:同屏 6 行里 4 个立即取数,2 个排队,但常规 1-2 屏行为与无闸门一致
+        var fetches = 0
+        engine.observe(policy, key) {
+            fetches++
+            TransitOutcome.Ok(1)
+        }.test {
+            awaitItem()
+            awaitItem()
+            assertEquals(1, fetches)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
     fun `last在连续失败间保留`() = runTest {
         var n = 0
         engine.observe(policy, key) {

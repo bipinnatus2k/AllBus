@@ -193,7 +193,7 @@ class NearbyStopDetailDataSource(
     )
 
     private companion object {
-        const val PAGE_SIZE = 5
+        const val PAGE_SIZE = DETAIL_PAGE_SIZE
     }
 }
 
@@ -209,7 +209,7 @@ class NearbyStopDetailViewModel(
      * 每次组合新建 Pager/Flow 会重置分页并重新加载。
      */
     val data: Flow<PagingData<NearbyCandidate>> =
-        Pager(PagingConfig(pageSize = 5, initialLoadSize = 5, enablePlaceholders = false)) {
+        Pager(PagingConfig(pageSize = DETAIL_PAGE_SIZE, enablePlaceholders = false)) {
             NearbyStopDetailDataSource(client, location)
         }.flow
 

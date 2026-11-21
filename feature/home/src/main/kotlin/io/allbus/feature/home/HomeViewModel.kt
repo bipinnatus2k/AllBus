@@ -126,45 +126,10 @@ class HomeViewModel(
     }
 
     /** 历史行数据:线路使用退出详情时记录的参照站/方向;站点行直接观察站点到站。 */
-    fun observeHistoryRow(entry: HistoryEntry): Flow<HomeRow>? {
-        val refId = entry.refId ?: return null
-        val key = historyRowKey(entry.kind, refId)
-        return when (entry.kind) {
-            HistoryKind.ROUTE -> rows.routeRow(
-                RouteRowRef(
-                    key = key,
-                    routeId = RouteId(refId),
-                    routeName = entry.name,
-                    refStopId = entry.refStopId,
-                    refDirectionId = entry.refDirectionId,
-                ),
-            ).map { HomeRow.Route(it) }
-
-            HistoryKind.STOP -> rows.stopRow(StopRowRef(key, StopId(refId), entry.name))
-                .map { HomeRow.Stop(it) }
-
-            HistoryKind.QUERY -> null
-        }
-    }
+    fun observeHistoryRow(entry: HistoryEntry): Flow<HomeRow>? = rows.historyRow(entry)
 
     /** 收藏行数据:线路使用收藏时记录的参照站/方向;站点行直接观察站点到站。 */
-    fun observeFavoriteRow(entry: FavoriteEntry): Flow<HomeRow> {
-        val key = favoriteRowKey(entry.type, entry.refId)
-        return when (entry.type) {
-            FavoriteKind.ROUTE -> rows.routeRow(
-                RouteRowRef(
-                    key = key,
-                    routeId = RouteId(entry.refId),
-                    routeName = entry.name,
-                    refStopId = entry.refStopId,
-                    refDirectionId = entry.refDirectionId,
-                ),
-            ).map { HomeRow.Route(it) }
-
-            FavoriteKind.STOP -> rows.stopRow(StopRowRef(key, StopId(entry.refId), entry.name))
-                .map { HomeRow.Stop(it) }
-        }
-    }
+    fun observeFavoriteRow(entry: FavoriteEntry): Flow<HomeRow> = rows.favoriteRow(entry)
 
     private fun Realtime<StopArrivals>.toNearbyStop(candidate: StopSummary, origin: GeoPoint): NearbyStop = NearbyStop(
         stopId = candidate.id,

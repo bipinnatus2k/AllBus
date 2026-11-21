@@ -100,8 +100,8 @@ class HomeDetailPagingSpec {
         val source = HistoryDetailDataSource(history)
         val state = PagingState<Int, io.allbus.core.data.HistoryEntry>(
             pages = emptyList(),
-            anchorPosition = 7,
-            config = PagingConfig(pageSize = 5),
+            anchorPosition = DETAIL_PAGE_SIZE + 7,
+            config = PagingConfig(pageSize = DETAIL_PAGE_SIZE),
             leadingPlaceholderCount = 0,
         )
         assertEquals(1, source.getRefreshKey(state))

@@ -178,14 +178,15 @@ QuickJsEngine 要点：quickjs-kt 绑定；**每个插件一个 runtime + 单线
 ```kotlin
 sealed interface PollKey { data class Arrivals(stopId, routeId?); data class Realtime(routeId, directionId) }
 
-class PollEngine(private val clock: Clock) {
+class PollEngine(private val clock: Clock, maxConcurrentFetches: Int = 4) {
     fun <T> observe(policy: RefreshPolicy, key: PollKey, fetch: suspend () -> TransitOutcome<T>): Flow<Realtime<T>>
     fun refresh(key: PollKey)   // conflated 信号
     // 语义（虚拟时间可测）：收集即立即首拉；成功 → Ready(fetchedAt=now) → interval(+jitter) 下一拉；
     // 可重试失败 → Error(error, last=最近 Ready 数据) → retryAfterMs ?: 指数退避(initial..max)；
     // 不可重试 → 发出 Error 后暂停（不再自动拉）；refresh(key) → 立即单次拉（取数中收到 → 完成后立即再拉，不并发堆积）；
     // Ready 期 refresh → Ready(旧, refreshing=true)；Ok([]) → Ready([])；Err(Empty) → Realtime.Empty；
-    // 收集停止 → 轮询停止；Error.last 保留旧数据供 UI 横幅
+    // 收集停止 → 轮询停止；Error.last 保留旧数据供 UI 横幅；
+    // 取数并发受 maxConcurrentFetches 闸门限制（弱网下多行同取排队不齐射；排队只推迟该键本次取数及其后的间隔起点）
 }
 
 class RealtimeOrchestrator {   // 推拉统一
@@ -244,7 +245,7 @@ Repository：Search（目录缓存+过滤）/ Stop / Notice（PagingSource 5 行
 | Search | catalog/query/results/history | 防抖过滤；点击→详情+写历史 |
 | RouteDetail | detail: Outcome / direction / realtime: Realtime / selectedStop | DirectionSwitcher→flatMapLatest 换键（免费取消）；下拉=refresh；StopTimeline+角标；收藏记录当前站点/方向 |
 | StationDetail | stop / arrivals: Realtime / favorite | 收藏切换；下拉刷新 |
-| Home | history/favorites/nearby | 三个纵向面板预览（附近/收藏/历史，各≤5 条）+ 折叠顶栏；行数据 = `TransitRowRepository`（线路详情 + 提醒规则 + 参照站实时到站），主页预览与详情页渲染同一个 `RouteListItem`（行级收集→轮询跟随可见性）；历史行参照站/方向来自线路详情退出时的记录（v4），收藏行来自收藏时记录；附近每站一卡（≤2 条有更新线路，标题行→站点页；候选 = 后端 `stop_nearby` 能力：定位点 → 距离升序站点，ACCESS_COARSE_LOCATION 授权后获取，拒绝/无定位或后端未声明该能力 → 空态+授权引导）；「更多」路由跳转收藏/历史/附近详情页 |
+| Home | history/favorites/nearby | 三个纵向面板预览（附近/收藏/历史，各≤5 条）+ 折叠顶栏；行数据 = `TransitRowRepository`（线路详情 + 提醒规则 + 参照站实时到站），主页预览与详情页渲染同一个 `RouteListItem`（行级收集→轮询跟随可见性；行池按语义键去重共享上游：滚出 3s 内重挂续流零网络，60s 内重挂 stale-while-revalidate 先发缓存快照 refreshing=true，超 TTL 诚实回 Loading；提醒规则 DAO Flow 单飞共享；行首帧由条目静态信息打底不闪骨架）；历史行参照站/方向来自线路详情退出时的记录（v4），收藏行来自收藏时记录；附近每站一卡（≤2 条有更新线路，标题行→站点页；候选 = 后端 `stop_nearby` 能力：定位点 → 距离升序站点，ACCESS_COARSE_LOCATION 授权后获取，拒绝/无定位或后端未声明该能力 → 空态+授权引导）；「更多」路由跳转收藏/历史/附近详情页 |
 | 面板详情（History/Favorite/Nearby） | PagingSource（DAO LIMIT/OFFSET / 后端候选） | 混合历史分页；收藏「全部收藏」头；附近候选分页；行 = 主页预览同一 `RouteListItem`，铃铛拉上车提醒弹层（落 `alert_rules`），点击行进线路/站点详情 |
 | Notices | Paging3 | PagingSource→client.notices |
 | Settings | backends: List<BackendState>/activeId/configs | 启停切换；SAF 安装 .js；SettingSpec 表单校验；提醒规则管理 |

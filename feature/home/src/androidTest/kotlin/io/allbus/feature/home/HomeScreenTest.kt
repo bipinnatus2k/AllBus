@@ -44,6 +44,9 @@ import io.allbus.core.model.TransitOutcome
 import io.allbus.core.testing.FakeBackend
 import io.allbus.core.testing.fakeManifest
 import java.time.Clock
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -78,7 +81,11 @@ class HomeScreenTest {
             )
         }
         val client = client(backend)
-        val rows = TransitRowRepository(client, FakeAlertRuleDao())
+        val rows = TransitRowRepository(
+            client,
+            FakeAlertRuleDao(),
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+        )
         return HomeViewModel(client, history, favorites, location, rows)
     }
 

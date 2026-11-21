@@ -34,6 +34,7 @@ import io.allbus.core.model.TransitOutcome
 import io.allbus.core.testing.FakeBackend
 import io.allbus.core.testing.fakeManifest
 import java.time.Clock
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
@@ -77,7 +78,7 @@ class HomeViewModelSpec {
         favorites.toggleRoute(RouteSummary(RouteId("9"), "9路"))
         advanceUntilIdle()
 
-        val vm = viewModel(history = history, favorites = favorites)
+        val vm = viewModel(history = history, favorites = favorites, scope = backgroundScope)
         try {
             vm.state.test {
                 val state = awaitUntil { it.history.isNotEmpty() && it.favorites.isNotEmpty() }
@@ -96,7 +97,7 @@ class HomeViewModelSpec {
         history.recordBrowseStop(StopSummary(StopId("s1"), "中心站"))
         advanceUntilIdle()
 
-        val vm = viewModel(history = history)
+        val vm = viewModel(history = history, scope = backgroundScope)
         try {
             vm.state.test {
                 val state = awaitUntil { it.history.isNotEmpty() }
@@ -116,7 +117,7 @@ class HomeViewModelSpec {
         repeat(25) { i -> favorites.toggleStop(StopSummary(StopId("s$i"), "站$i")) }
         advanceUntilIdle()
 
-        val vm = viewModel(favorites = favorites)
+        val vm = viewModel(favorites = favorites, scope = backgroundScope)
         try {
             vm.state.test {
                 val limited = awaitUntil { it.favorites.size == HOME_PREVIEW_LIMIT }
@@ -130,7 +131,7 @@ class HomeViewModelSpec {
 
     @Test
     fun `nearby stays empty in fallback mode without location`() = runTest(dispatcher) {
-        val vm = viewModel(location = FakeLocationProvider(null))
+        val vm = viewModel(location = FakeLocationProvider(null), scope = backgroundScope)
         try {
             vm.state.test {
                 val state = awaitItem()
@@ -168,7 +169,7 @@ class HomeViewModelSpec {
                 ),
             )
         }
-        val vm = viewModel(backend = backend, location = FakeLocationProvider(GeoPoint(31.24, 121.48)))
+        val vm = viewModel(backend = backend, location = FakeLocationProvider(GeoPoint(31.24, 121.48)), scope = backgroundScope)
         try {
             vm.state.test {
                 val state = awaitUntil { it.nearby.size == 2 && it.nearby.none { n -> n.loading } }
@@ -186,7 +187,7 @@ class HomeViewModelSpec {
     @Test
     fun `nearby empty when backend lacks stop_nearby capability`() = runTest(dispatcher) {
         val backend = FakeBackend(fakeManifest(capabilities = setOf(Capability.STOP_ARRIVALS)))
-        val vm = viewModel(backend = backend, location = FakeLocationProvider(GeoPoint(31.24, 121.48)))
+        val vm = viewModel(backend = backend, location = FakeLocationProvider(GeoPoint(31.24, 121.48)), scope = backgroundScope)
         try {
             vm.state.test {
                 val state = awaitUntil { it.nearbyMode == NearbyMode.LOCATION && it.nearby.isEmpty() }
@@ -225,7 +226,7 @@ class HomeViewModelSpec {
                 ),
             )
         }
-        val vm = viewModel(favorites = favorites, backend = backend)
+        val vm = viewModel(favorites = favorites, backend = backend, scope = backgroundScope)
         try {
             val entries = vm.state.first { it.favorites.size == 2 }.favorites
             val recorded = entries.single { it.refId == "1" }
@@ -248,7 +249,7 @@ class HomeViewModelSpec {
 
     @Test
     fun `initial state is empty`() = runTest(dispatcher) {
-        val vm = viewModel()
+        val vm = viewModel(scope = backgroundScope)
         try {
             vm.state.test {
                 val state = awaitItem()
@@ -268,9 +269,10 @@ class HomeViewModelSpec {
         favorites: FavoriteRepository = FavoriteRepository(FakeFavoriteDao()),
         backend: FakeBackend = FakeBackend(fakeManifest(capabilities = setOf(Capability.STOP_ARRIVALS))),
         location: LocationProvider = FakeLocationProvider(null),
+        scope: CoroutineScope,
     ): HomeViewModel {
         val client = client(backend)
-        val rows = TransitRowRepository(client, FakeAlertRuleDao())
+        val rows = TransitRowRepository(client, FakeAlertRuleDao(), scope)
         return HomeViewModel(client, history, favorites, location, rows)
     }
 

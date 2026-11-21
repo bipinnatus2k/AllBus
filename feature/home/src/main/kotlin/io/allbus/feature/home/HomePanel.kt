@@ -27,5 +27,8 @@ val HomePanel.titleKey: String get() = "panel-title-${name.lowercase()}"
 /** 面板固定顺序:附近 → 收藏 → 历史(沿用旧主页业务顺序)。 */
 val homePanelOrder: List<HomePanel> = listOf(HomePanel.NEARBY, HomePanel.FAVORITES, HomePanel.HISTORY)
 
-/** 每面板预览条数(与详情分页 PAGE_SIZE 对齐,保证首屏条目一一对应)。 */
+/** 每面板预览条数(独立于详情分页宽度 [DETAIL_PAGE_SIZE]:预览首屏 5 条即可撑起过渡)。 */
 const val HOME_PREVIEW_LIMIT = 5
+
+/** 三张详情屏统一分页页宽:碎页会放大页加载与行池建流次数。 */
+const val DETAIL_PAGE_SIZE = 10

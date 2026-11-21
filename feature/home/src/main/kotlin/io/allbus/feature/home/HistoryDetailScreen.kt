@@ -68,7 +68,8 @@ fun HistoryDetailScreen(
         ) { entry ->
             val refId = entry.refId ?: return@pagedRows
             val rowFlow = remember(entry) { viewModel.observeRow(entry) } ?: emptyHistoryRowFlow
-            val row by rowFlow.collectAsStateWithLifecycle(initialValue = null)
+            // 初始行由条目静态信息打底:首帧即真布局,不闪骨架(QUERY 无 refId 已在上方跳过)
+            val row by rowFlow.collectAsStateWithLifecycle(initialValue = entry.staticRow())
             HomeRowListItem(
                 row = row,
                 sharedKey = historyRowKey(entry.kind, refId),
@@ -107,7 +108,7 @@ class HistoryDetailDataSource(
         state.anchorPosition?.let { anchor -> (anchor / PAGE_SIZE).coerceAtLeast(0) }
 
     private companion object {
-        const val PAGE_SIZE = 5
+        const val PAGE_SIZE = DETAIL_PAGE_SIZE
     }
 }
 
@@ -122,29 +123,10 @@ class HistoryDetailViewModel(
      * 每次组合新建 Pager/Flow 会重置分页并重新加载。
      */
     val data: Flow<PagingData<HistoryEntry>> =
-        Pager(PagingConfig(pageSize = 5, initialLoadSize = 5, enablePlaceholders = false)) {
+        Pager(PagingConfig(pageSize = DETAIL_PAGE_SIZE, enablePlaceholders = false)) {
             HistoryDetailDataSource(history)
         }.flow
 
     /** 行级数据:线路(参照站/方向)或站点;无 refId 的条目(QUERY)不渲染行。 */
-    fun observeRow(entry: HistoryEntry): Flow<HomeRow>? {
-        val refId = entry.refId ?: return null
-        val key = historyRowKey(entry.kind, refId)
-        return when (entry.kind) {
-            HistoryKind.ROUTE -> rows.routeRow(
-                RouteRowRef(
-                    key = key,
-                    routeId = RouteId(refId),
-                    routeName = entry.name,
-                    refStopId = entry.refStopId,
-                    refDirectionId = entry.refDirectionId,
-                ),
-            ).map { HomeRow.Route(it) }
-
-            HistoryKind.STOP -> rows.stopRow(StopRowRef(key, StopId(refId), entry.name))
-                .map { HomeRow.Stop(it) }
-
-            HistoryKind.QUERY -> null
-        }
-    }
+    fun observeRow(entry: HistoryEntry): Flow<HomeRow>? = rows.historyRow(entry)
 }

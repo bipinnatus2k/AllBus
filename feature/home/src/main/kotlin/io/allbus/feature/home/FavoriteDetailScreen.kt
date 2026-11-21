@@ -85,7 +85,8 @@ fun FavoriteDetailScreen(
             contentType = { it.type.raw },
         ) { entry ->
             val rowFlow = remember(entry) { viewModel.observeRow(entry) }
-            val row by rowFlow.collectAsStateWithLifecycle(initialValue = null)
+            // 初始行由条目静态信息打底:首帧即真布局,不闪骨架
+            val row by rowFlow.collectAsStateWithLifecycle(initialValue = entry.staticRow())
             HomeRowListItem(
                 row = row,
                 sharedKey = favoriteRowKey(entry.type, entry.refId),
@@ -100,7 +101,7 @@ fun FavoriteDetailScreen(
     AlertConfigSheet(target = alertTarget, onDismiss = { alertTarget = null }, onConfirm = onSaveAlertRule)
 }
 
-/** 收藏分页源:全量收藏(ts 降序)内存切片,与主页预览 PAGE_SIZE 对齐。 */
+/** 收藏分页源:全量收藏(ts 降序)内存切片;PAGE_SIZE 与三详情屏对齐。 */
 class FavoriteDetailDataSource(
     private val favorites: FavoriteRepository,
 ) : PagingSource<Int, FavoriteEntry>() {
@@ -126,7 +127,7 @@ class FavoriteDetailDataSource(
         state.anchorPosition?.let { anchor -> (anchor / PAGE_SIZE).coerceAtLeast(0) }
 
     private companion object {
-        const val PAGE_SIZE = 5
+        const val PAGE_SIZE = DETAIL_PAGE_SIZE
     }
 }
 
@@ -141,26 +142,10 @@ class FavoriteDetailViewModel(
      * 每次组合新建 Pager/Flow 会重置分页并重新加载。
      */
     val data: Flow<PagingData<FavoriteEntry>> =
-        Pager(PagingConfig(pageSize = 5, initialLoadSize = 5, enablePlaceholders = false)) {
+        Pager(PagingConfig(pageSize = DETAIL_PAGE_SIZE, enablePlaceholders = false)) {
             FavoriteDetailDataSource(favorites)
         }.flow
 
     /** 行级数据:线路(收藏时记录的参照站/方向)或站点(首条到站)。 */
-    fun observeRow(entry: FavoriteEntry): Flow<HomeRow> {
-        val key = favoriteRowKey(entry.type, entry.refId)
-        return when (entry.type) {
-            FavoriteKind.ROUTE -> rows.routeRow(
-                RouteRowRef(
-                    key = key,
-                    routeId = RouteId(entry.refId),
-                    routeName = entry.name,
-                    refStopId = entry.refStopId,
-                    refDirectionId = entry.refDirectionId,
-                ),
-            ).map { HomeRow.Route(it) }
-
-            FavoriteKind.STOP -> rows.stopRow(StopRowRef(key, StopId(entry.refId), entry.name))
-                .map { HomeRow.Stop(it) }
-        }
-    }
+    fun observeRow(entry: FavoriteEntry): Flow<HomeRow> = rows.favoriteRow(entry)
 }
