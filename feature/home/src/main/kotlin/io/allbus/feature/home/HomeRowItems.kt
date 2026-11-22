@@ -1,34 +1,38 @@
 package io.allbus.feature.home
 
-import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.SharedTransitionScope
+import android.content.res.Configuration
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.onVisibilityChanged
-import io.allbus.core.component.layout.sharedCardBounds
+import androidx.compose.ui.tooling.preview.Preview
 import io.allbus.core.data.FavoriteEntry
 import io.allbus.core.data.FavoriteKind
 import io.allbus.core.data.HistoryEntry
 import io.allbus.core.data.HistoryKind
 import io.allbus.core.data.RouteRowRef
 import io.allbus.core.data.RouteRowState
+import io.allbus.core.data.RowRealtime
 import io.allbus.core.data.StopArrivalRow
 import io.allbus.core.data.StopRowRef
 import io.allbus.core.data.StopRowState
 import io.allbus.core.data.TransitRowRepository
 import io.allbus.core.data.favoriteRowKey
 import io.allbus.core.data.historyRowKey
+import io.allbus.core.designsystem.theme.AllBusTheme
+import io.allbus.core.model.Arrival
+import io.allbus.core.model.Eta
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.StopId
 import io.allbus.core.model.StopOnRoute
+import java.time.LocalTime
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
-/** 列表行(线路或站点):三张详情屏与主页预览共用同一套渲染与共享 key。 */
+/** 列表行(线路或站点):三张详情屏与主页预览共用同一套渲染。 */
 sealed interface HomeRow {
     val key: String
 
@@ -41,7 +45,7 @@ sealed interface HomeRow {
     }
 }
 
-/** 条目 → 静态初始行(名字立即可见,loading=true 不伪造「暂无实时」):首帧即真布局,不用骨架。 */
+/** 条目 → 静态初始行(名字立即可见,不伪造实时信息):首帧即真布局,不用骨架。 */
 fun FavoriteEntry.staticRow(): HomeRow = when (type) {
     FavoriteKind.ROUTE -> routeStaticRow(favoriteRowKey(type, refId), refId, name, refStopId)
     FavoriteKind.STOP -> stopStaticRow(favoriteRowKey(type, refId), refId, name)
@@ -65,45 +69,58 @@ private fun stopStaticRow(key: String, refId: String, name: String) = HomeRow.St
     StopRowState(key = key, stopId = StopId(refId), stopName = name),
 )
 
-/** 历史条目 → 行流(主页预览与历史详情共用的唯一映射;QUERY 不渲染行)。 */
-fun TransitRowRepository.historyRow(entry: HistoryEntry): Flow<HomeRow>? {
+private fun HistoryEntry.toRouteRef(refId: String): RouteRowRef = RouteRowRef(
+    key = historyRowKey(kind, refId),
+    routeId = RouteId(refId),
+    routeName = name,
+    refStopId = refStopId,
+    refDirectionId = refDirectionId,
+)
+
+private fun HistoryEntry.toStopRef(refId: String): StopRowRef =
+    StopRowRef(historyRowKey(kind, refId), StopId(refId), name)
+
+private fun FavoriteEntry.toRouteRef(): RouteRowRef = RouteRowRef(
+    key = favoriteRowKey(type, refId),
+    routeId = RouteId(refId),
+    routeName = name,
+    refStopId = refStopId,
+    refDirectionId = refDirectionId,
+)
+
+private fun FavoriteEntry.toStopRef(): StopRowRef =
+    StopRowRef(favoriteRowKey(type, refId), StopId(refId), name)
+
+/** 历史条目 → 行静态流(线路条目:详情 补齐 方向/首末班/参照站名;站点条目:静态即条目本身;QUERY 无行)。 */
+fun TransitRowRepository.historyRowStatic(entry: HistoryEntry): Flow<HomeRow>? {
     val refId = entry.refId ?: return null
-    val key = historyRowKey(entry.kind, refId)
     return when (entry.kind) {
-        HistoryKind.ROUTE -> routeRow(
-            RouteRowRef(
-                key = key,
-                routeId = RouteId(refId),
-                routeName = entry.name,
-                refStopId = entry.refStopId,
-                refDirectionId = entry.refDirectionId,
-            ),
-        ).map { HomeRow.Route(it) }
-
-        HistoryKind.STOP -> stopRow(StopRowRef(key, StopId(refId), entry.name))
-            .map { HomeRow.Stop(it) }
-
+        HistoryKind.ROUTE -> routeRowStatic(entry.toRouteRef(refId)).map { HomeRow.Route(it) }
+        HistoryKind.STOP -> flowOf(stopStaticRow(historyRowKey(entry.kind, refId), refId, entry.name))
         HistoryKind.QUERY -> null
     }
 }
 
-/** 收藏条目 → 行流(主页预览与收藏详情共用的唯一映射)。 */
-fun TransitRowRepository.favoriteRow(entry: FavoriteEntry): Flow<HomeRow> {
-    val key = favoriteRowKey(entry.type, entry.refId)
-    return when (entry.type) {
-        FavoriteKind.ROUTE -> routeRow(
-            RouteRowRef(
-                key = key,
-                routeId = RouteId(entry.refId),
-                routeName = entry.name,
-                refStopId = entry.refStopId,
-                refDirectionId = entry.refDirectionId,
-            ),
-        ).map { HomeRow.Route(it) }
-
-        FavoriteKind.STOP -> stopRow(StopRowRef(key, StopId(entry.refId), entry.name))
-            .map { HomeRow.Stop(it) }
+/** 历史条目 → 行实时流(线路=参照站到站;站点=首条到站;QUERY 无行)。 */
+fun TransitRowRepository.historyRowRealtime(entry: HistoryEntry): Flow<RowRealtime>? {
+    val refId = entry.refId ?: return null
+    return when (entry.kind) {
+        HistoryKind.ROUTE -> routeRowRealtime(entry.toRouteRef(refId))
+        HistoryKind.STOP -> stopRowRealtime(entry.toStopRef(refId))
+        HistoryKind.QUERY -> null
     }
+}
+
+/** 收藏条目 → 行静态流(线路条目:详情补齐方向/首末班/参照站名;站点条目:静态即条目本身)。 */
+fun TransitRowRepository.favoriteRowStatic(entry: FavoriteEntry): Flow<HomeRow> = when (entry.type) {
+    FavoriteKind.ROUTE -> routeRowStatic(entry.toRouteRef()).map { HomeRow.Route(it) }
+    FavoriteKind.STOP -> flowOf(stopStaticRow(favoriteRowKey(entry.type, entry.refId), entry.refId, entry.name))
+}
+
+/** 收藏条目 → 行实时流(线路=参照站到站;站点=首条到站)。 */
+fun TransitRowRepository.favoriteRowRealtime(entry: FavoriteEntry): Flow<RowRealtime> = when (entry.type) {
+    FavoriteKind.ROUTE -> routeRowRealtime(entry.toRouteRef())
+    FavoriteKind.STOP -> stopRowRealtime(entry.toStopRef())
 }
 
 /** 上车提醒配置目标:线路 + 候选站(默认站已选好)。 */
@@ -119,46 +136,49 @@ data class AlertTarget(
     fun resolve(stopName: String): StopOnRoute = stops.firstOrNull { it.name == stopName } ?: defaultStop
 }
 
-/** 线路行状态 → 统一行 UI(资源化文案在此落,详情/主页零分支复用)。 */
+/**
+ * 线路行 → 统一行 UI(资源化文案在此落,详情/主页零分支复用):
+ * 静态信息直读([RouteRowState] 已与实时无关);[realtimeFlow] 交由实时槽在槽作用域内收集。
+ * [showClockButton] 由列表决定:主页预览 false,详情列表 true。
+ */
 @Composable
 fun RouteRowItem(
-    state: RouteRowState,
+    row: RouteRowState,
+    realtimeFlow: Flow<RowRealtime>,
+    showClockButton: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit = {},
     onClickSetClock: () -> Unit = {},
 ) {
     RouteListItem(
-        row = RouteRowUi(
-            routeName = state.routeName,
-            stopName = state.refStopName,
-            headsign = state.headsign,
-            hasClock = state.hasClock,
-            arrival = state.arrival,
-            fallbackText = if (state.loading) null else noRealtimeText(),
-            routeStatus = operatingText(state.firstBus, state.lastBus),
-            showSetClockButton = state.stops.isNotEmpty(),
+        static = RouteRowStatic(
+            routeName = row.routeName,
+            stopName = row.refStopName,
+            headsign = row.headsign,
+            hasClock = row.hasClock,
+            routeStatus = operatingText(row.firstBus, row.lastBus),
+            showClockButton = showClockButton,
         ),
         modifier = modifier,
         onClick = onClick,
         onClickSetClock = onClickSetClock,
+        realtime = { RealtimeSlot(realtimeFlow) },
     )
 }
 
-/** 站点行状态 → 统一行 UI(取最近一条到站做尾部)。 */
+/** 站点行 → 统一行 UI(实时尾槽:首条线路名 + 首条到站,槽内收集)。 */
 @Composable
 fun StopRowItem(
-    state: StopRowState,
+    row: StopRowState,
+    realtimeFlow: Flow<RowRealtime>,
     modifier: Modifier = Modifier,
     onClick: () -> Unit = {},
 ) {
-    val first = state.routes.firstOrNull()
     StopListItem(
-        stopName = state.stopName,
+        stopName = row.stopName,
         modifier = modifier,
-        routeName = first?.routeName,
-        arrival = first?.arrivals?.firstOrNull(),
-        fallbackText = if (state.loading) null else noRealtimeText(),
         onClick = onClick,
+        realtime = { RealtimeSlot(realtimeFlow) },
     )
 }
 
@@ -168,7 +188,7 @@ fun RouteRowState.alertTarget(): AlertTarget? {
         ?: stops.firstOrNull()
         ?: refStopId?.let { id -> StopOnRoute(id, refStopName.orEmpty(), 0) }
         ?: return null
-    val candidates = if (stops.isEmpty()) listOf(default) else stops
+    val candidates = stops.ifEmpty { listOf(default) }
     return AlertTarget(routeId = routeId, routeName = routeName, stops = candidates, defaultStop = default)
 }
 
@@ -179,41 +199,87 @@ fun StopRowState.alertTarget(route: StopArrivalRow): AlertTarget {
 }
 
 /**
- * 统一的共享行:主页预览与详情列表都经它渲染,列表项与 [sharedKey] 同源,
- * 共享 bounds 过渡前后是同一个 ListItem(docs/architecture.md §12)。
+ * 统一的共享行:主页预览与详情列表都经它渲染。
+ * [row] 为静态信息(首帧由条目静态信息打底);[realtimeFlow] 不在列表作用域收集 ——
+ * 由 [RealtimeSlot] 实时槽在槽作用域内收集,实时刷新只重组徽标,不重排整行。
+ * [showClockButton] 由各列表决定:主页预览 false,详情列表 true(列表级 loading 表现同理)。
  */
 @Composable
 fun HomeRowListItem(
     row: HomeRow?,
-    sharedKey: String,
-    sharedTransitionScope: SharedTransitionScope,
-    animatedVisibilityScope: AnimatedVisibilityScope,
+    realtimeFlow: Flow<RowRealtime>,
+    showClockButton: Boolean,
     modifier: Modifier = Modifier,
     onClickRoute: () -> Unit = {},
     onClickStop: () -> Unit = {},
     onClickClock: (AlertTarget) -> Unit = {},
-) {
-    // 分页长列表的预取 item 不必实例化共享元素状态:可见后才挂 sharedBounds(不可见时只保留零成本追踪)。
-    var visible by remember { mutableStateOf(false) }
-    val trackedModifier = modifier.onVisibilityChanged(minFractionVisible = 0.001f) { visible = it }
-    val sharedModifier = if (visible) {
-        trackedModifier.sharedCardBounds(sharedKey, sharedTransitionScope, animatedVisibilityScope)
-    } else {
-        trackedModifier
-    }
-    when (row) {
-        null -> RouteListItemPlaceholder(sharedModifier)
-        is HomeRow.Route -> RouteRowItem(
-            state = row.state,
-            modifier = sharedModifier,
-            onClick = onClickRoute,
-            onClickSetClock = { row.state.alertTarget()?.let(onClickClock) },
-        )
+) = when (row) {
+    null -> RouteListItemPlaceholder(modifier)
+    is HomeRow.Route -> RouteRowItem(
+        row = row.state,
+        realtimeFlow = realtimeFlow,
+        showClockButton = showClockButton,
+        modifier = modifier,
+        onClick = onClickRoute,
+        onClickSetClock = { row.state.alertTarget()?.let(onClickClock) },
+    )
 
-        is HomeRow.Stop -> StopRowItem(
-            state = row.state,
-            modifier = sharedModifier,
-            onClick = onClickStop,
-        )
+    is HomeRow.Stop -> StopRowItem(
+        row = row.state,
+        realtimeFlow = realtimeFlow,
+        modifier = modifier,
+        onClick = onClickStop,
+    )
+}
+
+// region Preview
+
+/** 统一行:线路行(详情列表样式,提醒按钮 + 实时槽)/ 站点行(首条线路实时)。 */
+@Preview(showBackground = true)
+@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun HomeRowItemsPreview() {
+    AllBusTheme(isDynamicColor = false) {
+        Surface(Modifier.fillMaxWidth()) {
+            Column {
+                RouteRowItem(
+                    row = RouteRowState(
+                        key = "preview:route:1",
+                        routeId = RouteId("1"),
+                        routeName = "1路",
+                        refStopId = StopId("s1"),
+                        refStopName = "中心站",
+                        headsign = "科技园区",
+                        stops = listOf(StopOnRoute(StopId("s1"), "中心站", 0)),
+                        firstBus = LocalTime.of(6, 0),
+                        lastBus = LocalTime.of(22, 30),
+                    ),
+                    realtimeFlow = MutableStateFlow(
+                        RowRealtime.Ready(arrival = Arrival(eta = Eta.In(3), stopsAway = 2)),
+                    ),
+                    showClockButton = true,
+                )
+                StopRowItem(
+                    row = StopRowState(
+                        key = "preview:stop:s1",
+                        stopId = StopId("s1"),
+                        stopName = "中心站",
+                        routes = listOf(
+                            StopArrivalRow(
+                                routeId = RouteId("1"),
+                                routeName = "1路",
+                                arrivals = listOf(Arrival(eta = Eta.In(5), stopsAway = 3)),
+                            ),
+                        ),
+                        loading = false,
+                    ),
+                    realtimeFlow = MutableStateFlow(
+                        RowRealtime.Ready(routeName = "1路", arrival = Arrival(eta = Eta.In(5), stopsAway = 3)),
+                    ),
+                )
+            }
+        }
     }
 }
+
+// endregion

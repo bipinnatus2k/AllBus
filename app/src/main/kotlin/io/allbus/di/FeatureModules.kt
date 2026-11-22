@@ -2,6 +2,7 @@ package io.allbus.di
 
 import io.allbus.feature.home.FavoriteDetailViewModel
 import io.allbus.feature.home.HistoryDetailViewModel
+import io.allbus.feature.home.HomePanelPreview
 import io.allbus.feature.home.HomeViewModel
 import io.allbus.feature.home.NearbyStopDetailViewModel
 import io.allbus.feature.notices.NoticesViewModel
@@ -14,10 +15,12 @@ import org.koin.dsl.module
 
 /** feature ViewModels(koinViewModel 在 NavBackStackEntry 作用域注入 SavedStateHandle)。 */
 val featureModules = module {
-    viewModel { HomeViewModel(get(), get(), get(), get(), get()) }
-    viewModel { FavoriteDetailViewModel(get(), get()) }
-    viewModel { HistoryDetailViewModel(get(), get()) }
-    viewModel { NearbyStopDetailViewModel(get(), get(), get()) }
+    // 主页预览快照(跨目的地的过渡首帧种子):主页 VM 记录,三张详情页 VM 读取
+    single { HomePanelPreview() }
+    viewModel { HomeViewModel(get(), get(), get(), get(), get(), get()) }
+    viewModel { FavoriteDetailViewModel(get(), get(), get()) }
+    viewModel { HistoryDetailViewModel(get(), get(), get()) }
+    viewModel { NearbyStopDetailViewModel(get(), get(), get(), get()) }
     viewModel { SearchViewModel(get(), get()) }
     viewModel { RouteDetailViewModel(get(), get(), get(), get()) }
     viewModel { StationDetailViewModel(get(), get(), get()) }

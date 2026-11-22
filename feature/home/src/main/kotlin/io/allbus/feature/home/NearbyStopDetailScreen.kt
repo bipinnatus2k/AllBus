@@ -3,16 +3,12 @@ package io.allbus.feature.home
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.onVisibilityChanged
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -25,9 +21,9 @@ import androidx.paging.PagingSource.LoadParams
 import androidx.paging.PagingSource.LoadResult
 import androidx.paging.PagingState
 import androidx.paging.compose.collectAsLazyPagingItems
-import io.allbus.core.component.layout.sharedCardBounds
 import io.allbus.core.data.LocationProvider
 import io.allbus.core.data.StopRowRef
+import io.allbus.core.data.StopRowState
 import io.allbus.core.data.TransitClient
 import io.allbus.core.data.TransitRowRepository
 import io.allbus.core.data.nearbyStopRowKey
@@ -49,8 +45,9 @@ data class NearbyCandidate(
 )
 
 /**
- * 附近站点详情:候选按距离升序分页,每站一卡(标题行→站点详情),
- * 卡内每条线路用与主页收藏/历史同一个 [RouteListItem](带上车提醒),整卡与主页附近卡共享 bounds。
+ * 附近站点详情:候选按距离升序分页,每站一卡(标题行→站点详情)。
+ * 分页未就绪前先渲染主页预览种子(同 key 同布局,过渡首帧无位移);
+ * 卡内每条线路与主页共用同一 [NearbyStopCard](带上车提醒),整卡经行池续上主页已热的数据。
  */
 @Composable
 fun NearbyStopDetailScreen(
@@ -64,6 +61,7 @@ fun NearbyStopDetailScreen(
     modifier: Modifier = Modifier,
 ) {
     val pagingItems = viewModel.data.collectAsLazyPagingItems()
+    val refreshStarted = rememberPagingRefreshStarted(pagingItems)
     var alertTarget by remember { mutableStateOf<AlertTarget?>(null) }
     val emptyText = stringResource(HomePanel.NEARBY.emptyRes)
     HomeDetailScaffold(
@@ -75,83 +73,30 @@ fun NearbyStopDetailScreen(
     ) {
         pagedRows(
             items = pagingItems,
+            seed = viewModel.seedCandidates,
+            refreshStarted = refreshStarted,
             emptyText = emptyText,
             key = { it.stopId.raw },
             contentType = { "nearby-stop" },
         ) { candidate ->
+            // 首帧由种子(主页预览的线路/到站)打底;真实数据来自同一行池(SWR 快照即时续上)
             val rowFlow = remember(candidate) { viewModel.observeRow(candidate) }
-            val row by rowFlow.collectAsStateWithLifecycle(initialValue = null)
-            NearbyCandidateCard(
-                candidate = candidate,
-                row = row,
-                sharedKey = nearbyStopRowKey(candidate.stopId),
-                sharedTransitionScope = sharedTransitionScope,
-                animatedVisibilityScope = animatedVisibilityScope,
+            val row by rowFlow.collectAsStateWithLifecycle(initialValue = viewModel.seedRow(candidate))
+            val state = row?.state
+            NearbyStopCard(
+                stopName = state?.stopName ?: candidate.name,
+                meta = stopMeta(candidate.distanceMeters, state?.routes?.size ?: candidate.routeCount),
+                loading = state?.loading ?: true,
+                routes = state?.routes.orEmpty(),
+                showClockButton = true,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 onOpenStop = { onNavigateStop(candidate.stopId.raw) },
-                onNavigateRoute = onNavigateRoute,
-                onClickClock = { alertTarget = it },
+                onNavigateRoute = { onNavigateRoute(it.raw) },
+                onClickClock = { route -> state?.let { alertTarget = it.alertTarget(route) } },
             )
         }
     }
     AlertConfigSheet(target = alertTarget, onDismiss = { alertTarget = null }, onConfirm = onSaveAlertRule)
-}
-
-@Composable
-private fun NearbyCandidateCard(
-    candidate: NearbyCandidate,
-    row: HomeRow.Stop?,
-    sharedKey: String,
-    sharedTransitionScope: SharedTransitionScope,
-    animatedVisibilityScope: AnimatedVisibilityScope,
-    onOpenStop: () -> Unit,
-    onNavigateRoute: (String) -> Unit,
-    onClickClock: (AlertTarget) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val state = row?.state
-    // 长列表:可见后才挂共享元素,避免预取 item 提前实例化过渡状态。
-    var visible by remember { mutableStateOf(false) }
-    StopCard(
-        stopName = state?.stopName ?: candidate.name,
-        meta = stopMeta(candidate.distanceMeters, state?.routes?.size ?: candidate.routeCount),
-        onOpenStop = onOpenStop,
-        modifier = modifier
-            .padding(horizontal = 16.dp, vertical = 4.dp)
-            .onVisibilityChanged(minFractionVisible = 0.001f) { visible = it }
-            .then(
-                if (visible) {
-                    Modifier.sharedCardBounds(sharedKey, sharedTransitionScope, animatedVisibilityScope)
-                } else {
-                    Modifier
-                },
-            )
-            .testTag("nearby/stop-card"),
-    ) {
-        when {
-            state == null || state.loading -> RouteListItemPlaceholder()
-            state.routes.isEmpty() -> Text(
-                text = stringResource(R.string.home_row_no_realtime),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(vertical = 6.dp),
-            )
-
-            else -> state.routes.forEach { route ->
-                RouteListItem(
-                    row = RouteRowUi(
-                        routeName = route.routeName,
-                        stopName = state.stopName,
-                        hasClock = route.hasClock,
-                        arrival = route.arrivals.firstOrNull(),
-                        fallbackText = if (route.arrivals.isEmpty()) noRealtimeText() else null,
-                        showSetClockButton = true,
-                    ),
-                    onClick = { onNavigateRoute(route.routeId.raw) },
-                    onClickSetClock = { onClickClock(state.alertTarget(route)) },
-                )
-            }
-        }
-    }
 }
 
 /** 附近候选分页源:定位点 → 后端 stop_nearby(距离升序)按页切片;未定位/后端不支持 → 空页。 */
@@ -201,7 +146,11 @@ class NearbyStopDetailViewModel(
     private val client: TransitClient,
     private val location: LocationProvider,
     private val rows: TransitRowRepository,
+    private val preview: HomePanelPreview,
 ) : ViewModel() {
+
+    /** 过渡种子:主页预览快照映射为候选(VM 构造时定型)。 */
+    val seedCandidates: List<NearbyCandidate> = preview.nearby.map { it.toCandidate() }
 
     /**
      * 附近候选分页(距离升序)。
@@ -213,8 +162,29 @@ class NearbyStopDetailViewModel(
             NearbyStopDetailDataSource(client, location)
         }.flow
 
-    /** 站点行数据:每条线路的到站 + 该线路在本站是否已设提醒。 */
+    /** 种子站的行初始值:主页预览的线路/到站直接打底(非种子站为 null → 卡内骨架)。 */
+    fun seedRow(candidate: NearbyCandidate): HomeRow.Stop? =
+        preview.nearby.firstOrNull { it.stopId == candidate.stopId }?.let { seed ->
+            HomeRow.Stop(
+                StopRowState(
+                    key = nearbyStopRowKey(candidate.stopId),
+                    stopId = candidate.stopId,
+                    stopName = seed.name,
+                    routes = seed.routes,
+                    loading = seed.loading,
+                ),
+            )
+        }
+
+    /** 站点行数据:每条线路的到站 + 该线路在本站是否已设提醒(与主页附近卡同一行池)。 */
     fun observeRow(candidate: NearbyCandidate): Flow<HomeRow.Stop> =
         rows.stopRow(StopRowRef(nearbyStopRowKey(candidate.stopId), candidate.stopId, candidate.name))
             .map { HomeRow.Stop(it) }
+
+    private fun NearbyStop.toCandidate() = NearbyCandidate(
+        stopId = stopId,
+        name = name,
+        distanceMeters = distanceMeters,
+        routeCount = routeCount,
+    )
 }

@@ -24,6 +24,9 @@ val HomePanel.emptyRes: Int
 /** 标题共享 key:主页 panel 标题 ↔ 详情页顶栏标题(docs/architecture.md §12)。 */
 val HomePanel.titleKey: String get() = "panel-title-${name.lowercase()}"
 
+/** 内容容器共享 key:主页 panel 内容列 ↔ 详情页列表容器(整列表 sharedElement 过渡,替代逐行)。 */
+val HomePanel.contentKey: String get() = "panel-content-${name.lowercase()}"
+
 /** 面板固定顺序:附近 → 收藏 → 历史(沿用旧主页业务顺序)。 */
 val homePanelOrder: List<HomePanel> = listOf(HomePanel.NEARBY, HomePanel.FAVORITES, HomePanel.HISTORY)
 

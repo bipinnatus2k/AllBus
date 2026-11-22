@@ -3,26 +3,21 @@ package io.allbus.feature.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.allbus.core.data.FavoriteEntry
-import io.allbus.core.data.FavoriteKind
 import io.allbus.core.data.FavoriteRepository
 import io.allbus.core.data.HistoryEntry
-import io.allbus.core.data.HistoryKind
 import io.allbus.core.data.HistoryRepository
 import io.allbus.core.data.LocationProvider
-import io.allbus.core.data.RouteRowRef
+import io.allbus.core.data.RowRealtime
+import io.allbus.core.data.StopArrivalRow
 import io.allbus.core.data.StopRowRef
+import io.allbus.core.data.StopRowState
 import io.allbus.core.data.TransitClient
 import io.allbus.core.data.TransitRowRepository
-import io.allbus.core.data.favoriteRowKey
-import io.allbus.core.data.historyRowKey
+import io.allbus.core.data.nearbyStopRowKey
 import io.allbus.core.model.GeoPoint
-import io.allbus.core.model.Realtime
-import io.allbus.core.model.RouteArrivals
 import io.allbus.core.model.RouteId
-import io.allbus.core.model.StopArrivals
 import io.allbus.core.model.StopId
 import io.allbus.core.model.StopSummary
-import io.allbus.core.model.dataOrNull
 import io.allbus.core.model.distanceMetersTo
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -34,22 +29,22 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 private const val NEARBY_CANDIDATE_CAP = 8
-private const val NEARBY_ROUTES_PER_CARD = 2
 
 enum class NearbyMode { LOCATION, FALLBACK }
 
-/** 附近站点卡片:每站一卡,≤2 条有实时更新的线路。 */
+/** 附近站点卡片:每站一卡(与附近详情页同款渲染,完整线路行由 stopRow 提供)。 */
 data class NearbyStop(
     val stopId: StopId,
     val name: String,
     val position: GeoPoint? = null,
     val distanceMeters: Double? = null,
     val routeCount: Int = 0,
-    val routes: List<RouteArrivals> = emptyList(),
+    val routes: List<StopArrivalRow> = emptyList(),
     val loading: Boolean = true,
 )
 
@@ -64,9 +59,9 @@ data class HomeUiState(
 private data class NearbyPanel(val mode: NearbyMode, val stops: List<NearbyStop>)
 
 /**
- * 主页(面板预览):浏览历史/收藏/附近。行数据与三张详情页共用 [TransitRowRepository],
- * 主页与详情渲染同一个 ListItem → 同行同 key 的 sharedBounds 过渡。
- * 附近候选 = 后端 stop_nearby(定位点、距离升序、限量),卡片实时经 observeStopArrivals 行级收集。
+ * 主页(面板预览):浏览历史/收藏/附近。行数据与三张详情页共用 [TransitRowRepository]
+ * (静态流 + 实时流拆分,首帧由条目静态信息打底);附近卡片与详情页同走 stopRow 行池。
+ * 每次状态发射记录进 [HomePanelPreview],作为详情页过渡首帧种子。
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeViewModel(
@@ -75,6 +70,7 @@ class HomeViewModel(
     favorites: FavoriteRepository,
     private val location: LocationProvider,
     private val rows: TransitRowRepository,
+    private val preview: HomePanelPreview,
 ) : ViewModel() {
 
     private val referencePoint = MutableStateFlow<GeoPoint?>(null)
@@ -95,7 +91,8 @@ class HomeViewModel(
                 } else {
                     combine(
                         candidates.map { summary ->
-                            transit.observeStopArrivals(summary.id).map { it.toNearbyStop(summary, origin) }
+                            rows.stopRow(StopRowRef(nearbyStopRowKey(summary.id), summary.id, summary.name))
+                                .map { it.toNearbyStop(summary, origin) }
                         },
                     ) { stops -> NearbyPanel(mode, stops.toList()) }
                 }
@@ -114,7 +111,10 @@ class HomeViewModel(
             nearby = nearby.stops,
             nearbyMode = nearby.mode,
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
+    }
+        // 详情页过渡种子:分页未就绪前先渲染主页同源条目,就绪后按 key 插值/删除
+        .onEach(preview::record)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
     init {
         refreshLocation()
@@ -125,19 +125,25 @@ class HomeViewModel(
         viewModelScope.launch { referencePoint.value = location.lastKnownLocation() }
     }
 
-    /** 历史行数据:线路使用退出详情时记录的参照站/方向;站点行直接观察站点到站。 */
-    fun observeHistoryRow(entry: HistoryEntry): Flow<HomeRow>? = rows.historyRow(entry)
+    /** 历史行静态流(QUERY 无行):线路使用退出详情时记录的参照站/方向。 */
+    fun observeHistoryRowStatic(entry: HistoryEntry): Flow<HomeRow>? = rows.historyRowStatic(entry)
 
-    /** 收藏行数据:线路使用收藏时记录的参照站/方向;站点行直接观察站点到站。 */
-    fun observeFavoriteRow(entry: FavoriteEntry): Flow<HomeRow> = rows.favoriteRow(entry)
+    /** 历史行实时流(QUERY 无行):参照站到站 / 首条到站。 */
+    fun observeHistoryRowRealtime(entry: HistoryEntry): Flow<RowRealtime>? = rows.historyRowRealtime(entry)
 
-    private fun Realtime<StopArrivals>.toNearbyStop(candidate: StopSummary, origin: GeoPoint): NearbyStop = NearbyStop(
+    /** 收藏行静态流:线路使用收藏时记录的参照站/方向。 */
+    fun observeFavoriteRowStatic(entry: FavoriteEntry): Flow<HomeRow> = rows.favoriteRowStatic(entry)
+
+    /** 收藏行实时流:参照站到站 / 首条到站。 */
+    fun observeFavoriteRowRealtime(entry: FavoriteEntry): Flow<RowRealtime> = rows.favoriteRowRealtime(entry)
+
+    private fun StopRowState.toNearbyStop(candidate: StopSummary, origin: GeoPoint): NearbyStop = NearbyStop(
         stopId = candidate.id,
-        name = candidate.name,
+        name = stopName,
         position = candidate.position,
         distanceMeters = candidate.position?.let { origin.distanceMetersTo(it) },
         routeCount = candidate.routeIds.size,
-        routes = dataOrNull?.routes?.filter { it.arrivals.isNotEmpty() }?.take(NEARBY_ROUTES_PER_CARD).orEmpty(),
-        loading = this is Realtime.Loading,
+        routes = routes,
+        loading = loading,
     )
 }

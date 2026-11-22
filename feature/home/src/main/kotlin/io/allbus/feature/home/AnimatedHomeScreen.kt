@@ -2,10 +2,14 @@ package io.allbus.feature.home
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -17,7 +21,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.KeyboardDoubleArrowRight
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -34,32 +42,42 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.allbus.core.component.layout.ProvideTopBarConfig
 import io.allbus.core.component.layout.TopBarConfig
-import io.allbus.core.component.layout.sharedCardBounds
 import io.allbus.core.data.FavoriteEntry
 import io.allbus.core.data.HistoryEntry
-import io.allbus.core.data.favoriteRowKey
-import io.allbus.core.data.historyRowKey
-import io.allbus.core.data.nearbyStopRowKey
+import io.allbus.core.data.RouteRowState
+import io.allbus.core.data.RowRealtime
 import io.allbus.core.designsystem.semantic.EmptyState
+import io.allbus.core.designsystem.theme.AllBusTheme
+import io.allbus.core.model.Arrival
+import io.allbus.core.model.Eta
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.StopId
+import io.allbus.core.model.StopOnRoute
+import java.time.LocalTime
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 
 /** 面板底部留白(避开浮动底栏)。 */
 private val listBottomSpacing = 80.dp
 
+/** QUERY 等无行条目的静态占位(实际渲染前已被 refId 检查跳过,仅为类型兜底)。 */
 private val emptyHomeRowFlow = flowOf<HomeRow?>(null)
+
+/** 无行条目的实时占位(静默)。 */
+private val emptyRowRealtimeFlow = flowOf(RowRealtime.Loading)
 
 /**
  * 新主页:顶部折叠栏 + 三个纵向面板预览(附近/收藏/历史),各面板最多 [HOME_PREVIEW_LIMIT] 条。
- * 「更多」经 [onOpenPanel] 跳转对应详情页;行卡片与详情页共用同一个 ListItem + 同一共享 key,
- * panel 标题与详情顶栏标题共享 key,导航进入右→左、退出左→右(docs/architecture.md §12)。
+ * 「更多」经 [onOpenPanel] 跳转对应详情页;行静态信息与详情同源、实时尾槽独立刷新,
+ * panel 标题与详情顶栏标题、panel 内容列与详情列表容器各共享同 key 的 sharedElement,
+ * 导航进入右→左、退出左→右(docs/architecture.md §12)。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -121,7 +139,8 @@ fun AnimatedHomeScreen(
 
                     HomePanel.FAVORITES -> FavoriteSection(
                         entries = state.favorites,
-                        observeRow = viewModel::observeFavoriteRow,
+                        observeRowStatic = viewModel::observeFavoriteRowStatic,
+                        observeRowRealtime = viewModel::observeFavoriteRowRealtime,
                         onOpenPanel = { onOpenPanel(panel) },
                         onNavigateRoute = onNavigateRoute,
                         onNavigateStop = onNavigateStop,
@@ -133,7 +152,8 @@ fun AnimatedHomeScreen(
 
                     HomePanel.HISTORY -> HistorySection(
                         entries = state.history,
-                        observeRow = viewModel::observeHistoryRow,
+                        observeRowStatic = viewModel::observeHistoryRowStatic,
+                        observeRowRealtime = viewModel::observeHistoryRowRealtime,
                         onOpenPanel = { onOpenPanel(panel) },
                         onNavigateRoute = onNavigateRoute,
                         onNavigateStop = onNavigateStop,
@@ -153,7 +173,8 @@ fun AnimatedHomeScreen(
 @Composable
 private fun HistorySection(
     entries: List<HistoryEntry>,
-    observeRow: (HistoryEntry) -> Flow<HomeRow>?,
+    observeRowStatic: (HistoryEntry) -> Flow<HomeRow>?,
+    observeRowRealtime: (HistoryEntry) -> Flow<RowRealtime>?,
     onOpenPanel: () -> Unit,
     onNavigateRoute: (String, String) -> Unit,
     onNavigateStop: (String) -> Unit,
@@ -175,14 +196,16 @@ private fun HistorySection(
         } else {
             entries.take(HOME_PREVIEW_LIMIT).forEach { entry ->
                 val refId = entry.refId ?: return@forEach
-                val rowFlow = remember(entry) { observeRow(entry) } ?: emptyHomeRowFlow
-                val row by rowFlow.collectAsStateWithLifecycle(initialValue = entry.staticRow())
+                // 静态流首帧由条目信息打底;realtimeFlow 不在列表作用域收集(槽内收集,刷新只重组徽标)
+                val staticFlow = remember(entry) { observeRowStatic(entry) } ?: emptyHomeRowFlow
+                val rowState = staticFlow.collectAsStateWithLifecycle(initialValue = entry.staticRow())
                 HomeRowListItem(
-                    row = row,
-                    sharedKey = historyRowKey(entry.kind, refId),
-                    sharedTransitionScope = sharedTransitionScope,
-                    animatedVisibilityScope = animatedVisibilityScope,
-                    modifier = Modifier.testTag("home/row-history-${entry.kind.raw}-$refId"),
+                    row = rowState.value,
+                    realtimeFlow = remember(entry) { observeRowRealtime(entry) } ?: emptyRowRealtimeFlow,
+                    showClockButton = false,
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp)
+                        .testTag("home/row-history-${entry.kind.raw}-$refId"),
                     onClickRoute = { onNavigateRoute(refId, entry.name) },
                     onClickStop = { onNavigateStop(refId) },
                     onClickClock = onOpenAlert,
@@ -195,7 +218,8 @@ private fun HistorySection(
 @Composable
 private fun FavoriteSection(
     entries: List<FavoriteEntry>,
-    observeRow: (FavoriteEntry) -> Flow<HomeRow>,
+    observeRowStatic: (FavoriteEntry) -> Flow<HomeRow>,
+    observeRowRealtime: (FavoriteEntry) -> Flow<RowRealtime>,
     onOpenPanel: () -> Unit,
     onNavigateRoute: (String, String) -> Unit,
     onNavigateStop: (String) -> Unit,
@@ -216,14 +240,16 @@ private fun FavoriteSection(
             EmptyState(stringResource(HomePanel.FAVORITES.emptyRes))
         } else {
             entries.take(HOME_PREVIEW_LIMIT).forEach { entry ->
-                val rowFlow = remember(entry) { observeRow(entry) }
-                val row by rowFlow.collectAsStateWithLifecycle(initialValue = entry.staticRow())
+                // 静态流首帧由条目信息打底;realtimeFlow 不在列表作用域收集(槽内收集,刷新只重组徽标)
+                val rowState = remember(entry) { observeRowStatic(entry) }
+                    .collectAsStateWithLifecycle(initialValue = entry.staticRow())
                 HomeRowListItem(
-                    row = row,
-                    sharedKey = favoriteRowKey(entry.type, entry.refId),
-                    sharedTransitionScope = sharedTransitionScope,
-                    animatedVisibilityScope = animatedVisibilityScope,
-                    modifier = Modifier.testTag("home/row-favorite-${entry.type.raw}-${entry.refId}"),
+                    row = rowState.value,
+                    realtimeFlow = remember(entry) { observeRowRealtime(entry) },
+                    showClockButton = false,
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp)
+                        .testTag("home/row-favorite-${entry.type.raw}-${entry.refId}"),
                     onClickRoute = { onNavigateRoute(entry.refId, entry.name) },
                     onClickStop = { onNavigateStop(entry.refId) },
                     onClickClock = onOpenAlert,
@@ -254,7 +280,12 @@ private fun NearbySection(
         animatedVisibilityScope = animatedVisibilityScope,
     ) {
         if (!locationGranted) {
-            TextButton(onClick = onGrantClick, modifier = Modifier.testTag("home/nearby-grant")) {
+            TextButton(
+                onClick = onGrantClick,
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    .testTag("home/nearby-grant"),
+            ) {
                 Text(stringResource(R.string.home_nearby_grant))
             }
         } else if (mode == NearbyMode.FALLBACK) {
@@ -262,36 +293,119 @@ private fun NearbySection(
                 text = stringResource(R.string.home_nearby_fallback_hint),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp),
             )
         }
         if (stops.isEmpty()) {
             EmptyState(stringResource(HomePanel.NEARBY.emptyRes))
         } else {
+            // 与附近详情页同一张卡(NearbyStopCard):内容/内边距完全一致,过渡首帧无位移
             stops.take(HOME_PREVIEW_LIMIT).forEach { stop ->
-                StopCard(
+                NearbyStopCard(
                     stopName = stop.name,
                     meta = stopMeta(stop.distanceMeters, stop.routeCount),
-                    onOpenStop = { onNavigateStop(stop.stopId.raw) },
+                    loading = stop.loading,
+                    routes = stop.routes,
+                    showClockButton = false,
                     modifier = Modifier
-                        .padding(vertical = 4.dp)
-                        .sharedCardBounds(
-                            nearbyStopRowKey(stop.stopId),
-                            sharedTransitionScope,
-                            animatedVisibilityScope,
-                        )
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
                         .testTag("home/nearby-card"),
-                ) {
-                    if (stop.loading) {
-                        Text(
-                            text = stringResource(R.string.home_nearby_loading),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    onOpenStop = { onNavigateStop(stop.stopId.raw) },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 面板壳:标题(sharedElement 共享 key)+「更多」+ 内容槽(整列表容器与详情页列表同 key 过渡)。
+ * 内容条目自带与标题一致的 16dp 水平内边距,不再有额外的 card/padding 包装层。
+ */
+@Composable
+internal fun PanelSection(
+    panel: HomePanel,
+    title: String,
+    onMoreClick: () -> Unit,
+    sharedTransitionScope: SharedTransitionScope,
+    animatedVisibilityScope: AnimatedVisibilityScope,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(top = 8.dp,bottom = 8.dp)
+                .clickable(onClick = onMoreClick),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier
+//                    .weight(1f)
+                    .then(
+                        with(sharedTransitionScope) {
+                            Modifier.sharedElement(
+                                sharedContentState = rememberSharedContentState(panel.titleKey),
+                                animatedVisibilityScope = animatedVisibilityScope,
+                            )
+                        },
+                    ),
+            )
+            Icon(
+                imageVector = Icons.Filled.KeyboardDoubleArrowRight,
+                contentDescription = null,
+            )
+//            TextButton(onClick = onMoreClick, modifier = Modifier.testTag("home/more")) {
+//                Text(stringResource(R.string.home_more))
+//            }
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+//                .padding(vertical = 16.dp)
+                .then(
+                    with(sharedTransitionScope) {
+                        Modifier.sharedElement(
+                            sharedContentState = rememberSharedContentState(panel.contentKey),
+                            animatedVisibilityScope = animatedVisibilityScope,
                         )
-                    } else {
-                        stop.routes.forEach { routeArrivals ->
-                            NearbyRouteLine(
-                                routeName = routeArrivals.route.name,
-                                arrival = routeArrivals.arrivals.firstOrNull(),
+                    },
+                ),
+            content = content,
+        )
+    }
+}
+
+// region Preview
+
+/** 面板壳(sharedElement 双 scope 空闲态,渲染与主页首帧一致):标题 + 更多 + 一条线路行。 */
+@Preview(showBackground = true)
+@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun PanelSectionPreview() {
+    AllBusTheme(isDynamicColor = false) {
+        Surface(Modifier.fillMaxWidth()) {
+            SharedTransitionLayout {
+                AnimatedContent(targetState = Unit) { it ->
+                    val transitionScope = this
+                    Column(Modifier.padding(vertical = 8.dp)) {
+                        PanelSection(
+                            panel = HomePanel.HISTORY,
+                            title = "历史",
+                            onMoreClick = {},
+                            sharedTransitionScope = this@SharedTransitionLayout,
+                            animatedVisibilityScope = transitionScope,
+                        ) {
+                            RouteRowItem(
+                                row = previewPanelRouteState(),
+                                realtimeFlow = MutableStateFlow(
+                                    RowRealtime.Ready(arrival = Arrival(eta = Eta.In(3), stopsAway = 2)),
+                                ),
+                                showClockButton = false,
+                                modifier = Modifier.padding(horizontal = 16.dp),
                             )
                         }
                     }
@@ -301,44 +415,16 @@ private fun NearbySection(
     }
 }
 
-/** 面板壳:标题(共享 key)+「更多」+ 内容槽;空态/内容由调用方决定(附近要先显示授权/回退提示)。 */
-@Composable
-internal fun PanelSection(
-    panel: HomePanel,
-    title: String,
-    onMoreClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    sharedTransitionScope: SharedTransitionScope? = null,
-    animatedVisibilityScope: AnimatedVisibilityScope? = null,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp,
-    ) {
-        Column(Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier
-                        .weight(1f)
-                        .sharedCardBounds(panel.titleKey, sharedTransitionScope, animatedVisibilityScope),
-                )
-                TextButton(onClick = onMoreClick, modifier = Modifier.testTag("home/more")) {
-                    Text(stringResource(R.string.home_more))
-                }
-            }
-            content()
-        }
-    }
-}
+private fun previewPanelRouteState(): RouteRowState = RouteRowState(
+    key = "preview:route:1",
+    routeId = RouteId("1"),
+    routeName = "1路",
+    refStopId = StopId("s1"),
+    refStopName = "中心站",
+    headsign = "科技园区",
+    stops = listOf(StopOnRoute(StopId("s1"), "中心站", 0)),
+    firstBus = LocalTime.of(6, 0),
+    lastBus = LocalTime.of(22, 30),
+)
+
+// endregion

@@ -13,6 +13,7 @@ import io.allbus.core.data.HistoryRepository
 import io.allbus.core.data.LocationProvider
 import io.allbus.core.data.PollEngine
 import io.allbus.core.data.RealtimeOrchestrator
+import io.allbus.core.data.RowRealtime
 import io.allbus.core.data.TransitClient
 import io.allbus.core.data.TransitRowRepository
 import io.allbus.core.database.testing.FakeAlertRuleDao
@@ -176,7 +177,8 @@ class HomeViewModelSpec {
                 assertEquals(NearbyMode.LOCATION, state.nearbyMode)
                 assertEquals(listOf("near", "far"), state.nearby.map { it.stopId.raw })
                 assertTrue(state.nearby.first().distanceMeters!! < state.nearby.last().distanceMeters!!)
-                assertEquals(2, state.nearby.first().routes.size)
+                // 附近卡与详情页同源 stopRow:全量线路行,不再截 2 条
+                assertEquals(3, state.nearby.first().routes.size)
                 cancelAndIgnoreRemainingEvents()
             }
         } finally {
@@ -230,18 +232,42 @@ class HomeViewModelSpec {
         try {
             val entries = vm.state.first { it.favorites.size == 2 }.favorites
             val recorded = entries.single { it.refId == "1" }
-            vm.observeFavoriteRow(recorded).test {
-                val row = awaitUntil { it is HomeRow.Route && it.state.arrival != null } as HomeRow.Route
-                // 按收藏时记录的方向 1 过滤,取到 3 分钟那班
-                assertEquals(Arrival(eta = Eta.In(3), stopsAway = 2), row.state.arrival)
+            // 静态流:名称来自条目,参照站/方向随行携带(与网络状态无关)
+            vm.observeFavoriteRowStatic(recorded).test {
+                val row = awaitItem() as HomeRow.Route
+                assertEquals("1路", row.state.routeName)
+                assertEquals(StopId("s1"), row.state.refStopId)
+                cancelAndIgnoreRemainingEvents()
+            }
+            // 实时流:按收藏时记录的方向 1 过滤,取到 3 分钟那班
+            vm.observeFavoriteRowRealtime(recorded).test {
+                val ready = awaitUntil { it is RowRealtime.Ready && it.arrival != null } as RowRealtime.Ready
+                assertEquals(Arrival(eta = Eta.In(3), stopsAway = 2), ready.arrival)
                 cancelAndIgnoreRemainingEvents()
             }
             val legacy = entries.single { it.refId == "2" }
-            vm.observeFavoriteRow(legacy).test {
-                val row = awaitUntil { it is HomeRow.Route && !it.state.loading } as HomeRow.Route
-                assertNull(row.state.arrival)
+            // 无参照站的收藏行:实时流空 Ready(暂无实时),不发拉取
+            vm.observeFavoriteRowRealtime(legacy).test {
+                assertEquals(RowRealtime.Ready(), awaitItem())
                 cancelAndIgnoreRemainingEvents()
             }
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun `state emissions are recorded into panel preview`() = runTest(dispatcher) {
+        val favorites = FavoriteRepository(FakeFavoriteDao(), clock = { 1L })
+        favorites.toggleStop(StopSummary(StopId("s1"), "中心站"))
+        advanceUntilIdle()
+
+        val preview = HomePanelPreview()
+        val vm = viewModel(favorites = favorites, scope = backgroundScope, preview = preview)
+        try {
+            vm.state.first { it.favorites.isNotEmpty() }
+            advanceUntilIdle()
+            assertEquals(listOf("中心站"), preview.favorites.map { it.name })
         } finally {
             vm.viewModelScope.cancel()
         }
@@ -270,10 +296,11 @@ class HomeViewModelSpec {
         backend: FakeBackend = FakeBackend(fakeManifest(capabilities = setOf(Capability.STOP_ARRIVALS))),
         location: LocationProvider = FakeLocationProvider(null),
         scope: CoroutineScope,
+        preview: HomePanelPreview = HomePanelPreview(),
     ): HomeViewModel {
         val client = client(backend)
         val rows = TransitRowRepository(client, FakeAlertRuleDao(), scope)
-        return HomeViewModel(client, history, favorites, location, rows)
+        return HomeViewModel(client, history, favorites, location, rows, preview)
     }
 
     private fun client(backend: FakeBackend): TransitClient {

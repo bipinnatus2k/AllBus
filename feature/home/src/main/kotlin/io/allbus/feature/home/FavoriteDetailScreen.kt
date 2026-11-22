@@ -28,10 +28,8 @@ import androidx.paging.PagingSource.LoadResult
 import androidx.paging.PagingState
 import androidx.paging.compose.collectAsLazyPagingItems
 import io.allbus.core.data.FavoriteEntry
-import io.allbus.core.data.FavoriteKind
 import io.allbus.core.data.FavoriteRepository
-import io.allbus.core.data.RouteRowRef
-import io.allbus.core.data.StopRowRef
+import io.allbus.core.data.RowRealtime
 import io.allbus.core.data.TransitRowRepository
 import io.allbus.core.data.favoriteRowKey
 import io.allbus.core.model.RouteId
@@ -39,13 +37,12 @@ import io.allbus.core.model.StopId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 
 /**
  * 收藏详情:静态「全部收藏」头(协议无 provider/city 字段,不做伪筛选)+ 分页行。
- * 行与主页收藏预览同源同 key,导航过渡中同一个 ListItem 变形展开。
+ * 分页未就绪前先渲染主页预览种子(同 key 同布局,过渡首帧无位移);
+ * 行静态信息与主页同源,实时尾槽独立刷新;主页同款行 + 16dp 内边距(与标题一致)。
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FavoriteDetailScreen(
     sharedTransitionScope: SharedTransitionScope,
@@ -58,6 +55,7 @@ fun FavoriteDetailScreen(
     modifier: Modifier = Modifier,
 ) {
     val pagingItems = viewModel.data.collectAsLazyPagingItems()
+    val refreshStarted = rememberPagingRefreshStarted(pagingItems)
     var alertTarget by remember { mutableStateOf<AlertTarget?>(null) }
     val emptyText = stringResource(HomePanel.FAVORITES.emptyRes)
     HomeDetailScaffold(
@@ -80,18 +78,20 @@ fun FavoriteDetailScreen(
         }
         pagedRows(
             items = pagingItems,
+            seed = viewModel.seedFavorites,
+            refreshStarted = refreshStarted,
             emptyText = emptyText,
             key = { favoriteRowKey(it.type, it.refId) },
             contentType = { it.type.raw },
         ) { entry ->
-            val rowFlow = remember(entry) { viewModel.observeRow(entry) }
-            // 初始行由条目静态信息打底:首帧即真布局,不闪骨架
-            val row by rowFlow.collectAsStateWithLifecycle(initialValue = entry.staticRow())
+            // 静态首帧由条目信息打底;realtimeFlow 不在列表作用域收集(槽内收集,刷新只重组徽标)
+            val rowState = remember(entry) { viewModel.observeRowStatic(entry) }
+                .collectAsStateWithLifecycle(initialValue = entry.staticRow())
             HomeRowListItem(
-                row = row,
-                sharedKey = favoriteRowKey(entry.type, entry.refId),
-                sharedTransitionScope = sharedTransitionScope,
-                animatedVisibilityScope = animatedVisibilityScope,
+                row = rowState.value,
+                realtimeFlow = remember(entry) { viewModel.observeRowRealtime(entry) },
+                showClockButton = true,
+                modifier = Modifier.padding(horizontal = 16.dp),
                 onClickRoute = { onNavigateRoute(entry.refId, entry.name) },
                 onClickStop = { onNavigateStop(entry.refId) },
                 onClickClock = { alertTarget = it },
@@ -132,9 +132,13 @@ class FavoriteDetailDataSource(
 }
 
 class FavoriteDetailViewModel(
-    private val favorites: FavoriteRepository,
+    favorites: FavoriteRepository,
     private val rows: TransitRowRepository,
+    preview: HomePanelPreview,
 ) : ViewModel() {
+
+    /** 过渡种子:主页预览快照(VM 构造时定型)。 */
+    val seedFavorites: List<FavoriteEntry> = preview.favorites
 
     /**
      * 收藏分页(线路+站点,ts 降序)。
@@ -146,6 +150,9 @@ class FavoriteDetailViewModel(
             FavoriteDetailDataSource(favorites)
         }.flow
 
-    /** 行级数据:线路(收藏时记录的参照站/方向)或站点(首条到站)。 */
-    fun observeRow(entry: FavoriteEntry): Flow<HomeRow> = rows.favoriteRow(entry)
+    /** 行静态流:线路(收藏时记录的参照站/方向)或站点。 */
+    fun observeRowStatic(entry: FavoriteEntry): Flow<HomeRow> = rows.favoriteRowStatic(entry)
+
+    /** 行实时流:参照站到站或首条到站。 */
+    fun observeRowRealtime(entry: FavoriteEntry): Flow<RowRealtime> = rows.favoriteRowRealtime(entry)
 }

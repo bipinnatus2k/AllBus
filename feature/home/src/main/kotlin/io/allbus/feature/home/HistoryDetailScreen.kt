@@ -2,6 +2,7 @@ package io.allbus.feature.home
 
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -9,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.Pager
@@ -20,24 +22,21 @@ import androidx.paging.PagingSource.LoadResult
 import androidx.paging.PagingState
 import androidx.paging.compose.collectAsLazyPagingItems
 import io.allbus.core.data.HistoryEntry
-import io.allbus.core.data.HistoryKind
 import io.allbus.core.data.HistoryRepository
-import io.allbus.core.data.RouteRowRef
-import io.allbus.core.data.StopRowRef
+import io.allbus.core.data.RowRealtime
 import io.allbus.core.data.TransitRowRepository
-import io.allbus.core.data.historyRowKey
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.StopId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 
 private val emptyHistoryRowFlow = flowOf<HomeRow?>(null)
 
 /**
- * 浏览历史详情:线路+站点混排分页(与主页历史面板同源),行 = 主页预览同一 [RouteListItem],
- * 共享 key [historyRowKey] 让行与 panel 标题在导航中 morph。
+ * 浏览历史详情:线路+站点混排分页(与主页历史面板同源)。
+ * 分页未就绪前先渲染主页预览种子(同 key 同布局,过渡首帧无位移);
+ * 行 = 主页预览同一渲染,QUERY(无 refId)条目不渲染行。
  */
 @Composable
 fun HistoryDetailScreen(
@@ -51,6 +50,7 @@ fun HistoryDetailScreen(
     modifier: Modifier = Modifier,
 ) {
     val pagingItems = viewModel.data.collectAsLazyPagingItems()
+    val refreshStarted = rememberPagingRefreshStarted(pagingItems)
     var alertTarget by remember { mutableStateOf<AlertTarget?>(null) }
     val emptyText = stringResource(HomePanel.HISTORY.emptyRes)
     HomeDetailScaffold(
@@ -62,19 +62,21 @@ fun HistoryDetailScreen(
     ) {
         pagedRows(
             items = pagingItems,
+            seed = viewModel.seedHistory,
+            refreshStarted = refreshStarted,
             emptyText = emptyText,
             key = { it.id },
             contentType = { it.kind.raw },
         ) { entry ->
             val refId = entry.refId ?: return@pagedRows
-            val rowFlow = remember(entry) { viewModel.observeRow(entry) } ?: emptyHistoryRowFlow
-            // 初始行由条目静态信息打底:首帧即真布局,不闪骨架(QUERY 无 refId 已在上方跳过)
-            val row by rowFlow.collectAsStateWithLifecycle(initialValue = entry.staticRow())
+            // 静态首帧由条目信息打底(QUERY 无 refId 已在上方跳过);realtimeFlow 槽内收集
+            val staticFlow = remember(entry) { viewModel.observeRowStatic(entry) } ?: emptyHistoryRowFlow
+            val rowState = staticFlow.collectAsStateWithLifecycle(initialValue = entry.staticRow())
             HomeRowListItem(
-                row = row,
-                sharedKey = historyRowKey(entry.kind, refId),
-                sharedTransitionScope = sharedTransitionScope,
-                animatedVisibilityScope = animatedVisibilityScope,
+                row = rowState.value,
+                realtimeFlow = remember(entry) { viewModel.observeRowRealtime(entry) } ?: flowOf(RowRealtime.Loading),
+                showClockButton = true,
+                modifier = Modifier.padding(horizontal = 16.dp),
                 onClickRoute = { onNavigateRoute(refId, entry.name) },
                 onClickStop = { onNavigateStop(refId) },
                 onClickClock = { alertTarget = it },
@@ -113,9 +115,13 @@ class HistoryDetailDataSource(
 }
 
 class HistoryDetailViewModel(
-    private val history: HistoryRepository,
+    history: HistoryRepository,
     private val rows: TransitRowRepository,
+    preview: HomePanelPreview,
 ) : ViewModel() {
+
+    /** 过渡种子:主页预览快照(VM 构造时定型)。 */
+    val seedHistory: List<HistoryEntry> = preview.history
 
     /**
      * 浏览历史分页(线路+站点混排,与主页预览同 ts 顺序)。
@@ -127,6 +133,9 @@ class HistoryDetailViewModel(
             HistoryDetailDataSource(history)
         }.flow
 
-    /** 行级数据:线路(参照站/方向)或站点;无 refId 的条目(QUERY)不渲染行。 */
-    fun observeRow(entry: HistoryEntry): Flow<HomeRow>? = rows.historyRow(entry)
+    /** 行静态流(QUERY 无行):线路(参照站/方向)或站点。 */
+    fun observeRowStatic(entry: HistoryEntry): Flow<HomeRow>? = rows.historyRowStatic(entry)
+
+    /** 行实时流(QUERY 无行):参照站到站或首条到站。 */
+    fun observeRowRealtime(entry: HistoryEntry): Flow<RowRealtime>? = rows.historyRowRealtime(entry)
 }

@@ -245,13 +245,13 @@ Repository：Search（目录缓存+过滤）/ Stop / Notice（PagingSource 5 行
 | Search | catalog/query/results/history | 防抖过滤；点击→详情+写历史 |
 | RouteDetail | detail: Outcome / direction / realtime: Realtime / selectedStop | DirectionSwitcher→flatMapLatest 换键（免费取消）；下拉=refresh；StopTimeline+角标；收藏记录当前站点/方向 |
 | StationDetail | stop / arrivals: Realtime / favorite | 收藏切换；下拉刷新 |
-| Home | history/favorites/nearby | 三个纵向面板预览（附近/收藏/历史，各≤5 条）+ 折叠顶栏；行数据 = `TransitRowRepository`（线路详情 + 提醒规则 + 参照站实时到站），主页预览与详情页渲染同一个 `RouteListItem`（行级收集→轮询跟随可见性；行池按语义键去重共享上游：滚出 3s 内重挂续流零网络，60s 内重挂 stale-while-revalidate 先发缓存快照 refreshing=true，超 TTL 诚实回 Loading；提醒规则 DAO Flow 单飞共享；行首帧由条目静态信息打底不闪骨架）；历史行参照站/方向来自线路详情退出时的记录（v4），收藏行来自收藏时记录；附近每站一卡（≤2 条有更新线路，标题行→站点页；候选 = 后端 `stop_nearby` 能力：定位点 → 距离升序站点，ACCESS_COARSE_LOCATION 授权后获取，拒绝/无定位或后端未声明该能力 → 空态+授权引导）；「更多」路由跳转收藏/历史/附近详情页 |
-| 面板详情（History/Favorite/Nearby） | PagingSource（DAO LIMIT/OFFSET / 后端候选） | 混合历史分页；收藏「全部收藏」头；附近候选分页；行 = 主页预览同一 `RouteListItem`，铃铛拉上车提醒弹层（落 `alert_rules`），点击行进线路/站点详情 |
+| Home | history/favorites/nearby | 三个纵向面板预览（附近/收藏/历史，各≤5 条）+ 折叠顶栏；行数据 = `TransitRowRepository` 拆分的静态流（线路详情 + 提醒规则）+ 实时流（参照站到站 → `RowRealtime`），主页预览与详情页渲染同一个 `RouteListItem`（静态信息与网络状态无关，loading 表现归各列表；实时尾槽为状态提升 Composable，State 在槽作用域内读取 → 实时刷新只重组徽标；行池按语义键去重共享上游：滚出 3s 内重挂续流零网络，60s 内重挂 stale-while-revalidate 先发缓存快照 refreshing=true，超 TTL 诚实回 Loading；提醒规则 DAO Flow 单飞共享；行首帧由条目静态信息打底不闪骨架）；历史行参照站/方向来自线路详情退出时的记录（v4），收藏行来自收藏时记录；主页行不显示到站提醒按钮（详情页才显示）；附近每站一卡（与附近详情共用同一 `NearbyStopCard`，完整线路行，标题行→站点页；候选 = 后端 `stop_nearby` 能力：定位点 → 距离升序站点，ACCESS_COARSE_LOCATION 授权后获取，拒绝/无定位或后端未声明该能力 → 空态+授权引导）；「更多」路由跳转收藏/历史/附近详情页 |
+| 面板详情（History/Favorite/Nearby） | PagingSource（DAO LIMIT/OFFSET / 后端候选） | 混合历史分页；收藏「全部收藏」头；附近候选分页；分页未就绪前先渲染主页预览种子 `HomePanelPreview`（同 key `pagedRows` + `animateItem` 插值/删除），行 = 主页预览同一渲染 + 16dp 内边距（与标题/附近卡一致，过渡纯水平位移），铃铛拉上车提醒弹层（落 `alert_rules`），点击行进线路/站点详情 |
 | Notices | Paging3 | PagingSource→client.notices |
 | Settings | backends: List<BackendState>/activeId/configs | 启停切换；SAF 安装 .js；SettingSpec 表单校验；提醒规则管理 |
 | About | aboutlibraries | — |
 
-导航类型安全路由（kotlinx-serialization）：`Home / Search / RouteDetail(routeId) / StationDetail(stopId,routeId?) / FavoriteDetail / HistoryDetail / NearbyStopDetail / Notices / Settings / About`。`SharedTransitionLayout` 包 NavHost：共享元素 = 主页预览与详情页**同 key 的列表行** + **panel 标题 ↔ 详情顶栏标题**（`core:component` `sharedCardBounds` 助手，scope 为 null 时预览/测试零分支）；详情目的地统一水平转场（进入右→左、退出左→右，300ms 曲线缓动），底栏 Tab 不受影响。文案全资源化（默认 zh-CN + values-en）+ contentDescription + testTag（`search/input`、`route/timeline`、`arrival/badge`、`home/panel-*`、`home/row-*`、`home/nearby-*`…）。
+导航类型安全路由（kotlinx-serialization）：`Home / Search / RouteDetail(routeId) / StationDetail(stopId,routeId?) / FavoriteDetail / HistoryDetail / NearbyStopDetail / Notices / Settings / About`。`SharedTransitionLayout` 包 NavHost：共享元素 = **panel 内容列 ↔ 详情页列表容器**（同 key `HomePanel.contentKey`：过渡期详情页先渲染主页预览种子，分页就绪后按 key 对齐插值/删除）+ **panel 标题 ↔ 详情顶栏标题**（`HomePanel.titleKey`），均直接调 `Modifier.sharedElement`（不设手写包装）；详情目的地统一水平转场（进入右→左、退出左→右，300ms 曲线缓动），底栏 Tab 不受影响。文案全资源化（默认 zh-CN + values-en）+ contentDescription + testTag（`search/input`、`route/timeline`、`arrival/badge`、`home/panel-*`、`home/row-*`、`home/nearby-*`…）。
 
 ## 13. TDD 纪律与测试清单
 
