@@ -26,16 +26,13 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.put
 
 /** 每插件私有数据目录(下载缓存 + 快照);生产 filesDir/gtfs/<id>,测试临时目录。 */
 fun interface GtfsDataDirs {
@@ -241,6 +238,9 @@ internal class GtfsStaticStore(
                 maybeRevalidate()
                 return
             } catch (ignored: Exception) {
+                if (ignored is CancellationException) {
+                    currentCoroutineContext().ensureActive()
+                }
                 runCatching { snapshotFile.delete() }
             }
         }
@@ -251,6 +251,9 @@ internal class GtfsStaticStore(
                 maybeRevalidate()
                 return
             } catch (ignored: Exception) {
+                if (ignored is CancellationException) {
+                    currentCoroutineContext().ensureActive()
+                }
                 runCatching { zipFile.delete() } // 坏缓存 → 全量重下
             }
         }
@@ -275,6 +278,10 @@ internal class GtfsStaticStore(
                     etag = meta.getProperty("etag", "").takeIf { it.isNotBlank() },
                 ),
             )
+        }.onFailure {
+            if (it is CancellationException) {
+                currentCoroutineContext().ensureActive()
+            }
         }.getOrNull()
         when {
             resp == null -> _preparation.value = BackendPreparation.Ready(oldStats ?: "") // 回落缓存
@@ -343,6 +350,9 @@ internal class GtfsStaticStore(
                 zip.close()
             }
         } catch (e: Exception) {
+            if (e is CancellationException) {
+                currentCoroutineContext().ensureActive()
+            }
             // zip 结构损坏(摄入器内部 schema 错误已归一 Parse;此处归一 IO/压缩层)
             lastFailure = TransitError.Parse("静态包不可解析: ${e.message}")
             _preparation.value = BackendPreparation.Failed(lastFailure?.message ?: "数据不可用", retryable = false)
