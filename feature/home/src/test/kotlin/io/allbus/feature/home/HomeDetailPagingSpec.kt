@@ -50,11 +50,36 @@ class HomeDetailPagingSpec {
         val page1 = source.load(LoadParams.Refresh(key = null, loadSize = 5, placeholdersEnabled = false)) as LoadResult.Page
         assertEquals(listOf("s1", "7", "6", "5", "4"), page1.data.mapNotNull { it.refId })
         assertNull(page1.prevKey)
-        assertEquals(1, page1.nextKey)
+        assertEquals(5, page1.nextKey)
 
-        val page2 = source.load(LoadParams.Append(key = 1, loadSize = 5, placeholdersEnabled = false)) as LoadResult.Page
+        val page2 = source.load(LoadParams.Append(key = 5, loadSize = 5, placeholdersEnabled = false)) as LoadResult.Page
         assertEquals(listOf("3", "2", "1"), page2.data.mapNotNull { it.refId })
         assertNull(page2.nextKey)
+    }
+
+    /**
+     * 真实事故回归:Paging 首载 initialLoadSize = 3×pageSize,append 用 pageSize;
+     * 页号 × loadSize 的旧切片会在 append 时重载已载区间 → LazyColumn 重复 key 崩溃。
+     * key = 行偏移后首载/追加区间必须互斥。
+     */
+    @Test
+    fun `append after oversized initial load does not reload loaded rows`() = runTest {
+        var now = 0L
+        val history = HistoryRepository(FakeSearchHistoryDao(), FakeBrowseHistoryDao(), clock = { now })
+        repeat(30) { i ->
+            now = (i + 1).toLong()
+            history.recordBrowseRoute(RouteSummary(RouteId("${i + 1}"), "${i + 1}路"))
+        }
+        val source = HistoryDetailDataSource(history)
+
+        val page1 = source.load(LoadParams.Refresh(key = null, loadSize = 15, placeholdersEnabled = false)) as LoadResult.Page
+        assertEquals(15, page1.data.size)
+        assertEquals(15, page1.nextKey)
+
+        val page2 = source.load(LoadParams.Append(key = page1.nextKey!!, loadSize = 5, placeholdersEnabled = false)) as LoadResult.Page
+        val seen = page1.data.mapNotNull { it.refId }.toSet()
+        assertTrue(seen.intersect(page2.data.mapNotNull { it.refId }.toSet()).isEmpty())
+        assertEquals(20, page2.nextKey)
     }
 
     @Test
@@ -76,11 +101,30 @@ class HomeDetailPagingSpec {
         assertNull(page1.prevKey)
         assertEquals(1, page1.nextKey)
 
-        val page2 = source.load(LoadParams.Append(key = 1, loadSize = 1, placeholdersEnabled = false)) as LoadResult.Page
+        val page2 = source.load(LoadParams.Append(key = page1.nextKey!!, loadSize = 1, placeholdersEnabled = false)) as LoadResult.Page
         assertEquals(listOf("b1"), page2.data.map { it.stopId.raw })
         assertEquals(1, page2.data.single().routeCount)
         assertTrue(page2.data.single().distanceMeters != null)
         assertNull(page2.nextKey)
+    }
+
+    /** 附近详情即事故现场(裸 stopId 作 key):首载 3×pageSize 后 append 不得重叠。 */
+    @Test
+    fun `nearby append after oversized initial load does not reload loaded rows`() = runTest {
+        val backend = FakeBackend(fakeManifest(capabilities = setOf(Capability.STOP_NEARBY)))
+        backend.nearbyHandler = { _, _ ->
+            TransitOutcome.Ok((1..30).map { StopSummary(StopId("b$it"), "站$it") })
+        }
+        val source = NearbyStopDetailDataSource(client(backend), FakeLocationProvider(GeoPoint(31.24, 121.48)))
+
+        val page1 = source.load(LoadParams.Refresh(key = null, loadSize = 15, placeholdersEnabled = false)) as LoadResult.Page
+        assertEquals(15, page1.data.size)
+        assertEquals(15, page1.nextKey)
+
+        val page2 = source.load(LoadParams.Append(key = page1.nextKey!!, loadSize = 5, placeholdersEnabled = false)) as LoadResult.Page
+        val seen = page1.data.map { it.stopId.raw }.toSet()
+        assertTrue(seen.intersect(page2.data.map { it.stopId.raw }.toSet()).isEmpty())
+        assertEquals(20, page2.nextKey)
     }
 
     @Test
@@ -95,7 +139,7 @@ class HomeDetailPagingSpec {
     }
 
     @Test
-    fun `refresh key derives page from anchor`() = runTest {
+    fun `refresh key rounds anchor down to row-offset page boundary`() = runTest {
         val history = HistoryRepository(FakeSearchHistoryDao(), FakeBrowseHistoryDao())
         val source = HistoryDetailDataSource(history)
         val state = PagingState<Int, io.allbus.core.data.HistoryEntry>(
@@ -104,7 +148,7 @@ class HomeDetailPagingSpec {
             config = PagingConfig(pageSize = DETAIL_PAGE_SIZE),
             leadingPlaceholderCount = 0,
         )
-        assertEquals(1, source.getRefreshKey(state))
+        assertEquals(DETAIL_PAGE_SIZE, source.getRefreshKey(state))
     }
 
     private fun client(backend: FakeBackend): TransitClient {

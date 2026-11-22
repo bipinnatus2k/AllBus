@@ -99,7 +99,11 @@ fun NearbyStopDetailScreen(
     AlertConfigSheet(target = alertTarget, onDismiss = { alertTarget = null }, onConfirm = onSaveAlertRule)
 }
 
-/** 附近候选分页源:定位点 → 后端 stop_nearby(距离升序)按页切片;未定位/后端不支持 → 空页。 */
+/**
+ * 附近候选分页源:定位点 → 后端 stop_nearby(距离升序)按行偏移切片;未定位/后端不支持 → 空页。
+ * key = 行偏移(非页号):Paging 首载 initialLoadSize = 3×pageSize 而 append 用 pageSize,
+ * 页号 × loadSize 会在 append 时重载已载区间 → LazyColumn 重复 key 崩溃(真实事故)。
+ */
 class NearbyStopDetailDataSource(
     private val client: TransitClient,
     private val location: LocationProvider,
@@ -107,19 +111,19 @@ class NearbyStopDetailDataSource(
 
     override suspend fun load(params: LoadParams<Int>): LoadResult<Int, NearbyCandidate> =
         try {
-            val page = params.key ?: 0
+            val from = params.key ?: 0
             val origin = location.lastKnownLocation()
             val candidates = if (origin == null) {
                 emptyList()
             } else {
                 client.stopNearby(origin).getOrNull().orEmpty().map { it.toCandidate(origin) }
             }
-            val from = page * params.loadSize
             val data = candidates.drop(from).take(params.loadSize)
+            val next = from + data.size
             LoadResult.Page(
                 data = data,
-                prevKey = if (page == 0) null else page - 1,
-                nextKey = if (from + data.size >= candidates.size) null else page + 1,
+                prevKey = (from - params.loadSize).takeIf { it >= 0 },
+                nextKey = if (next >= candidates.size) null else next,
             )
         } catch (e: CancellationException) {
             throw e
@@ -127,8 +131,9 @@ class NearbyStopDetailDataSource(
             LoadResult.Error(e)
         }
 
+    /** 刷新锚点向下取整到页界:与 append/prepend 的 pageSize 分块对齐,prepend 不重叠。 */
     override fun getRefreshKey(state: PagingState<Int, NearbyCandidate>): Int? =
-        state.anchorPosition?.let { anchor -> (anchor / PAGE_SIZE).coerceAtLeast(0) }
+        state.anchorPosition?.let { anchor -> (anchor / PAGE_SIZE) * PAGE_SIZE }
 
     private fun StopSummary.toCandidate(origin: GeoPoint) = NearbyCandidate(
         stopId = id,

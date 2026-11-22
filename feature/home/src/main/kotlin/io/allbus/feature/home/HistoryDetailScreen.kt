@@ -86,19 +86,23 @@ fun HistoryDetailScreen(
     AlertConfigSheet(target = alertTarget, onDismiss = { alertTarget = null }, onConfirm = onSaveAlertRule)
 }
 
-/** 浏览历史分页源:线路+站点混排,DAO LIMIT/OFFSET 取页(ts 降序)。 */
+/**
+ * 浏览历史分页源:线路+站点混排,DAO LIMIT/OFFSET 取页(ts 降序)。
+ * key = 行偏移(非页号):Paging 首载 initialLoadSize = 3×pageSize 而 append 用 pageSize,
+ * 页号 × loadSize 会在 append 时重载已载区间 → LazyColumn 重复 key 崩溃(真实事故)。
+ */
 class HistoryDetailDataSource(
     private val history: HistoryRepository,
 ) : PagingSource<Int, HistoryEntry>() {
 
     override suspend fun load(params: LoadParams<Int>): LoadResult<Int, HistoryEntry> =
         try {
-            val page = params.key ?: 0
-            val entries = history.browsePage(params.loadSize, page * params.loadSize)
+            val from = params.key ?: 0
+            val entries = history.browsePage(params.loadSize, from)
             LoadResult.Page(
                 data = entries,
-                prevKey = if (page == 0) null else page - 1,
-                nextKey = if (entries.size < params.loadSize) null else page + 1,
+                prevKey = (from - params.loadSize).takeIf { it >= 0 },
+                nextKey = if (entries.size < params.loadSize) null else from + entries.size,
             )
         } catch (e: CancellationException) {
             throw e
@@ -106,8 +110,9 @@ class HistoryDetailDataSource(
             LoadResult.Error(e)
         }
 
+    /** 刷新锚点向下取整到页界:与 append/prepend 的 pageSize 分块对齐,prepend 不重叠。 */
     override fun getRefreshKey(state: PagingState<Int, HistoryEntry>): Int? =
-        state.anchorPosition?.let { anchor -> (anchor / PAGE_SIZE).coerceAtLeast(0) }
+        state.anchorPosition?.let { anchor -> (anchor / PAGE_SIZE) * PAGE_SIZE }
 
     private companion object {
         const val PAGE_SIZE = DETAIL_PAGE_SIZE

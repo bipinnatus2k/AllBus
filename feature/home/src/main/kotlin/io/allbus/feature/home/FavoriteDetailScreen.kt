@@ -101,21 +101,25 @@ fun FavoriteDetailScreen(
     AlertConfigSheet(target = alertTarget, onDismiss = { alertTarget = null }, onConfirm = onSaveAlertRule)
 }
 
-/** 收藏分页源:全量收藏(ts 降序)内存切片;PAGE_SIZE 与三详情屏对齐。 */
+/**
+ * 收藏分页源:全量收藏(ts 降序)内存切片;PAGE_SIZE 与三详情屏对齐。
+ * key = 行偏移(非页号):Paging 首载 initialLoadSize = 3×pageSize 而 append 用 pageSize,
+ * 页号 × loadSize 会在 append 时重载已载区间 → LazyColumn 重复 key 崩溃(真实事故)。
+ */
 class FavoriteDetailDataSource(
     private val favorites: FavoriteRepository,
 ) : PagingSource<Int, FavoriteEntry>() {
 
     override suspend fun load(params: LoadParams<Int>): LoadResult<Int, FavoriteEntry> =
         try {
-            val page = params.key ?: 0
+            val from = params.key ?: 0
             val all = favorites.allFavorites().first()
-            val from = page * params.loadSize
             val entries = all.drop(from).take(params.loadSize)
+            val next = from + entries.size
             LoadResult.Page(
                 data = entries,
-                prevKey = if (page == 0) null else page - 1,
-                nextKey = if (from + entries.size >= all.size) null else page + 1,
+                prevKey = (from - params.loadSize).takeIf { it >= 0 },
+                nextKey = if (next >= all.size) null else next,
             )
         } catch (e: CancellationException) {
             throw e
@@ -123,8 +127,9 @@ class FavoriteDetailDataSource(
             LoadResult.Error(e)
         }
 
+    /** 刷新锚点向下取整到页界:与 append/prepend 的 pageSize 分块对齐,prepend 不重叠。 */
     override fun getRefreshKey(state: PagingState<Int, FavoriteEntry>): Int? =
-        state.anchorPosition?.let { anchor -> (anchor / PAGE_SIZE).coerceAtLeast(0) }
+        state.anchorPosition?.let { anchor -> (anchor / PAGE_SIZE) * PAGE_SIZE }
 
     private companion object {
         const val PAGE_SIZE = DETAIL_PAGE_SIZE
