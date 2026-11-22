@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
@@ -51,7 +52,10 @@ data class StopRowRef(
     val stopName: String,
 )
 
-/** 线路行渲染所需数据:线路详情(方向/终点/首末班)+ 提醒规则 + 参照站到站合并后的快照。 */
+/**
+ * 线路行静态信息:线路详情(方向/终点/首末班)+ 提醒规则 + 参照站名。
+ * 与网络状态无关 —— 名称来自收集者自己的 ref,详情加载后只是补齐,UI 不做 loading 分支。
+ */
 data class RouteRowState(
     val key: String,
     val routeId: RouteId,
@@ -61,11 +65,22 @@ data class RouteRowState(
     val headsign: String? = null,
     val stops: List<StopOnRoute> = emptyList(),
     val hasClock: Boolean = false,
-    val arrival: Arrival? = null,
     val firstBus: LocalTime? = null,
     val lastBus: LocalTime? = null,
-    val loading: Boolean = true,
 )
+
+/**
+ * 行实时子状态(实时槽的渲染输入,与静态信息分离):
+ * [Loading] 静默不占位(列表级 loading 表现由各列表决定);[Ready] 且 arrival=null → 「暂无实时」。
+ */
+sealed interface RowRealtime {
+    data object Loading : RowRealtime
+
+    data class Ready(
+        val routeName: String? = null,
+        val arrival: Arrival? = null,
+    ) : RowRealtime
+}
 
 /** 站点行里的单条线路(到站列表 + 该线路在本站是否已设提醒)。 */
 data class StopArrivalRow(
@@ -186,13 +201,26 @@ class TransitRowRepository(
     private val rules: Flow<List<AlertRuleEntity>> =
         alertRules.all().shareIn(scope, SharingStarted.WhileSubscribed(stopTimeoutMs), replay = 1)
 
-    fun routeRow(ref: RouteRowRef): Flow<RouteRowState> = combine(
+    /**
+     * 线路行静态部件:详情(方向/首末班/参照站名)+ 提醒规则。
+     * 与实时到站拆成两条流:静态变化稀有,实时刷新只重组到站槽位。
+     */
+    fun routeRowStatic(ref: RouteRowRef): Flow<RouteRowState> = combine(
         pooledDetail(ref.routeId),
         rules,
-        ref.refStopId?.let { pooledArrivals(it, ref.routeId) } ?: flowOf(null),
-    ) { detail, alertList, realtime ->
-        buildRouteRow(ref, detail, alertList, realtime)
+    ) { detail, alertList ->
+        buildRouteRow(ref, detail, alertList)
     }
+
+    /** 线路行实时部件:参照站到站(方向过滤取首条);无参照站直接空 Ready(暂无实时),不发拉取。 */
+    fun routeRowRealtime(ref: RouteRowRef): Flow<RowRealtime> =
+        (ref.refStopId?.let { pooledArrivals(it, ref.routeId) } ?: flowOf(null))
+            .map { realtime ->
+                when {
+                    realtime is Realtime.Loading -> RowRealtime.Loading
+                    else -> RowRealtime.Ready(arrival = matchedArrival(ref, realtime))
+                }
+            }
 
     fun stopRow(ref: StopRowRef): Flow<StopRowState> = combine(
         pooledArrivals(ref.stopId, routeId = null),
@@ -200,6 +228,17 @@ class TransitRowRepository(
     ) { realtime, alertList ->
         buildStopRow(ref, realtime, alertList)
     }
+
+    /** 站点行实时部件(收藏/历史里的站点条目):首条线路名 + 首条到站。 */
+    fun stopRowRealtime(ref: StopRowRef): Flow<RowRealtime> =
+        pooledArrivals(ref.stopId, routeId = null).map { realtime ->
+            when (realtime) {
+                is Realtime.Loading -> RowRealtime.Loading
+                else -> realtime.dataOrNull?.routes?.firstOrNull()?.let { route ->
+                    RowRealtime.Ready(routeName = route.route.name, arrival = route.arrivals.firstOrNull())
+                } ?: RowRealtime.Ready()
+            }
+        }
 
     /** 先发 loading 快照(线路名立即可见),再发详情结果;失败时保持静态信息降级。 */
     private fun detailFlow(routeId: RouteId): Flow<TransitOutcome<RouteDetail>?> = flow {
@@ -237,7 +276,6 @@ class TransitRowRepository(
         ref: RouteRowRef,
         detail: TransitOutcome<RouteDetail>?,
         rules: List<AlertRuleEntity>,
-        realtime: Realtime<StopArrivals>?,
     ): RouteRowState {
         val routeDetail = (detail as? TransitOutcome.Ok)?.value
         val direction = routeDetail?.let { d ->
@@ -249,13 +287,6 @@ class TransitRowRepository(
                     ?.flatMap { it.stops.asSequence() }
                     ?.firstOrNull { it.stopId == stopId }
         }
-        val arrival = realtime?.dataOrNull?.routes
-            ?.firstOrNull { route ->
-                route.route.id == ref.routeId &&
-                    (ref.refDirectionId == null || route.directionId == ref.refDirectionId)
-            }
-            ?.arrivals
-            ?.firstOrNull()
         return RouteRowState(
             key = ref.key,
             routeId = ref.routeId,
@@ -265,12 +296,20 @@ class TransitRowRepository(
             headsign = direction?.headsign ?: direction?.stops?.lastOrNull()?.name,
             stops = direction?.stops.orEmpty(),
             hasClock = rules.hasClock(ref),
-            arrival = arrival,
             firstBus = direction?.firstBus,
             lastBus = direction?.lastBus,
-            loading = detail == null,
         )
     }
+
+    /** 参照站 + 方向过滤的首条到站(实时部件专用;静态部件不碰到站上游;null 上游 → 无到站)。 */
+    private fun matchedArrival(ref: RouteRowRef, realtime: Realtime<StopArrivals>?): Arrival? =
+        realtime?.dataOrNull?.routes
+            ?.firstOrNull { route ->
+                route.route.id == ref.routeId &&
+                    (ref.refDirectionId == null || route.directionId == ref.refDirectionId)
+            }
+            ?.arrivals
+            ?.firstOrNull()
 
     private fun buildStopRow(
         ref: StopRowRef,

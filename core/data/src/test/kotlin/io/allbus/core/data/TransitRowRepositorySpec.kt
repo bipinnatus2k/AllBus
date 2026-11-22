@@ -39,11 +39,11 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 行数据门面:线路详情/参照站/提醒规则/实时到站合并,及站点行的逐线路提醒归属。 */
+/** 行数据门面:线路行静态/实时两路拆分、站点行的逐线路提醒归属与实时部件。 */
 class TransitRowRepositorySpec {
 
     @Test
-    fun `route row merges detail ref stop and direction filtered arrival`() = runTest {
+    fun `route row static merges detail ref stop and clock`() = runTest {
         val backend = FakeBackend(
             fakeManifest(capabilities = setOf(Capability.ROUTE_DETAIL, Capability.STOP_ARRIVALS)),
         )
@@ -54,7 +54,7 @@ class TransitRowRepositorySpec {
         }
         val repo = TransitRowRepository(client(backend), rules, backgroundScope)
 
-        repo.routeRow(
+        repo.routeRowStatic(
             RouteRowRef(
                 key = "history:route:1",
                 routeId = RouteId("1"),
@@ -63,17 +63,39 @@ class TransitRowRepositorySpec {
                 refDirectionId = DirectionId("0"),
             ),
         ).test {
-            val row = awaitUntil { !it.loading && it.arrival != null }
+            val row = awaitUntil { it.headsign != null }
             assertEquals("history:route:1", row.key)
             assertEquals("站1", row.refStopName)
             assertEquals("终点A", row.headsign)
             assertEquals(LocalTime.of(6, 0), row.firstBus)
             assertEquals(LocalTime.of(22, 0), row.lastBus)
             assertEquals(2, row.stops.size)
-            // 按参照方向 0 过滤:取 9 分钟那班,不取方向 1 的 3 分钟
-            assertEquals(Eta.In(9), row.arrival?.eta)
-            assertEquals(5, row.arrival?.stopsAway)
             assertTrue(row.hasClock)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `route row realtime filters arrival by reference direction`() = runTest {
+        val backend = FakeBackend(
+            fakeManifest(capabilities = setOf(Capability.ROUTE_DETAIL, Capability.STOP_ARRIVALS)),
+        )
+        backend.arrivalsHandler = { _, routeId, _ -> TransitOutcome.Ok(arrivals(routeId ?: RouteId("1"))) }
+        val repo = TransitRowRepository(client(backend), FakeAlertRuleDao(), backgroundScope)
+
+        repo.routeRowRealtime(
+            RouteRowRef(
+                key = "history:route:1",
+                routeId = RouteId("1"),
+                routeName = "1路",
+                refStopId = StopId("s1"),
+                refDirectionId = DirectionId("0"),
+            ),
+        ).test {
+            val ready = awaitUntil { it is RowRealtime.Ready && it.arrival != null } as RowRealtime.Ready
+            // 按参照方向 0 过滤:取 9 分钟那班,不取方向 1 的 3 分钟
+            assertEquals(Eta.In(9), ready.arrival?.eta)
+            assertEquals(5, ready.arrival?.stopsAway)
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -87,16 +109,34 @@ class TransitRowRepositorySpec {
         }
         val repo = TransitRowRepository(client(backend), rules, backgroundScope)
 
-        repo.routeRow(RouteRowRef("history:route:1", RouteId("1"), "1路")).test {
-            val row = awaitUntil { !it.loading }
+        val ref = RouteRowRef("history:route:1", RouteId("1"), "1路")
+        repo.routeRowStatic(ref).test {
+            val row = awaitUntil { it.headsign != null }
             assertNull(row.refStopName)
-            assertNull(row.arrival)
             assertTrue(row.hasClock)
             assertEquals("终点A", row.headsign)
             cancelAndIgnoreRemainingEvents()
         }
-        // 无参照站 → 不发起站点到站轮询
+        // 无参照站 → 实时流直接空 Ready,不发起站点到站轮询
+        repo.routeRowRealtime(ref).test {
+            assertEquals(RowRealtime.Ready(), awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
         assertEquals(0, backend.arrivalsCalls)
+    }
+
+    @Test
+    fun `stop row realtime yields first route name and arrival`() = runTest {
+        val backend = FakeBackend(fakeManifest(capabilities = setOf(Capability.STOP_ARRIVALS)))
+        backend.arrivalsHandler = { _, _, _ -> TransitOutcome.Ok(arrivals(RouteId("1"))) }
+        val repo = TransitRowRepository(client(backend), FakeAlertRuleDao(), backgroundScope)
+
+        repo.stopRowRealtime(StopRowRef("favorite:stop:s1", StopId("s1"), "中心站")).test {
+            val ready = awaitUntil { it is RowRealtime.Ready && it.arrival != null } as RowRealtime.Ready
+            assertEquals("1路", ready.routeName)
+            assertEquals(Eta.In(9), ready.arrival?.eta)
+            cancelAndIgnoreRemainingEvents()
+        }
     }
 
     @Test
@@ -223,16 +263,15 @@ class TransitRowRepositorySpec {
         val repo = TransitRowRepository(client(backend), FakeAlertRuleDao(), backgroundScope, clock)
 
         val ref = RouteRowRef("history:route:1", RouteId("1"), "1路")
-        val job = launch { repo.routeRow(ref).collect { } }
+        val job = launch { repo.routeRowStatic(ref).collect { } }
         runCurrent()
         job.cancel()
         runCurrent()
         advanceTimeBy(3_000.milliseconds)
         clock.advance(5_000)
 
-        repo.routeRow(ref).test {
+        repo.routeRowStatic(ref).test {
             val first = awaitItem()
-            assertFalse(first.loading)
             assertEquals("终点A", first.headsign)
             cancelAndIgnoreRemainingEvents()
         }
