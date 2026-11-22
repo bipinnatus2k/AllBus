@@ -1,8 +1,11 @@
 package io.allbus.core.designsystem.semantic
 
-import androidx.compose.foundation.background
+import android.content.res.Configuration
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -13,10 +16,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import io.allbus.core.designsystem.R
+import io.allbus.core.designsystem.theme.AllBusTheme
 import io.allbus.core.model.Eta
 import io.allbus.core.model.Occupancy
+import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -58,7 +64,7 @@ private val scheduledFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern(
 
 /**
  * 到站角标:按 [arrivalBadgeSpec] 语义渲染。
- * In → 倒计时(琥珀容器);AtStop → 「即将进站」高亮;Scheduled → 时刻;
+ * In → 倒计时(琥珀高亮);AtStop → 「即将进站」高亮;Scheduled → 时刻;
  * Text → 厂商文案原样;Unknown → 「N 站外」/「—」。
  */
 @Composable
@@ -70,7 +76,6 @@ fun ArrivalBadge(
     val spec = arrivalBadgeSpec(eta, stopsAway)
     val scheme = MaterialTheme.colorScheme
     val highlight: Boolean = spec is ArrivalBadgeSpec.Minutes || spec is ArrivalBadgeSpec.AtStop
-    val bg: Color = if (highlight) scheme.secondaryContainer else scheme.surfaceVariant
     val fg: Color = if (highlight) scheme.onSecondaryContainer else scheme.onSurfaceVariant
     val text = when (spec) {
         is ArrivalBadgeSpec.Minutes -> stringResource(R.string.arrival_badge_minutes, spec.minutes)
@@ -84,12 +89,32 @@ fun ArrivalBadge(
     Text(
         text = text,
         modifier = modifier
-            .background(bg, MaterialTheme.shapes.small)
-            .padding(horizontal = 8.dp, vertical = 4.dp)
             .testTag("arrival/badge")
             .semantics { contentDescription = "$cd $text" },
-        style = MaterialTheme.typography.labelMedium,
+        style = MaterialTheme.typography.bodyMedium,
         fontWeight = FontWeight.SemiBold,
         color = fg,
     )
+}
+
+/** 到站角标六种语义各一枚:倒计时高亮 / 即将进站 / 时刻 / 厂商文案 / N 站外 / 无信息。 */
+@Preview(showBackground = true)
+@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun ArrivalBadgePreview() {
+    AllBusTheme(isDynamicColor = false) {
+        Surface {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ArrivalBadge(Eta.In(3))
+                ArrivalBadge(Eta.AtStop)
+                ArrivalBadge(Eta.Scheduled(Instant.parse("2026-11-22T07:30:00Z")))
+                ArrivalBadge(Eta.Text("末班车 22:30"))
+                ArrivalBadge(Eta.Unknown, stopsAway = 5)
+                ArrivalBadge(Eta.Unknown)
+            }
+        }
+    }
 }
