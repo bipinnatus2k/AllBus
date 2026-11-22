@@ -79,8 +79,7 @@ import io.allbus.core.backend.BackendPreparation
 import io.allbus.core.backend.BackendState
 import io.allbus.core.backend.SettingKind
 import io.allbus.core.backend.SettingSpec
-import io.allbus.core.component.layout.ProvideTopBarConfig
-import io.allbus.core.component.layout.TopBarConfig
+import io.allbus.core.component.layout.AppScaffold
 import io.allbus.core.database.AlertRuleEntity
 
 /** 设置分类: 窄窗口为入口页, 宽窗口为主面板列表。 */
@@ -201,81 +200,86 @@ fun SettingsScreen(
     } else {
         null
     }
-    ProvideTopBarConfig(TopBarConfig(title = topBarTitle, navigationIcon = navIcon))
-
-    Box(modifier.fillMaxSize()) {
-        SupportingPaneScaffold(
-            directive = directive,
-            value = scaffoldValue,
-            mainPane = {
-                AnimatedPane(modifier = Modifier.preferredWidth(MAIN_PANE_WIDTH_PROPORTION)) {
-                    SettingsCategoriesPane(
-                        selected = selected,
-                        onSelect = { section = it },
-                        onOpenAbout = onNavigateToAbout,
-                    )
-                }
-            },
-            supportingPane = {
-                AnimatedPane(modifier = Modifier.preferredWidth(SUPPORTING_PANE_WIDTH_PROPORTION)) {
-                    Column(Modifier.fillMaxSize()) {
-                        // 双栏时顶栏只写「设置」,子页在此自报标题;单栏由顶栏承担。
-                        if (selected != null && !mainPaneHidden) {
-                            Text(
-                                text = stringResource(selected.titleRes),
-                                style = MaterialTheme.typography.titleLarge,
-                                modifier = Modifier.padding(
-                                    start = 16.dp,
-                                    top = 12.dp,
-                                    end = 16.dp,
-                                    bottom = 4.dp,
-                                ),
-                            )
-                        }
-                        Box(Modifier.weight(1f).fillMaxWidth()) {
-                            when (selected) {
-                                null -> SettingsSectionPlaceholder()
-                                SettingsSection.Backends -> BackendsPane(
-                                    backends = state.backends,
-                                    activeId = state.activeId,
-                                    configs = state.configs,
-                                    onActivate = viewModel::activate,
-                                    onSaveConfig = viewModel::saveConfig,
-                                    onRetry = viewModel::reloadBackends,
+    // 统一顶栏(Scaffold 移入屏内):单栏子页态显示子页标题 + 返回,双栏只显示「设置」。
+    AppScaffold(
+        modifier = modifier,
+        title = topBarTitle,
+        navigationIcon = { navIcon?.invoke() },
+    ) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding)) {
+            SupportingPaneScaffold(
+                directive = directive,
+                value = scaffoldValue,
+                mainPane = {
+                    AnimatedPane(modifier = Modifier.preferredWidth(MAIN_PANE_WIDTH_PROPORTION)) {
+                        SettingsCategoriesPane(
+                            selected = selected,
+                            onSelect = { section = it },
+                            onOpenAbout = onNavigateToAbout,
+                        )
+                    }
+                },
+                supportingPane = {
+                    AnimatedPane(modifier = Modifier.preferredWidth(SUPPORTING_PANE_WIDTH_PROPORTION)) {
+                        Column(Modifier.fillMaxSize()) {
+                            // 双栏时顶栏只写「设置」,子页在此自报标题;单栏由顶栏承担。
+                            if (selected != null && !mainPaneHidden) {
+                                Text(
+                                    text = stringResource(selected.titleRes),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    modifier = Modifier.padding(
+                                        start = 16.dp,
+                                        top = 12.dp,
+                                        end = 16.dp,
+                                        bottom = 4.dp,
+                                    ),
                                 )
-                                SettingsSection.Plugins -> PluginsPane(
-                                    pluginToggles = state.pluginToggles,
-                                    onEnabledChange = viewModel::setPluginEnabled,
-                                    onInstallClick = {
-                                        installPluginLauncher.launch(
-                                            arrayOf(
-                                                "application/zip",
-                                                "application/x-zip-compressed",
-                                                "application/octet-stream",
-                                                "*/*",
-                                            ),
-                                        )
-                                    },
-                                )
-                                SettingsSection.Alerts -> AlertsPane(
-                                    rules = state.alertRules,
-                                    onAdd = { stopId, routeId, lead ->
-                                        requestNotificationsIfNeeded()
-                                        viewModel.addAlertRule(stopId, routeId, lead)
-                                    },
-                                    onEnabledChange = viewModel::setAlertEnabled,
-                                    onDelete = viewModel::deleteAlertRule,
-                                )
+                            }
+                            Box(Modifier.weight(1f).fillMaxWidth()) {
+                                when (selected) {
+                                    null -> SettingsSectionPlaceholder()
+                                    SettingsSection.Backends -> BackendsPane(
+                                        backends = state.backends,
+                                        activeId = state.activeId,
+                                        configs = state.configs,
+                                        onActivate = viewModel::activate,
+                                        onSaveConfig = viewModel::saveConfig,
+                                        onRetry = viewModel::reloadBackends,
+                                    )
+                                    SettingsSection.Plugins -> PluginsPane(
+                                        pluginToggles = state.pluginToggles,
+                                        onEnabledChange = viewModel::setPluginEnabled,
+                                        onInstallClick = {
+                                            installPluginLauncher.launch(
+                                                arrayOf(
+                                                    "application/zip",
+                                                    "application/x-zip-compressed",
+                                                    "application/octet-stream",
+                                                    "*/*",
+                                                ),
+                                            )
+                                        },
+                                    )
+                                    SettingsSection.Alerts -> AlertsPane(
+                                        rules = state.alertRules,
+                                        onAdd = { stopId, routeId, lead ->
+                                            requestNotificationsIfNeeded()
+                                            viewModel.addAlertRule(stopId, routeId, lead)
+                                        },
+                                        onEnabledChange = viewModel::setAlertEnabled,
+                                        onDelete = viewModel::deleteAlertRule,
+                                    )
+                                }
                             }
                         }
                     }
-                }
-            },
-        )
-        SnackbarHost(
-            hostState = snackbarHostState,
-            modifier = Modifier.align(Alignment.BottomCenter),
-        )
+                },
+            )
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
     }
 }
 

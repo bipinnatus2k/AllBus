@@ -13,7 +13,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import io.allbus.core.designsystem.theme.AllBusTheme
 
-/** 首页自带大标题折叠栏:随内容滚动收起,替代宿主 ContextualTopAppBar(Home 屏隐藏顶栏)。 */
+/** 首页自带大标题折叠栏:随内容滚动收起(Home 屏 Scaffold 顶栏)。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeTopCollapseBar(

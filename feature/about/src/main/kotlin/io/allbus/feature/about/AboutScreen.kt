@@ -28,8 +28,7 @@ import com.mikepenz.aboutlibraries.Libs
 import com.mikepenz.aboutlibraries.entity.Library
 import com.mikepenz.aboutlibraries.util.withContext
 import io.allbus.core.component.image.AppIcon
-import io.allbus.core.component.layout.ProvideTopBarConfig
-import io.allbus.core.component.layout.TopBarConfig
+import io.allbus.core.component.layout.AppScaffold
 import io.allbus.core.component.text.CopiableText
 import io.allbus.core.component.util.PackageUtils
 import kotlinx.coroutines.Dispatchers
@@ -51,83 +50,84 @@ fun AboutScreen(
     val versionText = remember(context) {
         "Version ${PackageUtils.getVersionName(context)}(${PackageUtils.getLongVersionCode(context)})"
     }
-    ProvideTopBarConfig(
-        TopBarConfig(
-            title = title,
-            navigationIcon = {
-                IconButton(onClick = onNavigateUp) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
-                }
-            },
-        ),
-    )
     val libraries by produceState<List<Library>>(initialValue = emptyList()) {
         value = withContext(Dispatchers.IO) {
             runCatching { Libs.Builder().withContext(context).build().libraries }.getOrDefault(emptyList())
         }
     }
-    LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        item {
-            AppIcon(
-                packageName = context.applicationContext.packageName,
-                contentDescription = stringResource(R.string.about_app),
-            )
-            Text(
-                stringResource(R.string.about_app),
-                style = MaterialTheme.typography.headlineMedium,
-                modifier = Modifier.padding(top = 16.dp),
-            )
-            CopiableText(
-                text = versionText,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 5.dp),
-            )
-        }
-        item {
-            Text(
-                stringResource(R.string.about_description),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(vertical = 8.dp),
-            )
-            Text(
-                stringResource(R.string.about_license),
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(top = 16.dp, bottom = 8.dp),
-            )
-        }
-        item {
-            Text(
-                stringResource(R.string.about_open_source),
-                style = MaterialTheme.typography.titleMedium,
-                textAlign = TextAlign.Left,
-                modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
-            )
-        }
-        items(libraries, key = { it.uniqueId }, contentType = { "library" }) { library ->
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 6.dp)
-                    .testTag("about/library"),
-            ) {
-                Text(library.name, style = MaterialTheme.typography.bodyLarge)
-                val meta = listOfNotNull(
-                    library.artifactVersion,
-                    library.licenses.firstOrNull()?.name,
-                ).joinToString(" · ")
-                if (meta.isNotBlank()) {
-                    Text(
-                        meta,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+    AppScaffold(
+        modifier = modifier,
+        title = title,
+        navigationIcon = {
+            IconButton(onClick = onNavigateUp) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
+            }
+        },
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(horizontal = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            item {
+                AppIcon(
+                    packageName = context.applicationContext.packageName,
+                    contentDescription = stringResource(R.string.about_app),
+                )
+                Text(
+                    stringResource(R.string.about_app),
+                    style = MaterialTheme.typography.headlineMedium,
+                    modifier = Modifier.padding(top = 16.dp),
+                )
+                CopiableText(
+                    text = versionText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 5.dp),
+                )
+            }
+            item {
+                Text(
+                    stringResource(R.string.about_description),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+                Text(
+                    stringResource(R.string.about_license),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(top = 16.dp, bottom = 8.dp),
+                )
+            }
+            item {
+                Text(
+                    stringResource(R.string.about_open_source),
+                    style = MaterialTheme.typography.titleMedium,
+                    textAlign = TextAlign.Left,
+                    modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+                )
+            }
+            items(libraries, key = { it.uniqueId }, contentType = { "library" }) { library ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 6.dp)
+                        .testTag("about/library"),
+                ) {
+                    Text(library.name, style = MaterialTheme.typography.bodyLarge)
+                    val meta = listOfNotNull(
+                        library.artifactVersion,
+                        library.licenses.firstOrNull()?.name,
+                    ).joinToString(" · ")
+                    if (meta.isNotBlank()) {
+                        Text(
+                            meta,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }

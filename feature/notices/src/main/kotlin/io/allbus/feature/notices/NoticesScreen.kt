@@ -18,55 +18,55 @@ import androidx.compose.ui.unit.dp
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemContentType
 import androidx.paging.compose.itemKey
-import io.allbus.core.component.layout.ProvideTopBarConfig
-import io.allbus.core.component.layout.TopBarConfig
+import io.allbus.core.component.layout.AppScaffold
 import io.allbus.core.designsystem.semantic.errorText
 import io.allbus.core.model.TransitError
 
-/** 公告屏:Paging3 + ExpandableCard 简化为 Card 列表。 */
+/** 公告屏:Paging3 + ExpandableCard 简化为 Card 列表;统一顶栏(Scaffold 移入屏内)。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NoticesScreen(
     viewModel: NoticesViewModel,
     modifier: Modifier = Modifier,
 ) {
-    ProvideTopBarConfig(TopBarConfig(title = stringResource(R.string.notices_title)))
     val items = viewModel.notices.collectAsLazyPagingItems()
-    Column(modifier.fillMaxSize()) {
-        when (val error = items.loadState.refresh) {
-            is androidx.paging.LoadState.Error -> Text(
-                errorText((error.error as? TransitError) ?: TransitError.Network()),
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(16.dp),
-            )
-            androidx.paging.LoadState.Loading -> Text(
-                stringResource(R.string.notices_loading),
-                modifier = Modifier.padding(16.dp),
-            )
-            else -> Unit
-        }
-        LazyColumn(Modifier.fillMaxSize()) {
-            items(
-                count = items.itemCount,
-                key = items.itemKey { it.id },
-                contentType = items.itemContentType { "notice" },
-            ) { index ->
-                val notice = items[index] ?: return@items
-                Card(
-                    Modifier.fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
-                        .testTag("notice/${notice.id}"),
-                ) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text(
-                            (if (notice.pinned) "📌 " else "") + notice.title,
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        Text(
-                            notice.body,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+    AppScaffold(modifier = modifier, title = stringResource(R.string.notices_title)) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            when (val error = items.loadState.refresh) {
+                is androidx.paging.LoadState.Error -> Text(
+                    errorText((error.error as? TransitError) ?: TransitError.Network()),
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(16.dp),
+                )
+                androidx.paging.LoadState.Loading -> Text(
+                    stringResource(R.string.notices_loading),
+                    modifier = Modifier.padding(16.dp),
+                )
+                else -> Unit
+            }
+            LazyColumn(Modifier.fillMaxSize()) {
+                items(
+                    count = items.itemCount,
+                    key = items.itemKey { it.id },
+                    contentType = items.itemContentType { "notice" },
+                ) { index ->
+                    val notice = items[index] ?: return@items
+                    Card(
+                        Modifier.fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                            .testTag("notice/${notice.id}"),
+                    ) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text(
+                                (if (notice.pinned) "📌 " else "") + notice.title,
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            Text(
+                                notice.body,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }

@@ -1,7 +1,5 @@
 package io.allbus.feature.home
 
-import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -46,13 +44,11 @@ data class NearbyCandidate(
 
 /**
  * 附近站点详情:候选按距离升序分页,每站一卡(标题行→站点详情)。
- * 分页未就绪前先渲染主页预览种子(同 key 同布局,过渡首帧无位移);
+ * 分页未就绪前先渲染主页预览种子(同 key 同布局,首帧无跳变);
  * 卡内每条线路与主页共用同一 [NearbyStopCard](带上车提醒),整卡经行池续上主页已热的数据。
  */
 @Composable
 fun NearbyStopDetailScreen(
-    sharedTransitionScope: SharedTransitionScope,
-    animatedVisibilityScope: AnimatedVisibilityScope,
     onNavigateRoute: (String) -> Unit,
     onNavigateStop: (String) -> Unit,
     onSaveAlertRule: suspend (StopId, RouteId, Int) -> Unit,
@@ -66,8 +62,6 @@ fun NearbyStopDetailScreen(
     val emptyText = stringResource(HomePanel.NEARBY.emptyRes)
     HomeDetailScaffold(
         panel = HomePanel.NEARBY,
-        sharedTransitionScope = sharedTransitionScope,
-        animatedVisibilityScope = animatedVisibilityScope,
         onNavigateUp = onNavigateUp,
         modifier = modifier,
     ) {

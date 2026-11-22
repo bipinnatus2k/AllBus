@@ -1,10 +1,5 @@
 package io.allbus.feature.routedetail
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,13 +37,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.allbus.core.component.layout.ProvideTopBarConfig
-import io.allbus.core.component.layout.TopBarConfig
+import io.allbus.core.component.layout.AppScaffold
 import io.allbus.core.designsystem.semantic.ErrorState
 import io.allbus.core.designsystem.semantic.RealtimeStateView
 import io.allbus.core.designsystem.semantic.StopTimeline
@@ -97,52 +90,53 @@ fun RouteDetailScreen(
     val name = state.detail?.getOrNull()?.route?.name ?: stringResource(R.string.route_title)
     val currentOnNavigateUp by rememberUpdatedState(onNavigateUp)
     val favorite = state.favorite
-    // 只在标题/收藏态变化时重建:否则每次轮询都会生成新的 lambda 实例,顶栏槽位随之重组。
-    val topBarConfig = remember(name, favorite) {
-        TopBarConfig(
-            title = name,
-            navigationIcon = {
-                IconButton(onClick = currentOnNavigateUp) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
-                }
-            },
-            actions = {
-                IconButton(onClick = viewModel::toggleFavorite) {
-                    Icon(
-                        imageVector = if (favorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                        contentDescription = stringResource(
-                            if (favorite) R.string.route_unfavorite else R.string.route_favorite,
-                        ),
-                    )
-                }
-            },
-        )
-    }
-    ProvideTopBarConfig(topBarConfig)
-    Box(
+    // 屏内自持顶栏(宿主不包 Scaffold);原 ProvideTopBarConfig + 宿主统一顶栏已随架构调整移除。
+    AppScaffold(
         modifier = modifier.fillMaxSize(),
-    ) {
-        when (val detail = state.detail) {
-            is TransitOutcome.Err -> ErrorState(
-                message = errorText(detail.error),
-                onRetry = viewModel::reloadDetail,
-                modifier = Modifier.padding(16.dp),
-            )
+        title = name,
+        navigationIcon = {
+            IconButton(onClick = currentOnNavigateUp) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
+            }
+        },
+        actions = {
+            IconButton(onClick = viewModel::toggleFavorite) {
+                Icon(
+                    imageVector = if (favorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                    contentDescription = stringResource(
+                        if (favorite) R.string.route_unfavorite else R.string.route_favorite,
+                    ),
+                )
+            }
+        },
+    ) { padding ->
+        Box(
+            modifier = Modifier
+                .padding(padding)
+                .fillMaxSize(),
+        ) {
+            when (val detail = state.detail) {
+                is TransitOutcome.Err -> ErrorState(
+                    message = errorText(detail.error),
+                    onRetry = viewModel::reloadDetail,
+                    modifier = Modifier.padding(16.dp),
+                )
 
-            is TransitOutcome.Ok -> RouteDetailContent(
-                detail = detail.value,
-                state = state,
-                arrivals = arrivals,
-                onDirectionSelect = viewModel::switchDirection,
-                onRefresh = viewModel::refresh,
-                onSelectStop = viewModel::selectStop,
-                onToggleFavorite = viewModel::toggleFavorite,
-                onStopClick = onNavigateStop,
-                onPinToWidget = onPinToWidget,
-                onSaveAlertRule = onSaveAlertRule,
-            )
+                is TransitOutcome.Ok -> RouteDetailContent(
+                    detail = detail.value,
+                    state = state,
+                    arrivals = arrivals,
+                    onDirectionSelect = viewModel::switchDirection,
+                    onRefresh = viewModel::refresh,
+                    onSelectStop = viewModel::selectStop,
+                    onToggleFavorite = viewModel::toggleFavorite,
+                    onStopClick = onNavigateStop,
+                    onPinToWidget = onPinToWidget,
+                    onSaveAlertRule = onSaveAlertRule,
+                )
 
-            null -> Unit
+                null -> Unit
+            }
         }
     }
 }
@@ -190,7 +184,7 @@ private fun RouteDetailContent(
                 },
                 onOpenSchedule = { showSchedule = true },
             )
-            AnimatedVisibility(visible = selectedStop != null) {
+            if (selectedStop != null) {
                 FocusCard(
                     stopName = selectedStop?.name.orEmpty(),
                     arrivals = arrivalsForDirection(arrivals, dir),
@@ -294,18 +288,7 @@ private fun RefreshFab(
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // 只在刷新中转动:旋转值在 Draw 阶段读取,不触发重组;空闲时不保留动画时钟。
-    val rotation = remember { Animatable(0f) }
-    LaunchedEffect(refreshing) {
-        if (!refreshing) {
-            rotation.snapTo(0f)
-            return@LaunchedEffect
-        }
-        rotation.animateTo(
-            targetValue = rotation.value + 360f,
-            animationSpec = infiniteRepeatable(tween(durationMillis = 900, easing = LinearEasing)),
-        )
-    }
+    // 原刷新中的图标旋转动画已随性能排查移除,仅保留文案状态切换。
     val text = if (refreshing) {
         stringResource(R.string.route_refreshing)
     } else {
@@ -332,9 +315,7 @@ private fun RefreshFab(
                 imageVector = Icons.Filled.Refresh,
                 contentDescription = stringResource(R.string.route_cd_refresh),
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .size(16.dp)
-                    .graphicsLayer { rotationZ = if (refreshing) rotation.value else 0f },
+                modifier = Modifier.size(16.dp),
             )
             Text(
                 text = text,

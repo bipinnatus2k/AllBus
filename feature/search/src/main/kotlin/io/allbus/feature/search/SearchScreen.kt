@@ -51,8 +51,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEach
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.allbus.core.component.layout.ProvideTopBarConfig
-import io.allbus.core.component.layout.TopBarConfig
+import io.allbus.core.component.layout.AppScaffold
 import io.allbus.core.component.text.QuarkTextField
 import io.allbus.core.data.HistoryEntry
 import io.allbus.core.data.HistoryKind
@@ -64,7 +63,7 @@ import io.allbus.core.model.StopId
 import io.allbus.core.model.StopSummary
 
 /**
- * 搜索屏:防抖过滤目录 + 搜索历史(docs/architecture.md §12)。
+ * 搜索屏:防抖过滤目录 + 搜索历史(docs/architecture.md §12);统一顶栏(Scaffold 移入屏内)。
  */
 @Suppress("LongMethod") // 屏级组合:顶部搜索框 + 历史区 + 结果列表,拆分反而割裂状态
 @Composable
@@ -74,7 +73,6 @@ fun SearchScreen(
     modifier: Modifier = Modifier,
     onNavigateStop: (String) -> Unit = {},
 ) {
-    ProvideTopBarConfig(TopBarConfig(title = stringResource(R.string.search_title)))
     // 事件流只启动一次;回调经 rememberUpdatedState 取最新版本,避免重启收集
     val currentOnNavigateRoute by rememberUpdatedState(onNavigateRoute)
     val currentOnNavigateStop by rememberUpdatedState(onNavigateStop)
@@ -93,115 +91,117 @@ fun SearchScreen(
         if (state.history.isEmpty()) editMode = false
     }
 
-    Column(modifier.fillMaxSize()) {
-        QuarkTextField(
-            value = state.query,
-            onValueChange = viewModel::onQueryChange,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp)
-                .testTag("search/input"),
-            placeholderText = stringResource(R.string.search_hint),
-        )
-        if (state.searching) {
-            LinearProgressIndicator(Modifier.fillMaxWidth())
-        }
+    AppScaffold(modifier = modifier, title = stringResource(R.string.search_title)) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            QuarkTextField(
+                value = state.query,
+                onValueChange = viewModel::onQueryChange,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp)
+                    .testTag("search/input"),
+                placeholderText = stringResource(R.string.search_hint),
+            )
+            if (state.searching) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
 //        state.error?.let { err ->
 //            ErrorState(message = errorText(err), onRetry = null)
 //        }
-        var expanded by rememberSaveable { mutableStateOf(false) }
-        LazyColumn(Modifier.fillMaxSize()) {
-            if (state.query.isEmpty()) {
-                if (state.history.isNotEmpty()) {
-                    item(key = "history_header") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                stringResource(R.string.search_history),
-                                style = MaterialTheme.typography.titleMedium,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (editMode) {
-                                TextButton(onClick = {
-                                    viewModel.clearHistory()
-                                    editMode = false
-                                }) {
-                                    Text(stringResource(R.string.search_delete_all))
-                                }
-                                TextButton(onClick = { editMode = false }) {
-                                    Text(stringResource(R.string.search_done))
-                                }
-                            } else {
-                                if (state.history.size > 4) {
-                                    TextButton(onClick = { expanded = !expanded }) {
-                                        Text(
-                                            stringResource(
-                                                if (expanded) R.string.search_collapse else R.string.search_expand,
-                                            ),
+            var expanded by rememberSaveable { mutableStateOf(false) }
+            LazyColumn(Modifier.fillMaxSize()) {
+                if (state.query.isEmpty()) {
+                    if (state.history.isNotEmpty()) {
+                        item(key = "history_header") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    stringResource(R.string.search_history),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (editMode) {
+                                    TextButton(onClick = {
+                                        viewModel.clearHistory()
+                                        editMode = false
+                                    }) {
+                                        Text(stringResource(R.string.search_delete_all))
+                                    }
+                                    TextButton(onClick = { editMode = false }) {
+                                        Text(stringResource(R.string.search_done))
+                                    }
+                                } else {
+                                    if (state.history.size > 4) {
+                                        TextButton(onClick = { expanded = !expanded }) {
+                                            Text(
+                                                stringResource(
+                                                    if (expanded) R.string.search_collapse else R.string.search_expand,
+                                                ),
+                                            )
+                                        }
+                                    }
+                                    IconButton(onClick = { editMode = true }) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Delete,
+                                            contentDescription = stringResource(R.string.search_delete_all),
+                                            modifier = Modifier.size(18.dp),
                                         )
                                     }
                                 }
-                                IconButton(onClick = { editMode = true }) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Delete,
-                                        contentDescription = stringResource(R.string.search_delete_all),
-                                        modifier = Modifier.size(18.dp),
+                            }
+                        }
+                        item(key = "history_chips") {
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                maxLines = if (expanded || editMode) 10 else 2,
+                            ) {
+                                state.history.fastForEach { entry ->
+                                    HistoryChip(
+                                        entry = entry,
+                                        editMode = editMode,
+                                        onClick = {
+                                            when (entry.kind) {
+                                                HistoryKind.ROUTE -> entry.refId?.let { id ->
+                                                    viewModel.onRouteSelected(RouteSummary(RouteId(id), entry.name))
+                                                }
+
+                                                HistoryKind.STOP -> entry.refId?.let(onNavigateStop)
+                                                HistoryKind.QUERY -> viewModel.onQueryChange(entry.name)
+                                            }
+                                        },
+                                        onLongClick = { editMode = true },
+                                        onDelete = { viewModel.deleteHistory(entry) },
                                     )
                                 }
                             }
                         }
                     }
-                    item(key = "history_chips") {
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            maxLines = if (expanded || editMode) 10 else 2,
-                        ) {
-                            state.history.fastForEach { entry ->
-                                HistoryChip(
-                                    entry = entry,
-                                    editMode = editMode,
-                                    onClick = {
-                                        when (entry.kind) {
-                                            HistoryKind.ROUTE -> entry.refId?.let { id ->
-                                                viewModel.onRouteSelected(RouteSummary(RouteId(id), entry.name))
-                                            }
-
-                                            HistoryKind.STOP -> entry.refId?.let(onNavigateStop)
-                                            HistoryKind.QUERY -> viewModel.onQueryChange(entry.name)
-                                        }
-                                    },
-                                    onLongClick = { editMode = true },
-                                    onDelete = { viewModel.deleteHistory(entry) },
-                                )
-                            }
-                        }
-                    }
                 }
-            }
-            items(
-                state.results,
-                key = { item ->
-                    when (item) {
-                        is SearchResultItem.Route -> "route:${item.summary.id.raw}"
-                        is SearchResultItem.Stop -> "stop:${item.summary.id.raw}"
-                    }
-                },
-                contentType = { item ->
-                    when (item) {
-                        is SearchResultItem.Route -> "route"
-                        is SearchResultItem.Stop -> "stop"
-                    }
-                },
-            ) { item ->
-                SearchListItem(
-                    item = item,
-                    onNavigateRoute = viewModel::onRouteSelected,
-                    onNavigateStop = viewModel::onStopSelected,
-                )
+                items(
+                    state.results,
+                    key = { item ->
+                        when (item) {
+                            is SearchResultItem.Route -> "route:${item.summary.id.raw}"
+                            is SearchResultItem.Stop -> "stop:${item.summary.id.raw}"
+                        }
+                    },
+                    contentType = { item ->
+                        when (item) {
+                            is SearchResultItem.Route -> "route"
+                            is SearchResultItem.Stop -> "stop"
+                        }
+                    },
+                ) { item ->
+                    SearchListItem(
+                        item = item,
+                        onNavigateRoute = viewModel::onRouteSelected,
+                        onNavigateStop = viewModel::onStopSelected,
+                    )
+                }
             }
         }
     }

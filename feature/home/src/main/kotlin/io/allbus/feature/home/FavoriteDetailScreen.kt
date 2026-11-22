@@ -1,7 +1,5 @@
 package io.allbus.feature.home
 
-import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,13 +38,11 @@ import kotlinx.coroutines.flow.first
 
 /**
  * 收藏详情:静态「全部收藏」头(协议无 provider/city 字段,不做伪筛选)+ 分页行。
- * 分页未就绪前先渲染主页预览种子(同 key 同布局,过渡首帧无位移);
+ * 分页未就绪前先渲染主页预览种子(同 key 同布局,首帧无跳变);
  * 行静态信息与主页同源,实时尾槽独立刷新;主页同款行 + 16dp 内边距(与标题一致)。
  */
 @Composable
 fun FavoriteDetailScreen(
-    sharedTransitionScope: SharedTransitionScope,
-    animatedVisibilityScope: AnimatedVisibilityScope,
     onNavigateRoute: (String, String) -> Unit,
     onNavigateStop: (String) -> Unit,
     onSaveAlertRule: suspend (StopId, RouteId, Int) -> Unit,
@@ -60,8 +56,6 @@ fun FavoriteDetailScreen(
     val emptyText = stringResource(HomePanel.FAVORITES.emptyRes)
     HomeDetailScaffold(
         panel = HomePanel.FAVORITES,
-        sharedTransitionScope = sharedTransitionScope,
-        animatedVisibilityScope = animatedVisibilityScope,
         onNavigateUp = onNavigateUp,
         modifier = modifier,
     ) {

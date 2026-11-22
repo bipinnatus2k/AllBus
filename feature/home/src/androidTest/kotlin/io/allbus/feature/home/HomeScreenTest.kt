@@ -1,8 +1,6 @@
 package io.allbus.feature.home
 
 import androidx.activity.ComponentActivity
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.filterToOne
 import androidx.compose.ui.test.hasTestTag
@@ -86,7 +84,7 @@ class HomeScreenTest {
             FakeAlertRuleDao(),
             scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
         )
-        return HomeViewModel(client, history, favorites, location, rows)
+        return HomeViewModel(client, history, favorites, location, rows, HomePanelPreview())
     }
 
     private fun setHomeContent(
@@ -96,19 +94,13 @@ class HomeScreenTest {
         onNavigateStop: (String) -> Unit = {},
     ) {
         compose.setContent {
-            SharedTransitionLayout {
-                AnimatedVisibility(visible = true) {
-                    AnimatedHomeScreen(
-                        onNavigateRoute = onNavigateRoute,
-                        onNavigateStop = onNavigateStop,
-                        onOpenPanel = onOpenPanel,
-                        onSaveAlertRule = { _, _, _ -> },
-                        viewModel = viewModel,
-                        sharedTransitionScope = this@SharedTransitionLayout,
-                        animatedVisibilityScope = this,
-                    )
-                }
-            }
+            HomeScreen(
+                onNavigateRoute = onNavigateRoute,
+                onNavigateStop = onNavigateStop,
+                onOpenPanel = onOpenPanel,
+                onSaveAlertRule = { _, _, _ -> },
+                viewModel = viewModel,
+            )
         }
     }
 

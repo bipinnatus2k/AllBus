@@ -126,38 +126,34 @@ fun RouteListItem(
 @OptIn(ExperimentalFoundationStyleApi::class)
 @Composable
 private fun ClockChip(hasClock: Boolean, onClick: () -> Unit) {
-
-            Row(
-                modifier = Modifier
-                    .clickable(onClick = onClick)
-                    .clip(RoundedCornerShape(12.dp))
-                    .styleable {
-                        border(1.dp,Color.DarkGray)
-                        background(Color(0xFF388E3C))
-                        hovered {
-                            background(Color.LightGray)
-                        }
-                        contentPadding(horizontal = 6.dp, vertical = 3.dp)
-                    }
-                    ,
-            ) {
-                Icon(
-                    modifier = Modifier.size(12.dp),
-                    imageVector = if (hasClock) Icons.Filled.AccessTimeFilled else Icons.Outlined.MoreTime,
-                    contentDescription = null,
-                    tint = if (hasClock) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
-                Text(
-                    text = stringResource(if (hasClock) R.string.home_row_clock_on else R.string.home_row_clock_set),
-                    style = MaterialTheme.typography.labelSmall,
-                )
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .styleable {
+                border(1.dp, Color.DarkGray)
+                background(Color(0xFF388E3C))
+                hovered {
+                    background(Color.LightGray)
+                }
+                contentPadding(horizontal = 6.dp, vertical = 3.dp)
             }
-
-
+            .clickable(onClick = onClick),
+    ) {
+        Icon(
+            modifier = Modifier.size(12.dp),
+            imageVector = if (hasClock) Icons.Filled.AccessTimeFilled else Icons.Outlined.MoreTime,
+            contentDescription = null,
+            tint = if (hasClock) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+        )
+        Text(
+            text = stringResource(if (hasClock) R.string.home_row_clock_on else R.string.home_row_clock_set),
+            style = MaterialTheme.typography.labelSmall,
+        )
+    }
 }
 
 /** 站点行:站名 + 类型(历史/收藏里的站点条目);实时尾槽由列表注入。 */

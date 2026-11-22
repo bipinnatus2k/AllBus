@@ -1,14 +1,6 @@
 package io.allbus.core.component.layout
 
 import android.content.res.Configuration
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
@@ -39,11 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.IntOffset
 import io.allbus.core.designsystem.theme.AllBusTheme
-
-private const val TITLE_ANIM_MILLIS = 240
-private val titleEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -61,24 +49,13 @@ fun ContextualTopAppBar(
         containerColor = surface.copy(alpha = 0.98f),
         scrolledContainerColor = surface,
     )
-    // 标题跟随切换(主页面板展开/导航):水平微滑 + 交叉淡化,曲线缓动。
+    // 标题直渲染:原 AnimatedContent 横滑+交叉淡化已随性能排查移除。
     val titleContent: @Composable () -> Unit = {
-        AnimatedContent(
-            targetState = title,
-            label = "top_bar_title",
-            transitionSpec = {
-                val slide = tween<IntOffset>(durationMillis = TITLE_ANIM_MILLIS, easing = titleEasing)
-                val fade = tween<Float>(durationMillis = TITLE_ANIM_MILLIS, easing = titleEasing)
-                (slideInHorizontally(animationSpec = slide) { it / 8 } + fadeIn(animationSpec = fade)) togetherWith
-                    (slideOutHorizontally(animationSpec = slide) { -it / 8 } + fadeOut(animationSpec = fade))
-            },
-        ) { text ->
-            Text(
-                text = text,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        Text(
+            text = title,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
     if (large) {
         LargeTopAppBar(
@@ -138,7 +115,7 @@ fun AppScaffold(
 
 // region Preview
 
-/** 顶栏两型:普通型(标题居中)与 large 型(左对齐大标题),标题横滑动画切换。 */
+/** 顶栏两型:普通型(标题居中)与 large 型(左对齐大标题)。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Preview(showBackground = true)
 @Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)

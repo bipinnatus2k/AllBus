@@ -5,10 +5,6 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.SharedTransitionLayout
-import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -22,11 +18,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.KeyboardDoubleArrowRight
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -46,8 +42,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.allbus.core.component.layout.ProvideTopBarConfig
-import io.allbus.core.component.layout.TopBarConfig
 import io.allbus.core.data.FavoriteEntry
 import io.allbus.core.data.HistoryEntry
 import io.allbus.core.data.RouteRowState
@@ -74,25 +68,21 @@ private val emptyHomeRowFlow = flowOf<HomeRow?>(null)
 private val emptyRowRealtimeFlow = flowOf(RowRealtime.Loading)
 
 /**
- * 新主页:顶部折叠栏 + 三个纵向面板预览(附近/收藏/历史),各面板最多 [HOME_PREVIEW_LIMIT] 条。
- * 「更多」经 [onOpenPanel] 跳转对应详情页;行静态信息与详情同源、实时尾槽独立刷新,
- * panel 标题与详情顶栏标题、panel 内容列与详情列表容器各共享同 key 的 sharedElement,
- * 导航进入右→左、退出左→右(docs/architecture.md §12)。
+ * 新主页:Scaffold 移入屏内(宿主 AllBusNavHost 不再包 Scaffold),顶部折叠栏 + 三个纵向面板预览
+ * (附近/收藏/历史),各面板最多 [HOME_PREVIEW_LIMIT] 条。「更多」经 [onOpenPanel] 跳转对应详情页;
+ * 行静态信息与详情同源、实时尾槽独立刷新。
+ * 原共享元素导航过渡(panel 标题/内容列 ↔ 详情页)已随性能排查整体移除。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AnimatedHomeScreen(
+fun HomeScreen(
     onNavigateRoute: (String, String) -> Unit,
     onNavigateStop: (String) -> Unit,
     onOpenPanel: (HomePanel) -> Unit,
     onSaveAlertRule: suspend (StopId, RouteId, Int) -> Unit,
     viewModel: HomeViewModel,
-    sharedTransitionScope: SharedTransitionScope,
-    animatedVisibilityScope: AnimatedVisibilityScope,
     modifier: Modifier = Modifier,
 ) {
-    // 首页使用自己的appbar
-    ProvideTopBarConfig(TopBarConfig(visible = false))
     val state by viewModel.state.collectAsStateWithLifecycle()
 
     // 附近面板定位授权:授权后重取最后已知位置(nearbyMode LOCATION ↔ FALLBACK)
@@ -111,14 +101,15 @@ fun AnimatedHomeScreen(
     var alertTarget by remember { mutableStateOf<AlertTarget?>(null) }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
-    Column(
+    Scaffold(
         modifier = modifier
             .fillMaxSize()
             .nestedScroll(scrollBehavior.nestedScrollConnection),
-    ) {
-        HomeTopCollapseBar(scrollBehavior = scrollBehavior)
+        topBar = { HomeTopCollapseBar(scrollBehavior = scrollBehavior) },
+    ) { padding ->
         Column(
             modifier = Modifier
+                .padding(padding)
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -132,8 +123,6 @@ fun AnimatedHomeScreen(
                         onGrantClick = { permissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION) },
                         onOpenPanel = { onOpenPanel(panel) },
                         onNavigateStop = onNavigateStop,
-                        sharedTransitionScope = sharedTransitionScope,
-                        animatedVisibilityScope = animatedVisibilityScope,
                         modifier = Modifier.testTag("home/panel-nearby"),
                     )
 
@@ -145,8 +134,6 @@ fun AnimatedHomeScreen(
                         onNavigateRoute = onNavigateRoute,
                         onNavigateStop = onNavigateStop,
                         onOpenAlert = { alertTarget = it },
-                        sharedTransitionScope = sharedTransitionScope,
-                        animatedVisibilityScope = animatedVisibilityScope,
                         modifier = Modifier.testTag("home/panel-favorites"),
                     )
 
@@ -158,8 +145,6 @@ fun AnimatedHomeScreen(
                         onNavigateRoute = onNavigateRoute,
                         onNavigateStop = onNavigateStop,
                         onOpenAlert = { alertTarget = it },
-                        sharedTransitionScope = sharedTransitionScope,
-                        animatedVisibilityScope = animatedVisibilityScope,
                         modifier = Modifier.testTag("home/panel-history"),
                     )
                 }
@@ -179,17 +164,12 @@ private fun HistorySection(
     onNavigateRoute: (String, String) -> Unit,
     onNavigateStop: (String) -> Unit,
     onOpenAlert: (AlertTarget) -> Unit,
-    sharedTransitionScope: SharedTransitionScope,
-    animatedVisibilityScope: AnimatedVisibilityScope,
     modifier: Modifier = Modifier,
 ) {
     PanelSection(
-        panel = HomePanel.HISTORY,
         title = stringResource(HomePanel.HISTORY.titleRes),
         onMoreClick = onOpenPanel,
         modifier = modifier,
-        sharedTransitionScope = sharedTransitionScope,
-        animatedVisibilityScope = animatedVisibilityScope,
     ) {
         if (entries.isEmpty()) {
             EmptyState(stringResource(HomePanel.HISTORY.emptyRes))
@@ -224,17 +204,12 @@ private fun FavoriteSection(
     onNavigateRoute: (String, String) -> Unit,
     onNavigateStop: (String) -> Unit,
     onOpenAlert: (AlertTarget) -> Unit,
-    sharedTransitionScope: SharedTransitionScope,
-    animatedVisibilityScope: AnimatedVisibilityScope,
     modifier: Modifier = Modifier,
 ) {
     PanelSection(
-        panel = HomePanel.FAVORITES,
         title = stringResource(HomePanel.FAVORITES.titleRes),
         onMoreClick = onOpenPanel,
         modifier = modifier,
-        sharedTransitionScope = sharedTransitionScope,
-        animatedVisibilityScope = animatedVisibilityScope,
     ) {
         if (entries.isEmpty()) {
             EmptyState(stringResource(HomePanel.FAVORITES.emptyRes))
@@ -267,17 +242,12 @@ private fun NearbySection(
     onGrantClick: () -> Unit,
     onOpenPanel: () -> Unit,
     onNavigateStop: (String) -> Unit,
-    sharedTransitionScope: SharedTransitionScope,
-    animatedVisibilityScope: AnimatedVisibilityScope,
     modifier: Modifier = Modifier,
 ) {
     PanelSection(
-        panel = HomePanel.NEARBY,
         title = stringResource(HomePanel.NEARBY.titleRes),
         onMoreClick = onOpenPanel,
         modifier = modifier,
-        sharedTransitionScope = sharedTransitionScope,
-        animatedVisibilityScope = animatedVisibilityScope,
     ) {
         if (!locationGranted) {
             TextButton(
@@ -299,7 +269,7 @@ private fun NearbySection(
         if (stops.isEmpty()) {
             EmptyState(stringResource(HomePanel.NEARBY.emptyRes))
         } else {
-            // 与附近详情页同一张卡(NearbyStopCard):内容/内边距完全一致,过渡首帧无位移
+            // 与附近详情页同一张卡(NearbyStopCard):内容/内边距完全一致
             stops.take(HOME_PREVIEW_LIMIT).forEach { stop ->
                 NearbyStopCard(
                     stopName = stop.name,
@@ -317,17 +287,11 @@ private fun NearbySection(
     }
 }
 
-/**
- * 面板壳:标题(sharedElement 共享 key)+「更多」+ 内容槽(整列表容器与详情页列表同 key 过渡)。
- * 内容条目自带与标题一致的 16dp 水平内边距,不再有额外的 card/padding 包装层。
- */
+/** 面板壳:标题 +「更多」+ 内容槽。 */
 @Composable
 internal fun PanelSection(
-    panel: HomePanel,
     title: String,
     onMoreClick: () -> Unit,
-    sharedTransitionScope: SharedTransitionScope,
-    animatedVisibilityScope: AnimatedVisibilityScope,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -336,23 +300,15 @@ internal fun PanelSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
-                .padding(top = 8.dp,bottom = 8.dp)
+                .padding(top = 8.dp, bottom = 8.dp)
                 .clickable(onClick = onMoreClick),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier
+                modifier = Modifier,
 //                    .weight(1f)
-                    .then(
-                        with(sharedTransitionScope) {
-                            Modifier.sharedElement(
-                                sharedContentState = rememberSharedContentState(panel.titleKey),
-                                animatedVisibilityScope = animatedVisibilityScope,
-                            )
-                        },
-                    ),
             )
             Icon(
                 imageVector = Icons.Filled.KeyboardDoubleArrowRight,
@@ -363,17 +319,7 @@ internal fun PanelSection(
 //            }
         }
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-//                .padding(vertical = 16.dp)
-                .then(
-                    with(sharedTransitionScope) {
-                        Modifier.sharedElement(
-                            sharedContentState = rememberSharedContentState(panel.contentKey),
-                            animatedVisibilityScope = animatedVisibilityScope,
-                        )
-                    },
-                ),
+            modifier = Modifier.fillMaxWidth(),
             content = content,
         )
     }
@@ -381,34 +327,26 @@ internal fun PanelSection(
 
 // region Preview
 
-/** 面板壳(sharedElement 双 scope 空闲态,渲染与主页首帧一致):标题 + 更多 + 一条线路行。 */
+/** 面板壳(空闲态):标题 + 更多 + 一条线路行。 */
 @Preview(showBackground = true)
 @Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun PanelSectionPreview() {
     AllBusTheme(isDynamicColor = false) {
         Surface(Modifier.fillMaxWidth()) {
-            SharedTransitionLayout {
-                AnimatedContent(targetState = Unit) { it ->
-                    val transitionScope = this
-                    Column(Modifier.padding(vertical = 8.dp)) {
-                        PanelSection(
-                            panel = HomePanel.HISTORY,
-                            title = "历史",
-                            onMoreClick = {},
-                            sharedTransitionScope = this@SharedTransitionLayout,
-                            animatedVisibilityScope = transitionScope,
-                        ) {
-                            RouteRowItem(
-                                row = previewPanelRouteState(),
-                                realtimeFlow = MutableStateFlow(
-                                    RowRealtime.Ready(arrival = Arrival(eta = Eta.In(3), stopsAway = 2)),
-                                ),
-                                showClockButton = false,
-                                modifier = Modifier.padding(horizontal = 16.dp),
-                            )
-                        }
-                    }
+            Column(Modifier.padding(vertical = 8.dp)) {
+                PanelSection(
+                    title = "历史",
+                    onMoreClick = {},
+                ) {
+                    RouteRowItem(
+                        row = previewPanelRouteState(),
+                        realtimeFlow = MutableStateFlow(
+                            RowRealtime.Ready(arrival = Arrival(eta = Eta.In(3), stopsAway = 2)),
+                        ),
+                        showClockButton = false,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
                 }
             }
         }

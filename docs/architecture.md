@@ -251,7 +251,7 @@ Repository：Search（目录缓存+过滤）/ Stop / Notice（PagingSource 5 行
 | Settings | backends: List<BackendState>/activeId/configs | 启停切换；SAF 安装 .js；SettingSpec 表单校验；提醒规则管理 |
 | About | aboutlibraries | — |
 
-导航类型安全路由（kotlinx-serialization）：`Home / Search / RouteDetail(routeId) / StationDetail(stopId,routeId?) / FavoriteDetail / HistoryDetail / NearbyStopDetail / Notices / Settings / About`。`SharedTransitionLayout` 包 NavHost：共享元素 = **panel 内容列 ↔ 详情页列表容器**（同 key `HomePanel.contentKey`：过渡期详情页先渲染主页预览种子，分页就绪后按 key 对齐插值/删除）+ **panel 标题 ↔ 详情顶栏标题**（`HomePanel.titleKey`），均直接调 `Modifier.sharedElement`（不设手写包装）；详情目的地统一水平转场（进入右→左、退出左→右，300ms 曲线缓动），底栏 Tab 不受影响。文案全资源化（默认 zh-CN + values-en）+ contentDescription + testTag（`search/input`、`route/timeline`、`arrival/badge`、`home/panel-*`、`home/row-*`、`home/nearby-*`…）。
+导航类型安全路由（kotlinx-serialization）：`Home / Search / RouteDetail(routeId) / StationDetail(stopId,routeId?) / FavoriteDetail / HistoryDetail / NearbyStopDetail / Notices / Settings / About`。宿主 `AllBusNavHost` 即入口、**不包 Scaffold**：NavHost 全部目的地转场为 `Enter/ExitTransition.None`（2026-11-22 性能排查：共享元素过渡 `SharedTransitionLayout`/`HomePanel.contentKey`/`HomePanel.titleKey`、详情水平滑动、顶栏标题 AnimatedContent、`animateItem`、FloatingTabBar 内联/展开过渡等应用级动画全部移除，恢复前先在无动画基线上定位卡顿来源）；Scaffold 由各屏自持，统一 `ContextualTopAppBar` 仅用于首页/公告/设置/搜索四个 Tab（首页为自带折叠大标题），其余页面（三面板详情/线路/站点/关于）渲染屏内自己的顶栏；浮动底栏由宿主直接 Overlay（自处理导航栏 insets）。详情页仍保留主页预览种子打底（首帧同源同布局，无过渡动画）。文案全资源化（默认 zh-CN + values-en）+ contentDescription + testTag（`search/input`、`route/timeline`、`arrival/badge`、`home/panel-*`、`home/row-*`、`home/nearby-*`…）。
 
 ## 13. TDD 纪律与测试清单
 

@@ -1,7 +1,5 @@
 package io.allbus.feature.home
 
-import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,13 +33,11 @@ private val emptyHistoryRowFlow = flowOf<HomeRow?>(null)
 
 /**
  * 浏览历史详情:线路+站点混排分页(与主页历史面板同源)。
- * 分页未就绪前先渲染主页预览种子(同 key 同布局,过渡首帧无位移);
+ * 分页未就绪前先渲染主页预览种子(同 key 同布局,首帧无跳变);
  * 行 = 主页预览同一渲染,QUERY(无 refId)条目不渲染行。
  */
 @Composable
 fun HistoryDetailScreen(
-    sharedTransitionScope: SharedTransitionScope,
-    animatedVisibilityScope: AnimatedVisibilityScope,
     onNavigateRoute: (String, String) -> Unit,
     onNavigateStop: (String) -> Unit,
     onSaveAlertRule: suspend (StopId, RouteId, Int) -> Unit,
@@ -55,8 +51,6 @@ fun HistoryDetailScreen(
     val emptyText = stringResource(HomePanel.HISTORY.emptyRes)
     HomeDetailScaffold(
         panel = HomePanel.HISTORY,
-        sharedTransitionScope = sharedTransitionScope,
-        animatedVisibilityScope = animatedVisibilityScope,
         onNavigateUp = onNavigateUp,
         modifier = modifier,
     ) {
