@@ -1,5 +1,6 @@
 package io.allbus.core.component.layout
 
+import android.content.res.Configuration
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -8,20 +9,27 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FabPosition
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
@@ -30,7 +38,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
+import io.allbus.core.designsystem.theme.AllBusTheme
 
 private const val TITLE_ANIM_MILLIS = 240
 private val titleEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
@@ -125,3 +135,61 @@ fun AppScaffold(
     contentWindowInsets = contentWindowInsets,
     content = content,
 )
+
+// region Preview
+
+/** 顶栏两型:普通型(标题居中)与 large 型(左对齐大标题),标题横滑动画切换。 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Preview(showBackground = true)
+@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun ContextualTopAppBarPreview() {
+    AllBusTheme(isDynamicColor = false) {
+        Surface(Modifier.fillMaxWidth()) {
+            Column {
+                ContextualTopAppBar(
+                    title = "站点详情",
+                    navigationIcon = { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null) },
+                    actions = {
+                        IconButton(onClick = {}) {
+                            Icon(Icons.Filled.Settings, contentDescription = null)
+                        }
+                    },
+                )
+                ContextualTopAppBar(
+                    title = "线路详情",
+                    large = true,
+                    navigationIcon = { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null) },
+                )
+            }
+        }
+    }
+}
+
+/** 脚手架:默认顶栏 + FAB + 内容区(padding 消费由调用方负责)。 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Preview(showBackground = true)
+@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun AppScaffoldPreview() {
+    AllBusTheme(isDynamicColor = false) {
+        Surface(Modifier.fillMaxWidth()) {
+            AppScaffold(
+                title = "线路详情",
+                navigationIcon = { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null) },
+                floatingActionButton = {
+                    FloatingActionButton(onClick = {}) {
+                        Icon(Icons.Filled.Add, contentDescription = null)
+                    }
+                },
+            ) { padding ->
+                Text(
+                    text = "内容区",
+                    modifier = Modifier.padding(padding),
+                )
+            }
+        }
+    }
+}
+
+// endregion

@@ -1,5 +1,6 @@
 package io.allbus.feature.routedetail
 
+import android.content.res.Configuration
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -29,7 +30,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import io.allbus.core.designsystem.theme.AllBusTheme
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
@@ -149,3 +152,25 @@ private fun MetaPill(text: String, modifier: Modifier = Modifier) {
         )
     }
 }
+
+// region Preview
+
+/** 线路信息条:起终点竖排 + 换向钮 + 首末班/票价胶囊 + 发车时刻表入口。 */
+@Preview(showBackground = true)
+@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun RouteMetaBarPreview() {
+    AllBusTheme(isDynamicColor = false) {
+        RouteMetaBar(
+            startName = "客运站",
+            endName = "科技园区",
+            firstBus = LocalTime.of(6, 0),
+            lastBus = LocalTime.of(22, 30),
+            fare = "¥2",
+            onToggleDirection = {},
+            onOpenSchedule = {},
+        )
+    }
+}
+
+// endregion

@@ -1,5 +1,6 @@
 package io.allbus.feature.search
 
+import android.content.res.Configuration
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -55,6 +57,7 @@ import io.allbus.core.component.text.QuarkTextField
 import io.allbus.core.data.HistoryEntry
 import io.allbus.core.data.HistoryKind
 import io.allbus.core.designsystem.R as DesignsystemR
+import io.allbus.core.designsystem.theme.AllBusTheme
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.RouteSummary
 import io.allbus.core.model.StopId
@@ -347,3 +350,44 @@ internal fun HistoryChip(
         ),
     )
 }
+
+// region Preview
+
+/** 历史芯片:线路 / 站点 / 纯查询词(无图标),编辑态带删除钮。 */
+@Preview(showBackground = true)
+@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun HistoryChipPreview() {
+    AllBusTheme(isDynamicColor = false) {
+        Surface {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                HistoryChip(
+                    entry = HistoryEntry(kind = HistoryKind.ROUTE, refId = "1", name = "1路"),
+                    editMode = false,
+                    onClick = {},
+                    onLongClick = {},
+                    onDelete = {},
+                )
+                HistoryChip(
+                    entry = HistoryEntry(kind = HistoryKind.STOP, refId = "s1", name = "中心站"),
+                    editMode = false,
+                    onClick = {},
+                    onLongClick = {},
+                    onDelete = {},
+                )
+                HistoryChip(
+                    entry = HistoryEntry(kind = HistoryKind.QUERY, refId = null, name = "人民广场"),
+                    editMode = true,
+                    onClick = {},
+                    onLongClick = {},
+                    onDelete = {},
+                )
+            }
+        }
+    }
+}
+
+// endregion

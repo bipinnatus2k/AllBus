@@ -1,5 +1,6 @@
 package io.allbus.feature.routedetail
 
+import android.content.res.Configuration
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,7 +22,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import io.allbus.core.designsystem.theme.AllBusTheme
 
 /**
  * 底部操作栏(smartbus-beijing BottomBar 还原,三键全真接线):
@@ -85,5 +88,18 @@ private fun BottomBarItem(
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+/** 底部操作栏两态:视图切换钮图标随横向/纵向视图变化。 */
+@Preview(showBackground = true)
+@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun RouteDetailBottomBarPreview() {
+    AllBusTheme(isDynamicColor = false) {
+        Column {
+            RouteDetailBottomBar(isVerticalView = false, onToggleView = {}, onOpenAlert = {}, onPinWidget = {})
+            RouteDetailBottomBar(isVerticalView = true, onToggleView = {}, onOpenAlert = {}, onPinWidget = {})
+        }
     }
 }

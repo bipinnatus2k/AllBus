@@ -1,5 +1,6 @@
 package io.allbus.feature.routedetail
 
+import android.content.res.Configuration
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -28,11 +29,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import io.allbus.core.designsystem.R as DsR
 import io.allbus.core.designsystem.semantic.ArrivalBadgeSpec
 import io.allbus.core.designsystem.semantic.arrivalBadgeSpec
+import io.allbus.core.designsystem.theme.AllBusTheme
 import io.allbus.core.model.Arrival
+import io.allbus.core.model.Eta
+import io.allbus.core.model.Occupancy
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
@@ -197,3 +202,42 @@ internal fun badgeText(spec: ArrivalBadgeSpec): String = when (spec) {
 @Composable
 private fun stopsAwayText(stops: Int): String =
     pluralStringResource(DsR.plurals.arrival_badge_stops_away, stops, stops)
+
+// region Preview
+
+/** 焦点卡两态:两班到站(已收藏,前班大字 + 下班行)/ 无车等待发车 + 首班时间(未收藏)。 */
+@Preview(showBackground = true)
+@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun FocusCardPreview() {
+    AllBusTheme(isDynamicColor = false) {
+        Surface(Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                FocusCard(
+                    stopName = "中心站",
+                    arrivals = listOf(
+                        Arrival(eta = Eta.In(2), stopsAway = 1, occupancy = Occupancy.FEW),
+                        Arrival(eta = Eta.In(9), stopsAway = 4),
+                    ),
+                    firstBus = LocalTime.of(6, 0),
+                    favorite = true,
+                    onToggleFavorite = {},
+                    onOpenStop = {},
+                )
+                FocusCard(
+                    stopName = "八里庄",
+                    arrivals = emptyList(),
+                    firstBus = LocalTime.of(6, 30),
+                    favorite = false,
+                    onToggleFavorite = {},
+                    onOpenStop = {},
+                )
+            }
+        }
+    }
+}
+
+// endregion

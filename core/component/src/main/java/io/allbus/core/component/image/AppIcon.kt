@@ -6,6 +6,9 @@ import android.graphics.drawable.Drawable
 import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -14,7 +17,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import com.google.accompanist.drawablepainter.rememberDrawablePainter
+import io.allbus.core.designsystem.theme.AllBusTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -62,5 +68,19 @@ fun AppIcon(
             contentDescription = contentDescription,
             modifier = modifier,
         )
+    }
+}
+
+/**
+ * AppIcon 预览:预览环境拿不到目标包的真实图标,静态渲染走「加载占位」分支(空 Box),
+ * 仅用于核对尺寸与布局占位;真实图标效果以设备运行为准。
+ */
+@Preview(showBackground = true)
+@Composable
+private fun AppIconPreview() {
+    AllBusTheme(isDynamicColor = false) {
+        Surface(Modifier.padding(16.dp)) {
+            AppIcon(packageName = "io.allbus", modifier = Modifier.size(48.dp))
+        }
     }
 }

@@ -1,5 +1,6 @@
 package io.allbus.feature.routedetail
 
+import android.content.res.Configuration
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -43,13 +44,18 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import io.allbus.core.designsystem.semantic.ArrivalBadgeSpec
 import io.allbus.core.designsystem.semantic.StopRealtimeView
 import io.allbus.core.designsystem.semantic.arrivalBadgeSpec
+import io.allbus.core.designsystem.theme.AllBusTheme
+import io.allbus.core.model.BusOnRoute
+import io.allbus.core.model.DirectionId
 import io.allbus.core.model.RouteDirection
 import io.allbus.core.model.StopId
 import io.allbus.core.model.StopOnRoute
+import io.allbus.core.model.VehicleId
 import io.allbus.core.model.VehicleStatus
 import kotlinx.coroutines.flow.first
 
@@ -380,3 +386,46 @@ internal fun verticalVehicleAnchors(views: List<StopRealtimeView>): List<Vertica
 /** 该站的到站预报规格(驶向该站的最近一辆车);无车或无 eta 时 UPCOMING 标签回退「未到站」。 */
 internal fun verticalEtaSpec(views: List<StopRealtimeView>, seq: Int): ArrivalBadgeSpec? =
     views.getOrNull(seq)?.buses?.firstOrNull()?.eta?.let { eta -> arrivalBadgeSpec(eta, null) }
+
+// region Preview
+
+/** 纵向时间轴:5 站 + 2 车,选中第 3 站(静态预览不触发自动滚动,渲染首帧布局)。 */
+@Preview(showBackground = true)
+@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun VerticalStopTimelinePreview() {
+    AllBusTheme(isDynamicColor = false) {
+        Surface {
+            Box(modifier = Modifier.height(280.dp)) {
+                VerticalStopTimeline(
+                    direction = previewDirection(),
+                    realtimeViews = previewRealtimeViews(),
+                    selectedStopId = StopId("s3"),
+                    onStopClick = {},
+                )
+            }
+        }
+    }
+}
+
+private fun previewDirection(): RouteDirection = RouteDirection(
+    id = DirectionId("0"),
+    name = "去程",
+    stops = listOf(
+        StopOnRoute(StopId("s1"), "老山公交场站", 0),
+        StopOnRoute(StopId("s2"), "八里庄", 1),
+        StopOnRoute(StopId("s3"), "天安门西", 2),
+        StopOnRoute(StopId("s4"), "人民广场", 3),
+        StopOnRoute(StopId("s5"), "四惠枢纽站", 4),
+    ),
+)
+
+private fun previewRealtimeViews(): List<StopRealtimeView> {
+    val vehicles = listOf(
+        BusOnRoute(vehicleId = VehicleId("v1"), atStopSeq = 1, status = VehicleStatus.AT_STOP),
+        BusOnRoute(vehicleId = VehicleId("v2"), atStopSeq = 3, status = VehicleStatus.MOVING),
+    )
+    return (0..4).map { seq -> StopRealtimeView(seq, vehicles.filter { it.atStopSeq >= seq }) }
+}
+
+// endregion

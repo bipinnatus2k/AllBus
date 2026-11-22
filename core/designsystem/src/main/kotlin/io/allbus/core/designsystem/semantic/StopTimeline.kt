@@ -1,5 +1,6 @@
 package io.allbus.core.designsystem.semantic
 
+import android.content.res.Configuration
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +23,7 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -40,17 +42,20 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.allbus.core.designsystem.R
+import io.allbus.core.designsystem.theme.AllBusTheme
 import io.allbus.core.designsystem.theme.Orange40
 import io.allbus.core.designsystem.theme.Orange80
 import io.allbus.core.designsystem.theme.RoadBlock
 import io.allbus.core.designsystem.theme.RoadBusy
 import io.allbus.core.designsystem.theme.RoadNormal
 import io.allbus.core.model.BusOnRoute
+import io.allbus.core.model.DirectionId
 import io.allbus.core.model.RouteDirection
 import io.allbus.core.model.StopId
 import io.allbus.core.model.StopOnRoute
@@ -519,4 +524,46 @@ private fun isVerticalSingleChar(char: Char): Boolean {
         else -> Unit
     }
     return char.code in 0x3000..0x303F || char.code in 0xFF00..0xFFEF
+}
+
+/** 横向线路图:5 站 + 2 车 + 路况段 + 地铁站,选中第 3 站(连线分色/竖排站名/车辆图标全分支可见)。 */
+@Preview(showBackground = true)
+@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun StopTimelinePreview() {
+    AllBusTheme(isDynamicColor = false) {
+        Surface {
+            StopTimeline(
+                direction = previewDirection(),
+                realtimeViews = previewRealtimeViews(),
+                selectedStopId = StopId("s3"),
+                onStopClick = {},
+                trafficSegments = mapOf(
+                    1 to listOf(RoadSegment(start = 0.3f, ratio = 0.2f, state = RoadState.BUSY)),
+                    3 to listOf(RoadSegment(start = 0f, ratio = 0.5f, state = RoadState.BLOCK)),
+                ),
+                railwayStops = setOf(StopId("s4")),
+            )
+        }
+    }
+}
+
+private fun previewDirection(): RouteDirection = RouteDirection(
+    id = DirectionId("0"),
+    name = "去程",
+    stops = listOf(
+        StopOnRoute(StopId("s1"), "客运站", 0),
+        StopOnRoute(StopId("s2"), "人民广场", 1),
+        StopOnRoute(StopId("s3"), "行政中心", 2),
+        StopOnRoute(StopId("s4"), "中心医院", 3),
+        StopOnRoute(StopId("s5"), "科技园区", 4),
+    ),
+)
+
+private fun previewRealtimeViews(): List<StopRealtimeView> {
+    val vehicles = listOf(
+        BusOnRoute(vehicleId = VehicleId("v1"), label = "1-001", atStopSeq = 1, status = VehicleStatus.AT_STOP),
+        BusOnRoute(vehicleId = VehicleId("v2"), label = "1-002", atStopSeq = 3, status = VehicleStatus.MOVING),
+    )
+    return (0..4).map { seq -> StopRealtimeView(seq, vehicles.filter { it.atStopSeq >= seq }) }
 }
