@@ -1,41 +1,21 @@
 package io.allbus.feature.search
 
 import android.content.res.Configuration
-import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Place
-import androidx.compose.material.icons.filled.Route
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -47,12 +27,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEach
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.allbus.core.component.layout.AppScaffold
-import io.allbus.core.component.text.QuarkTextField
 import io.allbus.core.data.HistoryEntry
 import io.allbus.core.data.HistoryKind
 import io.allbus.core.designsystem.R as DesignsystemR
@@ -61,9 +41,28 @@ import io.allbus.core.model.RouteId
 import io.allbus.core.model.RouteSummary
 import io.allbus.core.model.StopId
 import io.allbus.core.model.StopSummary
+import ui.feice.mochi.basic.MochiActivityIndicator
+import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.MochiIconButton
+import ui.feice.mochi.basic.MochiSearchBar
+import ui.feice.mochi.basic.Text
+import ui.feice.mochi.icons.MochiIonicon
+import ui.feice.mochi.list.LocalMochiListItemSpacing
+import ui.feice.mochi.list.MochiListLeadingStyle
+import ui.feice.mochi.list.MochiListRow
+import ui.feice.mochi.list.mochiListSection
+import ui.feice.mochi.list.rows
+import ui.feice.mochi.shape.MochiCapsule
+import ui.feice.mochi.theme.MochiTheme
+
+/** 分组卡/历史区间距(§5.1 间距节奏;LazyColumn spacedBy 的值须同步给 mochiListSection)。 */
+private val ResultItemSpacing = 12.dp
 
 /**
  * 搜索屏:防抖过滤目录 + 搜索历史(docs/architecture.md §12);统一顶栏(Scaffold 移入屏内)。
+ * 液态玻璃迁移(§四 #18):MochiSearchBar + MochiActivityIndicator;结果按线路/站点
+ * mochiListSection 分组成卡,不再每行套卡(application-integration.md:83 反例)。
  */
 @Suppress("LongMethod") // 屏级组合:顶部搜索框 + 历史区 + 结果列表,拆分反而割裂状态
 @Composable
@@ -91,116 +90,156 @@ fun SearchScreen(
         if (state.history.isEmpty()) editMode = false
     }
 
-    AppScaffold(modifier = modifier, title = stringResource(R.string.search_title)) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
-            QuarkTextField(
-                value = state.query,
-                onValueChange = viewModel::onQueryChange,
+    AppScaffold(modifier = modifier, title = stringResource(R.string.search_title)) {
+        Column(Modifier.fillMaxSize()) {
+            // mergeDescendants:把内层输入域的 SetText 语义合到带 testTag 的容器上,
+            // SearchScreenTest 的 performTextInput("search/input") 因此仍落在可编辑节点。
+            MochiSearchBar(
+                query = state.query,
+                onQueryChange = viewModel::onQueryChange,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp)
-                    .testTag("search/input"),
-                placeholderText = stringResource(R.string.search_hint),
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .testTag("search/input")
+                    .semantics(mergeDescendants = true) {},
+                placeholder = stringResource(R.string.search_hint),
             )
             if (state.searching) {
-                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    MochiActivityIndicator()
+                }
             }
-//        state.error?.let { err ->
-//            ErrorState(message = errorText(err), onRetry = null)
-//        }
             var expanded by rememberSaveable { mutableStateOf(false) }
-            LazyColumn(Modifier.fillMaxSize()) {
-                if (state.query.isEmpty()) {
-                    if (state.history.isNotEmpty()) {
-                        item(key = "history_header") {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    stringResource(R.string.search_history),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                if (editMode) {
-                                    TextButton(onClick = {
-                                        viewModel.clearHistory()
-                                        editMode = false
-                                    }) {
-                                        Text(stringResource(R.string.search_delete_all))
-                                    }
-                                    TextButton(onClick = { editMode = false }) {
-                                        Text(stringResource(R.string.search_done))
-                                    }
-                                } else {
-                                    if (state.history.size > 4) {
-                                        TextButton(onClick = { expanded = !expanded }) {
-                                            Text(
-                                                stringResource(
-                                                    if (expanded) R.string.search_collapse else R.string.search_expand,
-                                                ),
+            // mochiListSection 非组合上下文,header 字符串先在外面解析
+            val routesHeader = stringResource(DesignsystemR.string.search_kind_route)
+            val stopsHeader = stringResource(DesignsystemR.string.search_kind_stop)
+            CompositionLocalProvider(LocalMochiListItemSpacing provides ResultItemSpacing) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(ResultItemSpacing),
+                ) {
+                    if (state.query.isEmpty()) {
+                        if (state.history.isNotEmpty()) {
+                            item(key = "history_header") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        stringResource(R.string.search_history),
+                                        style = MochiTheme.textStyles.titleMedium,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (editMode) {
+                                        MochiButton(onClick = {
+                                            viewModel.clearHistory()
+                                            editMode = false
+                                        }, style = MochiButtonStyle.Text) {
+                                            Text(stringResource(R.string.search_delete_all))
+                                        }
+                                        MochiButton(onClick = { editMode = false }, style = MochiButtonStyle.Text) {
+                                            Text(stringResource(R.string.search_done))
+                                        }
+                                    } else {
+                                        if (state.history.size > 4) {
+                                            MochiButton(
+                                                onClick = { expanded = !expanded },
+                                                style = MochiButtonStyle.Text,
+                                            ) {
+                                                Text(
+                                                    stringResource(
+                                                        if (expanded) R.string.search_collapse else R.string.search_expand,
+                                                    ),
+                                                )
+                                            }
+                                        }
+                                        MochiIconButton(
+                                            onClick = { editMode = true },
+                                            style = MochiButtonStyle.Text,
+                                            size = 40.dp,
+                                        ) {
+                                            MochiIonicon(
+                                                name = "trash",
+                                                contentDescription = stringResource(R.string.search_delete_all),
+                                                modifier = Modifier.size(18.dp),
                                             )
                                         }
                                     }
-                                    IconButton(onClick = { editMode = true }) {
-                                        Icon(
-                                            imageVector = Icons.Filled.Delete,
-                                            contentDescription = stringResource(R.string.search_delete_all),
-                                            modifier = Modifier.size(18.dp),
+                                }
+                            }
+                            item(key = "history_chips") {
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    maxLines = if (expanded || editMode) 10 else 2,
+                                ) {
+                                    state.history.fastForEach { entry ->
+                                        HistoryChip(
+                                            entry = entry,
+                                            editMode = editMode,
+                                            onClick = {
+                                                when (entry.kind) {
+                                                    HistoryKind.ROUTE -> entry.refId?.let { id ->
+                                                        viewModel.onRouteSelected(RouteSummary(RouteId(id), entry.name))
+                                                    }
+
+                                                    HistoryKind.STOP -> entry.refId?.let(onNavigateStop)
+                                                    HistoryKind.QUERY -> viewModel.onQueryChange(entry.name)
+                                                }
+                                            },
+                                            onLongClick = { editMode = true },
+                                            onDelete = { viewModel.deleteHistory(entry) },
                                         )
                                     }
                                 }
                             }
                         }
-                        item(key = "history_chips") {
-                            FlowRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                maxLines = if (expanded || editMode) 10 else 2,
-                            ) {
-                                state.history.fastForEach { entry ->
-                                    HistoryChip(
-                                        entry = entry,
-                                        editMode = editMode,
-                                        onClick = {
-                                            when (entry.kind) {
-                                                HistoryKind.ROUTE -> entry.refId?.let { id ->
-                                                    viewModel.onRouteSelected(RouteSummary(RouteId(id), entry.name))
-                                                }
-
-                                                HistoryKind.STOP -> entry.refId?.let(onNavigateStop)
-                                                HistoryKind.QUERY -> viewModel.onQueryChange(entry.name)
-                                            }
-                                        },
-                                        onLongClick = { editMode = true },
-                                        onDelete = { viewModel.deleteHistory(entry) },
-                                    )
-                                }
+                    }
+                    // 结果分组(线路/站点):SearchViewModel 本就先线路后站点地发,分组不改变顺序语义
+                    val routes = state.results.filterIsInstance<SearchResultItem.Route>()
+                    val stops = state.results.filterIsInstance<SearchResultItem.Stop>()
+                    if (routes.isNotEmpty()) {
+                        mochiListSection(
+                            key = "routes",
+                            header = routesHeader,
+                        ) {
+                            rows(
+                                routes,
+                                key = { "route:${it.summary.id.raw}" },
+                                contentType = { "route" },
+                            ) { item ->
+                                SearchListItem(
+                                    item = item,
+                                    onNavigateRoute = viewModel::onRouteSelected,
+                                    onNavigateStop = viewModel::onStopSelected,
+                                )
                             }
                         }
                     }
-                }
-                items(
-                    state.results,
-                    key = { item ->
-                        when (item) {
-                            is SearchResultItem.Route -> "route:${item.summary.id.raw}"
-                            is SearchResultItem.Stop -> "stop:${item.summary.id.raw}"
+                    if (stops.isNotEmpty()) {
+                        mochiListSection(
+                            key = "stops",
+                            header = stopsHeader,
+                        ) {
+                            rows(
+                                stops,
+                                key = { "stop:${it.summary.id.raw}" },
+                                contentType = { "stop" },
+                            ) { item ->
+                                SearchListItem(
+                                    item = item,
+                                    onNavigateRoute = viewModel::onRouteSelected,
+                                    onNavigateStop = viewModel::onStopSelected,
+                                )
+                            }
                         }
-                    },
-                    contentType = { item ->
-                        when (item) {
-                            is SearchResultItem.Route -> "route"
-                            is SearchResultItem.Stop -> "stop"
-                        }
-                    },
-                ) { item ->
-                    SearchListItem(
-                        item = item,
-                        onNavigateRoute = viewModel::onRouteSelected,
-                        onNavigateStop = viewModel::onStopSelected,
-                    )
+                    }
                 }
             }
         }
@@ -214,102 +253,82 @@ internal fun SearchListItem(
     onNavigateStop: (StopSummary) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val (leadingIcon, title, subtitle, onClick) = when (item) {
-        is SearchResultItem.Route -> SearchListItemContent(
-            leadingIcon = Icons.Default.Route,
+    when (item) {
+        is SearchResultItem.Route -> SearchResultRow(
             title = item.summary.name,
             subtitle = item.summary.longName ?: stringResource(DesignsystemR.string.search_kind_route),
+            leading = { MochiIonicon(name = "trail-sign") },
             onClick = { onNavigateRoute(item.summary) },
+            modifier = modifier,
         )
 
-        is SearchResultItem.Stop -> SearchListItemContent(
-            leadingIcon = Icons.Filled.Place,
+        is SearchResultItem.Stop -> SearchResultRow(
             title = item.summary.name,
             subtitle = stringResource(DesignsystemR.string.search_kind_stop),
+            leading = { MochiIonicon(name = "location") },
             onClick = { onNavigateStop(item.summary) },
+            modifier = modifier,
         )
-    }
-
-    Card(
-        onClick = onClick,
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
-            .testTag("search/result"),
-    ) {
-        // 行内只有图标+两行文本+箭头:Row/Column 比每项一个 ConstraintLayout(求解器)轻得多。
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = leadingIcon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(24.dp),
-            )
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(text = title, style = MaterialTheme.typography.titleMedium)
-                if (subtitle.isNotBlank()) {
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                }
-            }
-            Spacer(Modifier.width(12.dp))
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(24.dp),
-            )
-        }
     }
 }
 
-private data class SearchListItemContent(
-    val leadingIcon: androidx.compose.ui.graphics.vector.ImageVector,
-    val title: String,
-    val subtitle: String,
-    val onClick: () -> Unit,
-)
+/** 结果行:MochiListRow 符号图标行首(iOS 26 度量),行尾自带「›」。 */
+@Composable
+private fun SearchResultRow(
+    title: String,
+    subtitle: String,
+    leading: @Composable () -> Unit,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    MochiListRow(
+        title = title,
+        onClick = onClick,
+        subtitle = subtitle.takeIf { it.isNotBlank() },
+        leading = leading,
+        leadingStyle = MochiListLeadingStyle.Symbol,
+        chevron = true,
+        modifier = modifier.testTag("search/result"),
+    )
+}
 
 @Preview
 @Composable
 private fun SearchListItemPreview() {
-    MaterialTheme {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SearchListItem(
-                item = SearchResultItem.Route(
-                    RouteSummary(
-                        id = RouteId("mock-route"),
-                        name = "1路",
-                        longName = "火车站—科技园",
+    AllBusTheme(isDynamicColor = false) {
+        Box(Modifier.background(MochiTheme.colorScheme.background)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SearchListItem(
+                    item = SearchResultItem.Route(
+                        RouteSummary(
+                            id = RouteId("mock-route"),
+                            name = "1路",
+                            longName = "火车站—科技园",
+                        ),
                     ),
-                ),
-                onNavigateRoute = {},
-                onNavigateStop = {},
-            )
-            SearchListItem(
-                item = SearchResultItem.Stop(
-                    StopSummary(
-                        id = StopId("mock-stop"),
-                        name = "人民广场",
+                    onNavigateRoute = {},
+                    onNavigateStop = {},
+                )
+                SearchListItem(
+                    item = SearchResultItem.Stop(
+                        StopSummary(
+                            id = StopId("mock-stop"),
+                            name = "人民广场",
+                        ),
                     ),
-                ),
-                onNavigateRoute = {},
-                onNavigateStop = {},
-            )
+                    onNavigateRoute = {},
+                    onNavigateStop = {},
+                )
+            }
         }
     }
 }
 
+/**
+ * 历史芯片:线路/站点/纯查询词(无图标),编辑态带删除钮。
+ * MochiChip 没有长按与行尾删除槽,按原型胶囊自绘(MochiSearchBar 输入胶囊同款配色);
+ * 点击进详情、长按进编辑态的交互语义与迁移前一致。
+ */
 @Composable
 internal fun HistoryChip(
     entry: HistoryEntry,
@@ -318,37 +337,53 @@ internal fun HistoryChip(
     onLongClick: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val leading: (@Composable () -> Unit)? = when (entry.kind) {
-        HistoryKind.ROUTE -> {
-            { Icon(Icons.Filled.Star, contentDescription = null, modifier = Modifier.size(AssistChipDefaults.IconSize)) }
-        }
-        HistoryKind.STOP -> {
-            { Icon(Icons.Filled.Info, contentDescription = null, modifier = Modifier.size(AssistChipDefaults.IconSize)) }
-        }
-        HistoryKind.QUERY -> null
-    }
-    val trailing: (@Composable () -> Unit)? = if (editMode) {
-        {
-            IconButton(onClick = onDelete, modifier = Modifier.size(24.dp)) {
-                Icon(Icons.Filled.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+    val cs = MochiTheme.colorScheme
+    Box(
+        modifier = Modifier
+            .background(cs.onSurface.copy(alpha = 0.08f), MochiCapsule)
+            // 点击/长按统一由外层 combinedClickable 处理;编辑态删除钮的可点击子节点优先消费自己的点击。
+            .combinedClickable(
+                onClick = { if (!editMode) onClick() },
+                onLongClick = onLongClick,
+            )
+            .padding(
+                start = 12.dp,
+                end = if (editMode) 4.dp else 12.dp,
+                top = 6.dp,
+                bottom = 6.dp,
+            ),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            when (entry.kind) {
+                HistoryKind.ROUTE ->
+                    MochiIonicon(name = "star", size = 14.dp, tint = cs.onSurfaceVariant)
+
+                HistoryKind.STOP ->
+                    MochiIonicon(name = "information-circle", size = 14.dp, tint = cs.onSurfaceVariant)
+
+                HistoryKind.QUERY -> Unit
+            }
+            Text(
+                text = entry.name,
+                style = MochiTheme.textStyles.subhead,
+                color = cs.onSurface,
+                maxLines = 1,
+            )
+            if (editMode) {
+                Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .combinedClickable(onClick = onDelete),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    MochiIonicon(name = "close", size = 14.dp, tint = cs.onSurfaceVariant)
+                }
             }
         }
-    } else {
-        null
     }
-
-    AssistChip(
-        // 点击/长按统一由外层 combinedClickable 处理,芯片自身留空避免二次导航与双 pointer 输入。
-        onClick = {},
-        label = { Text(entry.name, maxLines = 1) },
-        leadingIcon = leading,
-        trailingIcon = trailing,
-        shape = CircleShape,
-        modifier = Modifier.combinedClickable(
-            onClick = { if (!editMode) onClick() },
-            onLongClick = onLongClick,
-        ),
-    )
 }
 
 // region Preview
@@ -359,7 +394,7 @@ internal fun HistoryChip(
 @Composable
 private fun HistoryChipPreview() {
     AllBusTheme(isDynamicColor = false) {
-        Surface {
+        Box(Modifier.background(MochiTheme.colorScheme.background)) {
             Column(
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),

@@ -1,7 +1,7 @@
 package io.allbus.feature.routedetail
 
 import android.content.res.Configuration
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,15 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +31,14 @@ import io.allbus.core.model.Eta
 import io.allbus.core.model.Occupancy
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.MochiIconButton
+import ui.feice.mochi.basic.Text
+import ui.feice.mochi.effect.glass.LocalMochiBackdrop
+import ui.feice.mochi.effect.glass.MochiGlassSurface
+import ui.feice.mochi.icons.MochiIconStyle
+import ui.feice.mochi.icons.MochiIonicon
+import ui.feice.mochi.theme.MochiTheme
 
 private val focusTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
@@ -47,6 +46,9 @@ private val focusTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern(
  * 选中站到站预报卡(smartbus-beijing FocusCard 还原,锚定在时间轴上方):
  * 前 2 班(分钟大字 + N 站外 / 下辆行),无车 → 等待发车 + 首班时间;
  * 心形 = 收藏线路(以本站为参照),卡片主体点击进站点详情。
+ * 卡壳 M3 Surface → MochiGlassSurface(docs/liquid-glass-migration.md §四#12、§3.3):
+ * 玻璃开 = Regular 玻璃卡(backdrop 取 LocalMochiBackdrop.current 默认值),玻璃关 = 分组卡底纯色;
+ * 圆角取原型内部组档 20dp(§2.5:--r-inner 18 无对应槽位,统一落 largeIncreased)。
  */
 @Composable
 fun FocusCard(
@@ -58,11 +60,10 @@ fun FocusCard(
     onOpenStop: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceVariant),
-        shadowElevation = 6.dp,
+    MochiGlassSurface(
+        material = MochiTheme.materials.bar,
+        backdrop = LocalMochiBackdrop.current,
+        cornerRadius = 20.dp,
         modifier = modifier
             .fillMaxWidth()
             .testTag("route/focus-card"),
@@ -71,23 +72,23 @@ fun FocusCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = stopName,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MochiTheme.textStyles.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                     modifier = Modifier.weight(1f),
                     maxLines = 1,
                 )
-                IconButton(onClick = onToggleFavorite) {
-                    Icon(
-                        imageVector = if (favorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                MochiIconButton(onClick = onToggleFavorite, style = MochiButtonStyle.Text) {
+                    MochiIonicon(
+                        name = "heart",
+                        style = if (favorite) MochiIconStyle.Filled else MochiIconStyle.Outline,
                         contentDescription = stringResource(
                             if (favorite) R.string.route_unfavorite else R.string.route_favorite,
                         ),
                         tint = if (favorite) {
-                            MaterialTheme.colorScheme.primary
+                            MochiTheme.colorScheme.primary
                         } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
+                            MochiTheme.colorScheme.onSurfaceVariant
                         },
-                        modifier = Modifier.size(22.dp),
+                        size = 22.dp,
                     )
                 }
             }
@@ -98,7 +99,13 @@ fun FocusCard(
                     Column {
                         FirstArrivalRow(arrivals[0])
                         if (arrivals.size > 1) {
-                            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .padding(vertical = 8.dp)
+                                    .fillMaxWidth()
+                                    .height(1.dp)
+                                    .background(MochiTheme.colorScheme.outlineVariant),
+                            )
                             NextArrivalRow(arrivals[1])
                         }
                     }
@@ -113,15 +120,14 @@ private fun WaitingRow(firstBus: LocalTime?) {
     Column {
         Text(
             text = stringResource(R.string.route_wait_bus),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
+            style = MochiTheme.textStyles.titleMedium.copy(fontWeight = FontWeight.Bold),
         )
         if (firstBus != null) {
             Spacer(Modifier.height(4.dp))
             Text(
                 text = stringResource(R.string.route_wait_first_bus, firstBus.format(focusTimeFormatter)),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MochiTheme.textStyles.bodySmall,
+                color = MochiTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
@@ -136,31 +142,29 @@ private fun FirstArrivalRow(arrival: Arrival) {
                 is ArrivalBadgeSpec.Minutes -> Row(verticalAlignment = Alignment.Bottom) {
                     Text(
                         text = spec.minutes.toString(),
-                        style = MaterialTheme.typography.displaySmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
+                        style = MochiTheme.textStyles.displaySmall.copy(fontWeight = FontWeight.Bold),
+                        color = MochiTheme.colorScheme.primary,
                     )
                     Spacer(Modifier.width(4.dp))
                     Text(
                         text = stringResource(R.string.route_eta_minutes_unit),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MochiTheme.textStyles.bodySmall,
+                        color = MochiTheme.colorScheme.onSurfaceVariant,
                     )
                 }
 
                 else -> Text(
                     text = badgeText(spec),
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
+                    style = MochiTheme.textStyles.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MochiTheme.colorScheme.primary,
                 )
             }
             arrival.stopsAway?.let { stops ->
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = stopsAwayText(stops),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MochiTheme.textStyles.bodySmall,
+                    color = MochiTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -173,16 +177,15 @@ private fun NextArrivalRow(arrival: Arrival) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
         Text(
             text = stringResource(R.string.route_next_bus, badgeText(spec)),
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.primary,
+            style = MochiTheme.textStyles.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = MochiTheme.colorScheme.primary,
             modifier = Modifier.weight(1f),
         )
         arrival.stopsAway?.let { stops ->
             Text(
                 text = stopsAwayText(stops),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MochiTheme.textStyles.bodySmall,
+                color = MochiTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
@@ -211,7 +214,7 @@ private fun stopsAwayText(stops: Int): String =
 @Composable
 private fun FocusCardPreview() {
     AllBusTheme(isDynamicColor = false) {
-        Surface(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
             Column(
                 modifier = Modifier.padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),

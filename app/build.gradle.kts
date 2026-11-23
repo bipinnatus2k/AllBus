@@ -205,15 +205,27 @@ dependencies {
     implementation(libs.koin.androidx.compose)
 
     implementation(platform(libs.compose.bom))
-    implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.compose.animation:animation")
-    implementation(libs.material3)
     implementation(libs.ui)
-    implementation(libs.material.icons.core)
     implementation(libs.activity.compose)
 
     implementation(libs.androidx.navigation.compose)
     implementation(libs.lifecycle.runtime.ktx)
+
+    // Core (required — provides the base API)
+    implementation("com.mohamedrejeb.calf:calf-permissions-core:0.14.0")
+
+// Add only the permissions you need:
+    implementation("com.mohamedrejeb.calf:calf-permissions-camera:0.14.0")
+    implementation("com.mohamedrejeb.calf:calf-permissions-microphone:0.14.0")
+    implementation("com.mohamedrejeb.calf:calf-permissions-gallery:0.14.0")
+    implementation("com.mohamedrejeb.calf:calf-permissions-location:0.14.0")
+    implementation("com.mohamedrejeb.calf:calf-permissions-background-location:0.14.0")
+    implementation("com.mohamedrejeb.calf:calf-permissions-bluetooth:0.14.0")
+    implementation("com.mohamedrejeb.calf:calf-permissions-contacts:0.14.0")
+    implementation("com.mohamedrejeb.calf:calf-permissions-calendar:0.14.0")
+    implementation("com.mohamedrejeb.calf:calf-permissions-notifications:0.14.0")
+    implementation("com.mohamedrejeb.calf:calf-permissions-wifi:0.14.0")
 
     implementation(platform(libs.ktor.bom))
     implementation(libs.ktor.client.core)

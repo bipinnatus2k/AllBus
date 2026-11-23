@@ -6,7 +6,7 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,27 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.adaptive.layout.AnimatedPane
@@ -48,6 +28,7 @@ import androidx.compose.material3.adaptive.layout.ThreePaneScaffoldDestinationIt
 import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
 import androidx.compose.material3.adaptive.layout.calculateThreePaneScaffoldValue
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -57,8 +38,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
@@ -66,9 +45,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.fastForEach
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.allbus.core.alerting.AlertMonitorWorker
@@ -81,6 +60,24 @@ import io.allbus.core.backend.SettingKind
 import io.allbus.core.backend.SettingSpec
 import io.allbus.core.component.layout.AppScaffold
 import io.allbus.core.database.AlertRuleEntity
+import ui.feice.mochi.basic.MochiBarIconButton
+import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.MochiChip
+import ui.feice.mochi.basic.MochiListTextFieldRow
+import ui.feice.mochi.basic.MochiSwitch
+import ui.feice.mochi.basic.MochiToastHost
+import ui.feice.mochi.basic.Text
+import ui.feice.mochi.basic.rememberMochiToastState
+import ui.feice.mochi.icons.MochiIonicon
+import ui.feice.mochi.list.LocalMochiListItemSpacing
+import ui.feice.mochi.list.MochiListButton
+import ui.feice.mochi.list.MochiListCard
+import ui.feice.mochi.list.MochiListDefaults
+import ui.feice.mochi.list.MochiListRow
+import ui.feice.mochi.list.mochiListSection
+import ui.feice.mochi.list.rows
+import ui.feice.mochi.theme.MochiTheme
 
 /** 设置分类: 窄窗口为入口页, 宽窗口为主面板列表。 */
 private enum class SettingsSection(val titleRes: Int) {
@@ -92,7 +89,7 @@ private enum class SettingsSection(val titleRes: Int) {
 /** 子页面板滚动内容留白;底部让开悬浮底栏。 */
 private val PaneContentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 88.dp)
 
-/** 分类列表面板留白;选中项带圆角高亮,故左右略窄。 */
+/** 分类列表面板留白;分类卡自带容器,故左右略窄。 */
 private val CategoriesContentPadding =
     PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 88.dp)
 
@@ -103,14 +100,23 @@ private val CategoriesContentPadding =
 private const val MAIN_PANE_WIDTH_PROPORTION = 0.35f
 private const val SUPPORTING_PANE_WIDTH_PROPORTION = 0.65f
 
+/** 分组卡之间的间距(§5.1 间距节奏;LazyColumn spacedBy 的值须同步给 mochiListSection)。 */
+private val PaneItemSpacing = 12.dp
+
+/** 卡内自由文本(准备态/禁用原因等)与卡边缘的留白,取库内行边距常量。 */
+private val CardTextPadding = PaddingValues(horizontal = MochiListDefaults.RowPadding, vertical = 8.dp)
+
 /**
  * 设置屏:SupportingPaneScaffold 主面板 = 分类入口, 支撑面板 = 各子页。
  *
  * 宽度足够时两栏并排(列表选中项高亮),窄窗口下支撑面板顶替主面板,
  * 顶栏切换为子页标题 + 返回键(docs/architecture.md §10/§12)。
+ * 液态玻璃迁移(§四 #19):Card×10/ListItem/Switch/OutlinedTextField/FilterChip/SnackbarHost
+ * 全量迁到 MochiListCard/MochiListRow/MochiSwitch/MochiListTextFieldRow/MochiChip/MochiToastHost;
+ * SupportingPaneScaffold 双栏骨架保留 M3 adaptive。
  */
 @Suppress("LongMethod") // 屏级装配:分类/子页/顶栏/事件收集集中表达,拆分只增加跳转成本
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3AdaptiveApi::class)
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel,
@@ -119,7 +125,7 @@ fun SettingsScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val snackbarHostState = remember { SnackbarHostState() }
+    val toastState = rememberMochiToastState()
     var section by rememberSaveable { mutableStateOf<SettingsSection?>(null) }
 
     val installPluginLauncher = rememberLauncherForActivityResult(
@@ -138,7 +144,7 @@ fun SettingsScreen(
                 is SettingsEvent.PluginInstallFailed ->
                     resources.getString(R.string.settings_install_failed, event.reason)
             }
-            snackbarHostState.showSnackbar(text)
+            toastState.show(text)
         }
     }
 
@@ -193,8 +199,8 @@ fun SettingsScreen(
     }
     val navIcon: (@Composable () -> Unit)? = if (openSection != null) {
         {
-            IconButton(onClick = { section = null }) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
+            MochiBarIconButton(onClick = { section = null }) {
+                MochiIonicon(name = "chevron-back", contentDescription = null)
             }
         }
     } else {
@@ -205,8 +211,8 @@ fun SettingsScreen(
         modifier = modifier,
         title = topBarTitle,
         navigationIcon = { navIcon?.invoke() },
-    ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
+    ) {
+        Box(Modifier.fillMaxSize()) {
             SupportingPaneScaffold(
                 directive = directive,
                 value = scaffoldValue,
@@ -226,7 +232,7 @@ fun SettingsScreen(
                             if (selected != null && !mainPaneHidden) {
                                 Text(
                                     text = stringResource(selected.titleRes),
-                                    style = MaterialTheme.typography.titleLarge,
+                                    style = MochiTheme.textStyles.titleLarge,
                                     modifier = Modifier.padding(
                                         start = 16.dp,
                                         top = 12.dp,
@@ -275,8 +281,8 @@ fun SettingsScreen(
                     }
                 },
             )
-            SnackbarHost(
-                hostState = snackbarHostState,
+            MochiToastHost(
+                state = toastState,
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
@@ -289,64 +295,37 @@ private fun SettingsCategoriesPane(
     onSelect: (SettingsSection) -> Unit,
     onOpenAbout: () -> Unit,
 ) {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = CategoriesContentPadding,
-    ) {
-        items(SettingsSection.entries, key = { it.name }, contentType = { "section" }) { section ->
-            SettingsCategoryItem(
-                title = stringResource(section.titleRes),
-                selected = section == selected,
-                onClick = { onSelect(section) },
-            )
-        }
-        item {
-            HorizontalDivider(Modifier.padding(horizontal = 8.dp, vertical = 8.dp))
-            SettingsCategoryItem(
-                title = stringResource(R.string.settings_about),
-                selected = false,
-                onClick = onOpenAbout,
-            )
+    CompositionLocalProvider(LocalMochiListItemSpacing provides PaneItemSpacing) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = CategoriesContentPadding,
+            verticalArrangement = Arrangement.spacedBy(PaneItemSpacing),
+        ) {
+            item(key = "sections") {
+                // 选中态用行尾对勾(MochiListRow checked,单选列表语义;规范提供
+                // MochiListPickerRow 或行高亮二选一,此处按 iOS 选择列表形态落对勾)
+                MochiListCard {
+                    SettingsSection.entries.fastForEach { section ->
+                        MochiListRow(
+                            title = stringResource(section.titleRes),
+                            onClick = { onSelect(section) },
+                            checked = section == selected,
+                            chevron = true,
+                        )
+                    }
+                }
+            }
+            item(key = "about") {
+                MochiListCard {
+                    MochiListRow(
+                        title = stringResource(R.string.settings_about),
+                        onClick = onOpenAbout,
+                        chevron = true,
+                    )
+                }
+            }
         }
     }
-}
-
-@Composable
-private fun SettingsCategoryItem(
-    title: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    ListItem(
-        headlineContent = { Text(title) },
-        trailingContent = {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-            )
-        },
-        colors = ListItemDefaults.colors(
-            containerColor = if (selected) {
-                MaterialTheme.colorScheme.secondaryContainer
-            } else {
-                Color.Transparent
-            },
-            headlineColor = if (selected) {
-                MaterialTheme.colorScheme.onSecondaryContainer
-            } else {
-                Color.Unspecified
-            },
-            trailingIconColor = if (selected) {
-                MaterialTheme.colorScheme.onSecondaryContainer
-            } else {
-                Color.Unspecified
-            },
-        ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick),
-    )
 }
 
 @Composable
@@ -357,9 +336,8 @@ private fun SettingsSectionPlaceholder() {
     ) {
         Text(
             text = stringResource(R.string.settings_select_section),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
+            style = MochiTheme.textStyles.bodyLarge.copy(textAlign = TextAlign.Center),
+            color = MochiTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -375,34 +353,40 @@ private fun BackendsPane(
 ) {
     // 配置草稿提升到面板级:卡片滚出视口或被重组时不再丢未保存输入。
     val drafts = remember { mutableStateMapOf<String, Map<String, String>>() }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaneContentPadding) {
-        items(
-            backends,
-            key = { item ->
-                when (item) {
-                    is BackendState.Active -> "active:${item.manifest.id.raw}"
-                    is BackendState.Disabled -> "disabled:${item.id.raw}"
-                }
-            },
-            contentType = { "backend" },
-        ) { item ->
-            val backendId = (item as? BackendState.Active)?.manifest?.id?.raw
-            val saved = backendId?.let { configs[it] }.orEmpty()
-            val values = backendId?.let { drafts[it] } ?: saved
-            BackendCard(
-                item = item,
-                active = when (item) {
-                    is BackendState.Active -> item.manifest.id.raw == activeId
-                    is BackendState.Disabled -> false
+    CompositionLocalProvider(LocalMochiListItemSpacing provides PaneItemSpacing) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaneContentPadding,
+            verticalArrangement = Arrangement.spacedBy(PaneItemSpacing),
+        ) {
+            items(
+                backends,
+                key = { item ->
+                    when (item) {
+                        is BackendState.Active -> "active:${item.manifest.id.raw}"
+                        is BackendState.Disabled -> "disabled:${item.id.raw}"
+                    }
                 },
-                configValues = values,
-                onConfigValueChange = { key, value ->
-                    if (backendId != null) drafts[backendId] = values + (key to value)
-                },
-                onActivate = { if (item is BackendState.Active) onActivate(item.manifest.id.raw) },
-                onSaveConfig = onSaveConfig,
-                onRetry = onRetry,
-            )
+                contentType = { "backend" },
+            ) { item ->
+                val backendId = (item as? BackendState.Active)?.manifest?.id?.raw
+                val saved = backendId?.let { configs[it] }.orEmpty()
+                val values = backendId?.let { drafts[it] } ?: saved
+                BackendCard(
+                    item = item,
+                    active = when (item) {
+                        is BackendState.Active -> item.manifest.id.raw == activeId
+                        is BackendState.Disabled -> false
+                    },
+                    configValues = values,
+                    onConfigValueChange = { key, value ->
+                        if (backendId != null) drafts[backendId] = values + (key to value)
+                    },
+                    onActivate = { if (item is BackendState.Active) onActivate(item.manifest.id.raw) },
+                    onSaveConfig = onSaveConfig,
+                    onRetry = onRetry,
+                )
+            }
         }
     }
 }
@@ -413,19 +397,40 @@ private fun PluginsPane(
     onEnabledChange: (String, Boolean) -> Unit,
     onInstallClick: () -> Unit,
 ) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaneContentPadding) {
-        items(pluginToggles, key = { "plugin:${it.id}" }, contentType = { "plugin" }) { toggle ->
-            PluginToggleCard(
-                toggle = toggle,
-                onEnabledChange = { enabled -> onEnabledChange(toggle.id, enabled) },
-            )
-        }
-        item {
-            Button(
-                onClick = onInstallClick,
-                modifier = Modifier.padding(top = 8.dp).testTag("settings/install-plugin"),
-            ) {
-                Text(stringResource(R.string.settings_install_plugin))
+    CompositionLocalProvider(LocalMochiListItemSpacing provides PaneItemSpacing) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaneContentPadding,
+            verticalArrangement = Arrangement.spacedBy(PaneItemSpacing),
+        ) {
+            mochiListSection(key = "plugins") {
+                rows(
+                    pluginToggles,
+                    key = { "plugin:${it.id}" },
+                    contentType = { "plugin" },
+                ) { toggle ->
+                    val cd = stringResource(R.string.settings_plugin_toggle, toggle.id)
+                    MochiListRow(
+                        title = toggle.id,
+                        trailing = {
+                            MochiSwitch(
+                                checked = toggle.enabled,
+                                onCheckedChange = { enabled -> onEnabledChange(toggle.id, enabled) },
+                                modifier = Modifier
+                                    .testTag("settings/plugin-toggle")
+                                    .semantics { contentDescription = cd },
+                            )
+                        },
+                    )
+                }
+            }
+            item(key = "install") {
+                MochiButton(
+                    onClick = onInstallClick,
+                    modifier = Modifier.padding(top = 4.dp).testTag("settings/install-plugin"),
+                ) {
+                    Text(stringResource(R.string.settings_install_plugin))
+                }
             }
         }
     }
@@ -442,28 +447,74 @@ private fun AlertsPane(
     var stopId by remember { mutableStateOf("") }
     var routeId by remember { mutableStateOf("") }
     var lead by remember { mutableStateOf("5") }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaneContentPadding) {
-        item(key = "alert-editor") {
-            AlertRuleEditor(
-                stopId = stopId,
-                routeId = routeId,
-                lead = lead,
-                onStopIdChange = { stopId = it },
-                onRouteIdChange = { routeId = it },
-                onLeadChange = { lead = it.filter(Char::isDigit) },
-                onAdd = {
-                    onAdd(stopId, routeId.ifBlank { null }, lead.toIntOrNull() ?: 0)
-                    stopId = ""
-                    routeId = ""
-                },
-            )
-        }
-        items(rules, key = { it.id }, contentType = { "alert-rule" }) { rule ->
-            AlertRuleCard(
-                rule = rule,
-                onEnabledChange = { enabled -> onEnabledChange(rule, enabled) },
-                onDelete = { onDelete(rule) },
-            )
+    CompositionLocalProvider(LocalMochiListItemSpacing provides PaneItemSpacing) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaneContentPadding,
+            verticalArrangement = Arrangement.spacedBy(PaneItemSpacing),
+        ) {
+            item(key = "alert-editor") {
+                MochiListCard(Modifier.fillMaxWidth()) {
+                    MochiListTextFieldRow(
+                        value = stopId,
+                        onValueChange = { stopId = it },
+                        label = stringResource(R.string.settings_alert_stop),
+                        modifier = Modifier.testTag("settings/alert-stop"),
+                    )
+                    MochiListTextFieldRow(
+                        value = routeId,
+                        onValueChange = { routeId = it },
+                        label = stringResource(R.string.settings_alert_route),
+                    )
+                    MochiListTextFieldRow(
+                        value = lead,
+                        onValueChange = { lead = it.filter(Char::isDigit) },
+                        label = stringResource(R.string.settings_alert_lead),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    )
+                    MochiButton(
+                        onClick = {
+                            onAdd(stopId, routeId.ifBlank { null }, lead.toIntOrNull() ?: 0)
+                            stopId = ""
+                            routeId = ""
+                        },
+                        enabled = stopId.isNotBlank() && (lead.toIntOrNull() ?: 0) > 0,
+                        modifier = Modifier
+                            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp)
+                            .testTag("settings/alert-add"),
+                    ) {
+                        Text(stringResource(R.string.settings_alert_add))
+                    }
+                }
+            }
+            mochiListSection(key = "rules") {
+                rows(
+                    rules,
+                    key = { it.id },
+                    contentType = { "alert-rule" },
+                ) { rule ->
+                    val toggleCd = stringResource(R.string.settings_alert_toggle, rule.stopId)
+                    MochiListRow(
+                        title = stringResource(R.string.settings_alert_rule, rule.stopId, rule.leadMinutes),
+                        subtitle = rule.routeId,
+                        trailing = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                MochiSwitch(
+                                    checked = rule.enabled,
+                                    onCheckedChange = { enabled -> onEnabledChange(rule, enabled) },
+                                    modifier = Modifier.semantics { contentDescription = toggleCd },
+                                )
+                                MochiButton(
+                                    onClick = { onDelete(rule) },
+                                    style = MochiButtonStyle.Text,
+                                ) {
+                                    Text(stringResource(R.string.settings_alert_delete))
+                                }
+                            }
+                        },
+                    )
+                }
+            }
         }
     }
 }
@@ -479,124 +530,100 @@ private fun BackendCard(
     onSaveConfig: (BackendManifest, Map<String, String>) -> Unit,
     onRetry: () -> Unit,
 ) {
-    Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        Column(Modifier.padding(12.dp)) {
-            when (item) {
-                is BackendState.Active -> {
-                    Row(Modifier.fillMaxWidth()) {
-                        Column(Modifier.weight(1f)) {
-                            Text(item.manifest.name, style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                "${item.manifest.id.raw} · v${item.manifest.version} · engine=${item.manifest.engine.name.lowercase()}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        FilterChip(
+    MochiListCard(Modifier.fillMaxWidth()) {
+        when (item) {
+            is BackendState.Active -> {
+                MochiListRow(
+                    title = item.manifest.name,
+                    subtitle = "${item.manifest.id.raw} · v${item.manifest.version} · engine=${item.manifest.engine.name.lowercase()}",
+                    trailing = {
+                        MochiChip(
+                            label = if (active) {
+                                stringResource(R.string.settings_active)
+                            } else {
+                                stringResource(R.string.settings_activate)
+                            },
                             selected = active,
                             onClick = onActivate,
-                            label = {
-                                Text(
-                                    if (active) {
-                                        stringResource(R.string.settings_active)
-                                    } else {
-                                        stringResource(R.string.settings_activate)
-                                    },
-                                )
-                            },
                         )
-                    }
-                    Text(
-                        stringResource(R.string.settings_capabilities) + ": " +
-                            item.granted.joinToString(", ") { it.wireName },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    },
+                )
+                MochiListRow(
+                    title = stringResource(R.string.settings_capabilities),
+                    subtitle = item.granted.joinToString(", ") { it.wireName },
+                )
+                if (item.manifest.netAllowlist.isNotEmpty()) {
+                    MochiListRow(
+                        title = stringResource(R.string.settings_net_allowlist),
+                        subtitle = item.manifest.netAllowlist.joinToString(", "),
                     )
-                    if (item.manifest.netAllowlist.isNotEmpty()) {
-                        Text(
-                            stringResource(R.string.settings_net_allowlist) + ": " +
-                                item.manifest.netAllowlist.joinToString(", "),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    // 原生协议族准备态(GTFS 摄入/下载,docs/gtfs-native.md §8/§6.1)
-                    item.preparation?.let { prep ->
-                        val label = when (prep) {
-                            is BackendPreparation.Downloading ->
-                                stringResource(
-                                    R.string.settings_prep_downloading,
-                                    formatBytes(prep.bytesSoFar) + (prep.bytesTotal?.let { " / ${formatBytes(it)}" } ?: ""),
-                                )
-                            is BackendPreparation.Parsing ->
-                                stringResource(R.string.settings_prep_parsing, prep.phase)
-                            is BackendPreparation.Ready -> prep.stats
-                            is BackendPreparation.Refreshing -> stringResource(R.string.settings_prep_refreshing)
-                            is BackendPreparation.Failed ->
-                                stringResource(R.string.settings_prep_failed, prep.reason)
-                        }
-                        Text(
-                            label,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (prep is BackendPreparation.Failed) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                        )
-                        if (prep is BackendPreparation.Failed && prep.retryable) {
-                            TextButton(onClick = onRetry) { Text(stringResource(R.string.settings_prep_retry)) }
-                        }
-                    }
-                    if (item.manifest.settings.isNotEmpty()) {
-                        Text(
-                            stringResource(R.string.settings_config_title),
-                            style = MaterialTheme.typography.titleSmall,
-                            modifier = Modifier.padding(top = 12.dp),
-                        )
-                        item.manifest.settings.forEach { spec ->
-                            SettingField(
-                                spec = spec,
-                                value = configValues[spec.key] ?: spec.default.orEmpty(),
-                                onValueChange = { value -> onConfigValueChange(spec.key, value) },
+                }
+                // 原生协议族准备态(GTFS 摄入/下载,docs/gtfs-native.md §8/§6.1):
+                // 进度/错误文本可能超行副标题两行上限,保留自由文本形态。
+                item.preparation?.let { prep ->
+                    val label = when (prep) {
+                        is BackendPreparation.Downloading ->
+                            stringResource(
+                                R.string.settings_prep_downloading,
+                                formatBytes(prep.bytesSoFar) + (prep.bytesTotal?.let { " / ${formatBytes(it)}" } ?: ""),
                             )
-                        }
-                        Button(
-                            onClick = { onSaveConfig(item.manifest, configValues) },
-                            modifier = Modifier.padding(top = 8.dp).testTag("settings/config-save"),
-                        ) {
-                            Text(stringResource(R.string.settings_save_config))
-                        }
+                        is BackendPreparation.Parsing ->
+                            stringResource(R.string.settings_prep_parsing, prep.phase)
+                        is BackendPreparation.Ready -> prep.stats
+                        is BackendPreparation.Refreshing -> stringResource(R.string.settings_prep_refreshing)
+                        is BackendPreparation.Failed ->
+                            stringResource(R.string.settings_prep_failed, prep.reason)
+                    }
+                    Text(
+                        label,
+                        style = MochiTheme.textStyles.subhead,
+                        color = if (prep is BackendPreparation.Failed) {
+                            MochiTheme.colorScheme.error
+                        } else {
+                            MochiTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.fillMaxWidth().padding(CardTextPadding),
+                    )
+                    if (prep is BackendPreparation.Failed && prep.retryable) {
+                        MochiListButton(
+                            text = stringResource(R.string.settings_prep_retry),
+                            onClick = onRetry,
+                        )
                     }
                 }
-                is BackendState.Disabled -> {
-                    Text(item.id.raw, style = MaterialTheme.typography.titleMedium)
+                if (item.manifest.settings.isNotEmpty()) {
                     Text(
-                        stringResource(R.string.settings_backend_disabled) + ": " + item.reason,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
+                        stringResource(R.string.settings_config_title),
+                        style = MochiTheme.textStyles.subhead,
+                        color = MochiTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth().padding(CardTextPadding),
                     )
+                    item.manifest.settings.fastForEach { spec ->
+                        SettingField(
+                            spec = spec,
+                            value = configValues[spec.key] ?: spec.default.orEmpty(),
+                            onValueChange = { value -> onConfigValueChange(spec.key, value) },
+                        )
+                    }
+                    MochiButton(
+                        onClick = { onSaveConfig(item.manifest, configValues) },
+                        modifier = Modifier
+                            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp)
+                            .testTag("settings/config-save"),
+                    ) {
+                        Text(stringResource(R.string.settings_save_config))
+                    }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun PluginToggleCard(toggle: PluginToggle, onEnabledChange: (Boolean) -> Unit) {
-    val cd = stringResource(R.string.settings_plugin_toggle, toggle.id)
-    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        Row(Modifier.fillMaxWidth().padding(12.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text(toggle.id, style = MaterialTheme.typography.bodyLarge)
+            is BackendState.Disabled -> {
+                MochiListRow(title = item.id.raw)
+                Text(
+                    stringResource(R.string.settings_backend_disabled) + ": " + item.reason,
+                    style = MochiTheme.textStyles.subhead,
+                    color = MochiTheme.colorScheme.error,
+                    modifier = Modifier.fillMaxWidth().padding(CardTextPadding),
+                )
             }
-            Switch(
-                checked = toggle.enabled,
-                onCheckedChange = onEnabledChange,
-                modifier = Modifier
-                    .testTag("settings/plugin-toggle")
-                    .semantics { contentDescription = cd },
-            )
         }
     }
 }
@@ -604,103 +631,31 @@ private fun PluginToggleCard(toggle: PluginToggle, onEnabledChange: (Boolean) ->
 @Composable
 private fun SettingField(spec: SettingSpec, value: String, onValueChange: (String) -> Unit) {
     when (spec.kind) {
-        SettingKind.TOGGLE -> Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-            Text(spec.title, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-            Switch(checked = value.toBoolean(), onCheckedChange = { onValueChange(it.toString()) })
-        }
-        SettingKind.SECRET, SettingKind.PASSWORD -> OutlinedTextField(
-            value = value,
-            onValueChange = onValueChange,
-            label = { Text(spec.title) },
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
-            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        SettingKind.TOGGLE -> MochiListRow(
+            title = spec.title,
+            trailing = {
+                MochiSwitch(
+                    checked = value.toBoolean(),
+                    onCheckedChange = { onValueChange(it.toString()) },
+                )
+            },
         )
-        SettingKind.ENDPOINT, SettingKind.TEXT -> OutlinedTextField(
+        SettingKind.SECRET, SettingKind.PASSWORD -> MochiListTextFieldRow(
             value = value,
             onValueChange = onValueChange,
-            label = { Text(spec.title + if (spec.required) " *" else "") },
-            singleLine = true,
+            label = spec.title,
+            secure = true,
+        )
+        SettingKind.ENDPOINT, SettingKind.TEXT -> MochiListTextFieldRow(
+            value = value,
+            onValueChange = onValueChange,
+            label = spec.title + if (spec.required) " *" else "",
             keyboardOptions = if (spec.kind == SettingKind.ENDPOINT) {
                 KeyboardOptions(keyboardType = KeyboardType.Uri)
             } else {
                 KeyboardOptions.Default
             },
-            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         )
-    }
-}
-
-@Composable
-private fun AlertRuleEditor(
-    stopId: String,
-    routeId: String,
-    lead: String,
-    onStopIdChange: (String) -> Unit,
-    onRouteIdChange: (String) -> Unit,
-    onLeadChange: (String) -> Unit,
-    onAdd: () -> Unit,
-) {
-    Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        Column(Modifier.padding(12.dp)) {
-            OutlinedTextField(
-                value = stopId,
-                onValueChange = onStopIdChange,
-                label = { Text(stringResource(R.string.settings_alert_stop)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().testTag("settings/alert-stop"),
-            )
-            OutlinedTextField(
-                value = routeId,
-                onValueChange = onRouteIdChange,
-                label = { Text(stringResource(R.string.settings_alert_route)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = lead,
-                onValueChange = onLeadChange,
-                label = { Text(stringResource(R.string.settings_alert_lead)) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Button(
-                onClick = onAdd,
-                enabled = stopId.isNotBlank() && (lead.toIntOrNull() ?: 0) > 0,
-                modifier = Modifier.padding(top = 8.dp).testTag("settings/alert-add"),
-            ) {
-                Text(stringResource(R.string.settings_alert_add))
-            }
-        }
-    }
-}
-
-@Composable
-private fun AlertRuleCard(
-    rule: AlertRuleEntity,
-    onEnabledChange: (Boolean) -> Unit,
-    onDelete: () -> Unit,
-) {
-    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        Row(Modifier.fillMaxWidth().padding(12.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    stringResource(R.string.settings_alert_rule, rule.stopId, rule.leadMinutes),
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-                rule.routeId?.let {
-                    Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            val toggleCd = stringResource(R.string.settings_alert_toggle, rule.stopId)
-            Switch(
-                checked = rule.enabled,
-                onCheckedChange = onEnabledChange,
-                modifier = Modifier.semantics { contentDescription = toggleCd },
-            )
-            TextButton(onClick = onDelete) { Text(stringResource(R.string.settings_alert_delete)) }
-        }
     }
 }
 

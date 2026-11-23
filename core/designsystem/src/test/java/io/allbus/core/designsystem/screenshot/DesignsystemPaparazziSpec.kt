@@ -1,9 +1,10 @@
 package io.allbus.core.designsystem.screenshot
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -32,6 +33,7 @@ import io.allbus.core.model.VehicleId
 import io.allbus.core.model.VehicleStatus
 import org.junit.Rule
 import org.junit.Test
+import ui.feice.mochi.theme.MochiTheme
 
 /**
  * 设计系统语义组件的金标准截图(Paparazzi,JVM layoutlib 渲染,无需设备)。
@@ -75,9 +77,9 @@ class DesignsystemPaparazziSpec {
     private fun snapshot(name: String, isDarkTheme: Boolean, content: @Composable () -> Unit) {
         paparazzi.snapshot(name) {
             // JVM 渲染禁用 dynamic color(需 Android 12 动态取色,金标准必须确定);
-            // Surface 铺满全屏,避免金标准混入主题外的窗口底色
+            // 全屏铺主题底色,避免金标准混入主题外的窗口底色
             AllBusTheme(isDarkTheme = isDarkTheme, isDynamicColor = false) {
-                Surface(Modifier.fillMaxSize()) { content() }
+                Box(Modifier.fillMaxSize().background(MochiTheme.colorScheme.background)) { content() }
             }
         }
     }

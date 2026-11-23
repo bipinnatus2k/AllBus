@@ -1,29 +1,14 @@
 package io.allbus.feature.routedetail
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -36,7 +21,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -63,6 +47,18 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.launch
+import ui.feice.mochi.basic.MochiBarIconButton
+import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.MochiSheet
+import ui.feice.mochi.basic.MochiSheetContent
+import ui.feice.mochi.basic.MochiToastHost
+import ui.feice.mochi.basic.Text
+import ui.feice.mochi.basic.rememberMochiSheetState
+import ui.feice.mochi.basic.rememberMochiToastState
+import ui.feice.mochi.icons.MochiIconStyle
+import ui.feice.mochi.icons.MochiIonicon
+import ui.feice.mochi.theme.MochiTheme
 
 private val fetchedAtFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
@@ -95,24 +91,24 @@ fun RouteDetailScreen(
         modifier = modifier.fillMaxSize(),
         title = name,
         navigationIcon = {
-            IconButton(onClick = currentOnNavigateUp) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
+            MochiBarIconButton(onClick = currentOnNavigateUp) {
+                MochiIonicon(name = "arrow-back", contentDescription = null)
             }
         },
         actions = {
-            IconButton(onClick = viewModel::toggleFavorite) {
-                Icon(
-                    imageVector = if (favorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+            MochiBarIconButton(onClick = viewModel::toggleFavorite) {
+                MochiIonicon(
+                    name = "heart",
+                    style = if (favorite) MochiIconStyle.Filled else MochiIconStyle.Outline,
                     contentDescription = stringResource(
                         if (favorite) R.string.route_unfavorite else R.string.route_favorite,
                     ),
                 )
             }
         },
-    ) { padding ->
+    ) {
         Box(
             modifier = Modifier
-                .padding(padding)
                 .fillMaxSize(),
         ) {
             when (val detail = state.detail) {
@@ -155,7 +151,7 @@ private fun RouteDetailContent(
     onSaveAlertRule: suspend (StopId, RouteId, Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val snackbar = remember { SnackbarHostState() }
+    val toastState = rememberMochiToastState()
     val scope = rememberCoroutineScope()
     var verticalView by rememberSaveable { mutableStateOf(false) }
     var showSchedule by rememberSaveable { mutableStateOf(false) }
@@ -215,7 +211,7 @@ private fun RouteDetailContent(
                         val target = selectedStop ?: direction.stops.first()
                         val summary = StopSummary(target.stopId, target.name, target.position, listOf(detail.route.id))
                         val pinned = onPinToWidget(summary, detail.route.id.raw)
-                        snackbar.showSnackbar(if (pinned) pinDoneText else pinMissingText)
+                        toastState.show(if (pinned) pinDoneText else pinMissingText)
                     }
                 },
             )
@@ -229,7 +225,7 @@ private fun RouteDetailContent(
                 .align(Alignment.BottomEnd)
                 .padding(end = 16.dp, bottom = 80.dp),
         )
-        SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter))
+        MochiToastHost(state = toastState, modifier = Modifier.align(Alignment.BottomCenter))
     }
 
     if (showSchedule) {
@@ -248,15 +244,14 @@ private fun RouteDetailContent(
             onConfirmRule = { stopName, leadMinutes ->
                 val target = direction.stops.firstOrNull { it.name == stopName } ?: direction.stops.first()
                 onSaveAlertRule(target.stopId, detail.route.id, leadMinutes)
-                snackbar.showSnackbar(alertSavedText)
+                toastState.show(alertSavedText)
             },
             onDismiss = { showAlert = false },
         )
     }
 }
 
-/** 上车提醒弹层壳:ModalBottomSheet + 站点/提前量配置内容,确认后交回调用方落库。 */
-@OptIn(ExperimentalMaterial3Api::class)
+/** 上车提醒弹层壳:MochiSheet + 站点/提前量配置内容,确认后交回调用方落库。 */
 @Composable
 private fun AlertRuleSheet(
     routeName: String,
@@ -267,17 +262,20 @@ private fun AlertRuleSheet(
     onDismiss: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
-    ModalBottomSheet(onDismissRequest = onDismiss, modifier = modifier) {
-        AlertConfigBottomDialogContent(
-            routeName = routeName,
-            stopName = defaultStopName,
-            stops = stopNames,
-            onConfirm = { stopName, leadMinutes ->
-                scope.launch { onConfirmRule(stopName, leadMinutes) }
-                onDismiss()
-            },
-            onDismiss = onDismiss,
-        )
+    val sheetState = rememberMochiSheetState()
+    MochiSheet(state = sheetState, onDismiss = onDismiss, modifier = modifier) {
+        MochiSheetContent {
+            AlertConfigBottomDialogContent(
+                routeName = routeName,
+                stopName = defaultStopName,
+                stops = stopNames,
+                onConfirm = { stopName, leadMinutes ->
+                    scope.launch { onConfirmRule(stopName, leadMinutes) }
+                    onDismiss()
+                },
+                onDismiss = onDismiss,
+            )
+        }
     }
 }
 
@@ -297,32 +295,25 @@ private fun RefreshFab(
         } ?: "--:--"
         stringResource(R.string.route_refresh_updated, hhMm)
     }
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = MaterialTheme.colorScheme.surface,
-        shadowElevation = 6.dp,
-        modifier = modifier
-            .clip(RoundedCornerShape(50))
-            .clickable(onClick = onRefresh)
-            .testTag("route/refresh-fab"),
+    // M3 Surface 胶囊 → MochiButton 玻璃样式(docs/liquid-glass-migration.md §四#12):
+    // 浮在内容上的玻璃按钮,backdrop 取 LocalMochiBackdrop.current(组件默认值);玻璃关时回退 Tonal 实色。
+    MochiButton(
+        onClick = onRefresh,
+        style = MochiButtonStyle.Glass,
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+        modifier = modifier.testTag("route/refresh-fab"),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Refresh,
-                contentDescription = stringResource(R.string.route_cd_refresh),
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(16.dp),
-            )
-            Text(
-                text = text,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        MochiIonicon(
+            name = "refresh",
+            contentDescription = stringResource(R.string.route_cd_refresh),
+            tint = MochiTheme.colorScheme.primary,
+            size = 16.dp,
+        )
+        Text(
+            text = text,
+            style = MochiTheme.textStyles.labelSmall,
+            color = MochiTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

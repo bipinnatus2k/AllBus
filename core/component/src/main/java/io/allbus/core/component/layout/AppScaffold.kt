@@ -1,168 +1,99 @@
 package io.allbus.core.component.layout
 
 import android.content.res.Configuration
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.CenterAlignedTopAppBar
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FabPosition
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeTopAppBar
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.ScaffoldDefaults
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.TopAppBarScrollBehavior
-import androidx.compose.material3.contentColorFor
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import io.allbus.core.designsystem.theme.AllBusTheme
+import ui.feice.mochi.basic.MochiBarIconButton
+import ui.feice.mochi.basic.Text
+import ui.feice.mochi.effect.glass.mochiBackdropSource
+import ui.feice.mochi.effect.glass.rememberMochiBarBackdrop
+import ui.feice.mochi.icons.MochiIonicon
+import ui.feice.mochi.navigation.MochiTabScaffoldDefaults
+import ui.feice.mochi.navigation.MochiTitleBar
+import ui.feice.mochi.navigation.MochiTitleBarDefaults
+import ui.feice.mochi.theme.MochiTheme
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun ContextualTopAppBar(
-    title: String,
-    modifier: Modifier = Modifier,
-    navigationIcon: @Composable () -> Unit = {},
-    actions: @Composable RowScope.() -> Unit = {},
-    large: Boolean = false,
-    scrollBehavior: TopAppBarScrollBehavior? = null,
-) {
-    val surface = MaterialTheme.colorScheme.surface
-    // 两份顶栏分支共用同一份 colors,避免重复构造 ColorScheme 派生对象。
-    val colors = TopAppBarDefaults.topAppBarColors(
-        containerColor = surface.copy(alpha = 0.98f),
-        scrolledContainerColor = surface,
-    )
-    // 标题直渲染:原 AnimatedContent 横滑+交叉淡化已随性能排查移除。
-    val titleContent: @Composable () -> Unit = {
-        Text(
-            text = title,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-    if (large) {
-        LargeTopAppBar(
-            title = titleContent,
-            modifier = modifier,
-            navigationIcon = navigationIcon,
-            actions = actions,
-            colors = colors,
-            scrollBehavior = scrollBehavior,
-        )
-    } else {
-        CenterAlignedTopAppBar(
-            title = titleContent,
-            modifier = modifier,
-            navigationIcon = navigationIcon,
-            actions = actions,
-            colors = colors,
-            scrollBehavior = scrollBehavior,
-        )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * 屏幕脚手架(docs/liquid-glass-migration.md §四 #2、§3.2.4):
+ * 玻璃紧凑顶栏([MochiTitleBar]) + **非滚动**内容层。正文自己负责滚动
+ * (LazyColumn/fillMaxSize),不会与外层 scroll 冲突;状态栏与顶栏高度、导航栏/底部 dock
+ * 留白由本组件统一让出。
+ *
+ * 顶栏玻璃接线(§3.4):栏按钮玻璃开时才建懒录 backdrop(rememberMochiBarBackdrop),
+ * 正文经 mochiBackdropSource 录给它,顶栏经 MochiTitleBar 的 backdrop 参数消费——
+ * 玻璃关时 backdrop 为 null,零额外录制成本。
+ *
+ * 公开签名仅保留 title/navigationIcon/actions/content;调用方不再接收 PaddingValues。
+ */
 @Composable
 fun AppScaffold(
     modifier: Modifier = Modifier,
     title: String = "",
     navigationIcon: @Composable () -> Unit = {},
-    actions: @Composable (RowScope.() -> Unit) = {},
-    topBar: @Composable () -> Unit = {
-        ContextualTopAppBar(
+    actions: @Composable RowScope.() -> Unit = {},
+    content: @Composable () -> Unit,
+) {
+    val background = MochiTheme.colorScheme.background
+    val backdrop = rememberMochiBarBackdrop(background)
+    Box(modifier = modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .mochiBackdropSource(backdrop)
+                .statusBarsPadding()
+                .padding(top = MochiTitleBarDefaults.Height)
+                .padding(bottom = MochiTabScaffoldDefaults.contentBottomPadding()),
+        ) {
+            content()
+        }
+        MochiTitleBar(
             title = title,
+            modifier = Modifier.align(Alignment.TopCenter),
             navigationIcon = navigationIcon,
             actions = actions,
+            background = background,
+            backdrop = backdrop,
         )
-    },
-    bottomBar: @Composable () -> Unit = {},
-    snackBarHost: @Composable () -> Unit = {},
-    floatingActionButton: @Composable () -> Unit = {},
-    floatingActionButtonPosition: FabPosition = FabPosition.End,
-    containerColor: Color = MaterialTheme.colorScheme.background,
-    contentColor: Color = contentColorFor(containerColor),
-    contentWindowInsets: WindowInsets = ScaffoldDefaults.contentWindowInsets,
-    content: @Composable (PaddingValues) -> Unit,
-) = Scaffold(
-    modifier = modifier,
-    topBar = topBar,
-    bottomBar = bottomBar,
-    snackbarHost = snackBarHost,
-    floatingActionButton = floatingActionButton,
-    floatingActionButtonPosition = floatingActionButtonPosition,
-    containerColor = containerColor,
-    contentColor = contentColor,
-    contentWindowInsets = contentWindowInsets,
-    content = content,
-)
-
-// region Preview
-
-/** 顶栏两型:普通型(标题居中)与 large 型(左对齐大标题)。 */
-@OptIn(ExperimentalMaterial3Api::class)
-@Preview(showBackground = true)
-@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
-@Composable
-private fun ContextualTopAppBarPreview() {
-    AllBusTheme(isDynamicColor = false) {
-        Surface(Modifier.fillMaxWidth()) {
-            Column {
-                ContextualTopAppBar(
-                    title = "站点详情",
-                    navigationIcon = { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null) },
-                    actions = {
-                        IconButton(onClick = {}) {
-                            Icon(Icons.Filled.Settings, contentDescription = null)
-                        }
-                    },
-                )
-                ContextualTopAppBar(
-                    title = "线路详情",
-                    large = true,
-                    navigationIcon = { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null) },
-                )
-            }
-        }
     }
 }
 
-/** 脚手架:默认顶栏 + FAB + 内容区(padding 消费由调用方负责)。 */
-@OptIn(ExperimentalMaterial3Api::class)
+// region Preview
+
+/** 脚手架:玻璃顶栏(返回/收藏) + 正文。 */
 @Preview(showBackground = true)
 @Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun AppScaffoldPreview() {
     AllBusTheme(isDynamicColor = false) {
-        Surface(Modifier.fillMaxWidth()) {
-            AppScaffold(
-                title = "线路详情",
-                navigationIcon = { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null) },
-                floatingActionButton = {
-                    FloatingActionButton(onClick = {}) {
-                        Icon(Icons.Filled.Add, contentDescription = null)
-                    }
-                },
-            ) { padding ->
+        AppScaffold(
+            modifier = Modifier.fillMaxWidth(),
+            title = "线路详情",
+            navigationIcon = {
+                MochiBarIconButton(onClick = {}) {
+                    MochiIonicon(name = "arrow-back", contentDescription = null)
+                }
+            },
+            actions = {
+                MochiBarIconButton(onClick = {}) {
+                    MochiIonicon(name = "heart", contentDescription = null)
+                }
+            },
+        ) {
+            Box(Modifier.fillMaxSize().background(MochiTheme.colorScheme.background)) {
                 Text(
                     text = "内容区",
-                    modifier = Modifier.padding(padding),
+                    modifier = Modifier.padding(16.dp),
                 )
             }
         }

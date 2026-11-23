@@ -59,10 +59,12 @@ robolectric = "4.18.1"
 screenshotTest = "0.0.1-alpha16"
 transportationConsumer = "5.0.0"
 reorderable = "3.1.0"
+# 液态玻璃 UI 库(2026-11):mochi-compose 0.3.0,发布于 Maven Central(docs/liquid-glass-migration.md §1.1)
+mochi = "0.3.0"
 [libraries]
 dev-permission-flow-compose = { module = "dev.shreyaspatil.permission-flow:permission-flow-compose", version.ref = "permissionFlowComposeVersion" }
 permission-flow-android = { module = "dev.shreyaspatil.permission-flow:permission-flow-android", version.ref = "permissionFlowComposeVersion" }
-reorderable = { module = "sh.calvin.reorderable:reorderable", version.ref = "reorderable" }
+#reorderable = { module = "sh.calvin.reorderable:reorderable", version.ref = "reorderable" }
 aboutlibraries-compose = { module = "com.mikepenz:aboutlibraries-compose", version.ref = "latestAboutLibsRelease" }
 aboutlibraries-core = { module = "com.mikepenz:aboutlibraries-core", version.ref = "latestAboutLibsRelease" }
 accompanist-drawablepainter = { module = "com.google.accompanist:accompanist-drawablepainter", version.ref = "accompanist" }
@@ -94,7 +96,6 @@ kotlin-stdlib = { module = "org.jetbrains.kotlin:kotlin-stdlib", version.ref = "
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerializationJson" }
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
-material-icons-extended = { module = "androidx.compose.material:material-icons-extended" }
 turbine = { module = "app.cash.turbine:turbine", version.ref = "turbine" }
 koin-bom = { module = "io.insert-koin:koin-bom", version.ref = "koin" }
 koin-android = { module = "io.insert-koin:koin-android" }
@@ -128,10 +129,8 @@ ui-tooling = { group = "androidx.compose.ui", name = "ui-tooling" }
 ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling-preview" }
 ui-test-manifest = { group = "androidx.compose.ui", name = "ui-test-manifest" }
 ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-test-junit4" }
-material3 = { group = "androidx.compose.material3", name = "material3" }
 material3-adaptive = { group = "androidx.compose.material3.adaptive", name = "adaptive" }
 material3-adaptive-layout = { group = "androidx.compose.material3.adaptive", name = "adaptive-layout" }
-material-icons-core = { group = "androidx.compose.material", name = "material-icons-core" }
 
 core-jdk-desugaring = { module = "com.android.tools:desugar_jdk_libs", version.ref = "jdkDesugar" }
 splitties-systemservices = { module = "com.louiscad.splitties:splitties-systemservices", version.ref = "splittiesSystemservices" }
@@ -156,6 +155,10 @@ screenshot-gradlePlugin = { module = "com.android.compose.screenshot:com.android
 androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
 material = { group = "com.google.android.material", name = "material", version.ref = "material" }
 transportation-consumer = { group = "com.google.android.libraries.mapsplatform.transportation", name = "transportation-consumer", version.ref = "transportationConsumer" }
+# 液态玻璃(docs/liquid-glass-migration.md §1.1):实际引入 mochi-compose/mochi-icons;mochi-ios 仅登记预留
+mochi-compose = { module = "io.github.feice11:mochi-compose", version.ref = "mochi" }
+mochi-icons = { module = "io.github.feice11:mochi-icons", version.ref = "mochi" }
+mochi-ios = { module = "io.github.feice11:mochi-ios", version.ref = "mochi" }
 [plugins]
 androidApplication = { id = "com.android.application", version.ref = "agp" }
 androidLibrary = { id = "com.android.library", version.ref = "agp" }

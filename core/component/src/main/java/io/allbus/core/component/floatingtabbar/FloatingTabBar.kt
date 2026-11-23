@@ -44,7 +44,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -67,6 +66,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.constraintlayout.compose.ConstraintLayout
 import androidx.constraintlayout.compose.Dimension
+import ui.feice.mochi.theme.MochiTheme
 
 /**
  * A floating tab bar that can transition between inline and expanded states.
@@ -836,8 +836,8 @@ object FloatingTabBarDefaults {
      */
     @Composable
     fun colors(
-        backgroundColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        accessoryBackgroundColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        backgroundColor: Color = MochiTheme.colorScheme.surfaceContainerHigh,
+        accessoryBackgroundColor: Color = MochiTheme.colorScheme.surfaceContainerHigh,
     ): FloatingTabBarColors = FloatingTabBarColors(
         backgroundColor = backgroundColor,
         accessoryBackgroundColor = accessoryBackgroundColor,

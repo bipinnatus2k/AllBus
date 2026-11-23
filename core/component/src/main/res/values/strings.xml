@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 组件库自用文案(核心模块不能引用 app 的 R,规范 §四 #6「placeholder/cancel 文案走资源」) -->
+<resources>
+    <string name="component_search_cancel">取消</string>
+</resources>

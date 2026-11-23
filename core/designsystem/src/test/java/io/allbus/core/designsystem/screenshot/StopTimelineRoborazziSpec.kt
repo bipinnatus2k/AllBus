@@ -1,7 +1,8 @@
 package io.allbus.core.designsystem.screenshot
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
@@ -31,6 +32,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.GraphicsMode
+import ui.feice.mochi.theme.MochiTheme
 
 /**
  * 线路图模拟操作测试(Robolectric JVM):点击站点 → 断言选中回调,
@@ -55,7 +57,7 @@ class StopTimelineRoborazziSpec {
         composeRule.setContent {
             // JVM 渲染禁用 dynamic color(金标准必须确定)
             AllBusTheme(isDarkTheme = isDarkTheme, isDynamicColor = false) {
-                Surface(Modifier.fillMaxWidth()) {
+                Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
                     StopTimeline(
                         direction = lineDirection,
                         realtimeViews = lineViews,

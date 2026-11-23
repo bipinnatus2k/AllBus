@@ -30,8 +30,6 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.core.ktx)
     implementation(libs.accompanist.drawablepainter)
-    implementation(libs.material.icons.core)
-    implementation(libs.material.icons.extended)
     implementation(libs.androidx.constraintlayout.compose)
     implementation("androidx.compose.animation:animation")
     testImplementation(libs.junit)

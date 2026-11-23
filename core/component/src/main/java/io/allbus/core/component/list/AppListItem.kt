@@ -1,20 +1,13 @@
 package io.allbus.core.component.list
 
 import android.content.res.Configuration
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Place
-import androidx.compose.material.icons.filled.Route
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -23,6 +16,9 @@ import androidx.compose.ui.unit.dp
 import androidx.constraintlayout.compose.ConstraintLayout
 import androidx.constraintlayout.compose.Dimension
 import io.allbus.core.designsystem.theme.AllBusTheme
+import ui.feice.mochi.basic.Text
+import ui.feice.mochi.icons.MochiIonicon
+import ui.feice.mochi.theme.MochiTheme
 
 /**
  * 自研列表行(约束布局实现的 M3 ListItem 替代),行结构:
@@ -32,6 +28,12 @@ import io.allbus.core.designsystem.theme.AllBusTheme
  *            headline(左二)   ……  secondTrailing(右二)
  *            supporting(左三)  ……  thirdTrailing(右三)
  * ```
+ *
+ * 液态玻璃语境(docs/liquid-glass-migration.md §四 #5,双轨决策):本组件**保留自研容器不换库组件**
+ * (overline/secondTrailing/thirdTrailing/endContent 在 MochiListRow 无对应槽位,尤其 overline);
+ * 玻璃语境适配 = 行容器本身零绘制(无底色/描边,天然透明),组卡视觉由调用方的容器负责
+ * (玻璃开 = AllBusGlassSurface/MochiListCard,玻璃关 = 分组卡底),文字/图标色读主题槽位即可。
+ * 不传 overline 的简单行可由各包按需换 MochiListRow 坐进 MochiListCard。
  *
  * 对齐契约:
  * - 右列与左列**同序行逐行垂直居中配对**(右一↔左一,右二↔左二,右三↔左三);
@@ -143,30 +145,46 @@ fun AppListItem(
 @Composable
 private fun AppListItemPreview() {
     AllBusTheme(isDynamicColor = false) {
-        Surface(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
             Column {
                 AppListItem(
                     onClick = {},
                     leadingContent = {
-                        Icon(Icons.Default.Route, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
+                        MochiIonicon(
+                            name = "trail-sign",
+                            tint = MochiTheme.colorScheme.primary,
+                            size = 24.dp,
+                        )
                     },
-                    overlineContent = { Text("1路", style = MaterialTheme.typography.titleMedium) },
-                    headlineContent = { Text("中心站", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold) },
-                    supportingContent = { Text("开往 科技园区", style = MaterialTheme.typography.labelMedium) },
-                    trailingContent = { Text("到站提醒", style = MaterialTheme.typography.labelSmall) },
-                    secondTrailingContent = { Text("3 分钟", style = MaterialTheme.typography.bodyMedium) },
-                    thirdTrailingContent = { Text("06:00 - 22:30", style = MaterialTheme.typography.labelSmall) },
+                    overlineContent = { Text("1路", style = MochiTheme.textStyles.titleMedium) },
+                    headlineContent = {
+                        Text(
+                            "中心站",
+                            style = MochiTheme.textStyles.bodySmall.copy(fontWeight = FontWeight.Bold),
+                        )
+                    },
+                    supportingContent = { Text("开往 科技园区", style = MochiTheme.textStyles.labelMedium) },
+                    trailingContent = { Text("到站提醒", style = MochiTheme.textStyles.labelSmall) },
+                    secondTrailingContent = { Text("3 分钟", style = MochiTheme.textStyles.bodyMedium) },
+                    thirdTrailingContent = { Text("06:00 - 22:30", style = MochiTheme.textStyles.labelSmall) },
                     endContent = {
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        MochiIonicon(
+                            name = "chevron-forward",
+                            tint = MochiTheme.colorScheme.onSurfaceVariant,
+                        )
                     },
                 )
                 AppListItem(
                     leadingContent = {
-                        Icon(Icons.Default.Place, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
+                        MochiIonicon(
+                            name = "location",
+                            tint = MochiTheme.colorScheme.primary,
+                            size = 24.dp,
+                        )
                     },
-                    headlineContent = { Text("中心站", style = MaterialTheme.typography.titleSmall) },
-                    supportingContent = { Text("站点", style = MaterialTheme.typography.bodySmall) },
-                    trailingContent = { Text("1路 5 分钟", style = MaterialTheme.typography.bodyMedium) },
+                    headlineContent = { Text("中心站", style = MochiTheme.textStyles.titleSmall) },
+                    supportingContent = { Text("站点", style = MochiTheme.textStyles.bodySmall) },
+                    trailingContent = { Text("1路 5 分钟", style = MochiTheme.textStyles.bodyMedium) },
                 )
             }
         }

@@ -1,11 +1,13 @@
 package io.allbus.feature.home
 
 import android.content.res.Configuration
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import io.allbus.core.data.FavoriteEntry
 import io.allbus.core.data.FavoriteKind
@@ -20,6 +22,7 @@ import io.allbus.core.data.StopRowState
 import io.allbus.core.data.TransitRowRepository
 import io.allbus.core.data.favoriteRowKey
 import io.allbus.core.data.historyRowKey
+import io.allbus.core.designsystem.R as DesignsystemR
 import io.allbus.core.designsystem.theme.AllBusTheme
 import io.allbus.core.model.Arrival
 import io.allbus.core.model.Eta
@@ -31,6 +34,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import ui.feice.mochi.icons.MochiIonicon
+import ui.feice.mochi.list.MochiListRow
+import ui.feice.mochi.theme.MochiTheme
 
 /** 列表行(线路或站点):三张详情屏与主页预览共用同一套渲染。 */
 sealed interface HomeRow {
@@ -137,8 +143,10 @@ data class AlertTarget(
 }
 
 /**
- * 线路行 → 统一行 UI(资源化文案在此落,详情/主页零分支复用):
- * 静态信息直读([RouteRowState] 已与实时无关);[realtimeFlow] 交由实时槽在槽作用域内收集。
+ * 线路行 → 统一行 UI(资源化文案在此落,详情/主页零分支复用)。
+ * 行主体换 [MochiListRow](docs/liquid-glass-migration.md §四 #9:不传 overline 的行包装换 Mochi 行体系,
+ * 线路名/参照站/开往方向/首末班全部保留);静态信息直读([RouteRowState] 已与实时无关),
+ * [realtimeFlow] 仍交由 [RealtimeSlot] 在槽作用域内收集 —— 刷新只重组徽标,不重排整行。
  * [showClockButton] 由列表决定:主页预览 false,详情列表 true。
  */
 @Composable
@@ -150,19 +158,20 @@ fun RouteRowItem(
     onClick: () -> Unit = {},
     onClickSetClock: () -> Unit = {},
 ) {
-    RouteListItem(
-        static = RouteRowStatic(
-            routeName = row.routeName,
-            stopName = row.refStopName,
-            headsign = row.headsign,
-            hasClock = row.hasClock,
-            routeStatus = operatingText(row.firstBus, row.lastBus),
-            showClockButton = showClockButton,
-        ),
+    val subtitle = listOfNotNull(
+        row.refStopName,
+        row.headsign?.let { stringResource(R.string.home_row_to, it) },
+    ).joinToString(separator = " · ")
+    MochiListRow(
+        title = row.routeName,
         modifier = modifier,
         onClick = onClick,
-        onClickSetClock = onClickSetClock,
-        realtime = { RealtimeSlot(realtimeFlow) },
+        subtitle = subtitle.ifEmpty { null },
+        // 首末班(tabular-nums 字阶在主题里);有副标题/实时时随标题基线缩小落在行内
+        value = operatingText(row.firstBus, row.lastBus),
+        leading = { MochiIonicon(name = "bus") },
+        trailing = { if (showClockButton) ClockChip(hasClock = row.hasClock, onClick = onClickSetClock) },
+        status = { RealtimeSlot(realtimeFlow) },
     )
 }
 
@@ -173,14 +182,14 @@ fun StopRowItem(
     realtimeFlow: Flow<RowRealtime>,
     modifier: Modifier = Modifier,
     onClick: () -> Unit = {},
-) {
-    StopListItem(
-        stopName = row.stopName,
-        modifier = modifier,
-        onClick = onClick,
-        realtime = { RealtimeSlot(realtimeFlow) },
-    )
-}
+) = MochiListRow(
+    title = row.stopName,
+    modifier = modifier,
+    onClick = onClick,
+    subtitle = stringResource(DesignsystemR.string.search_kind_stop),
+    leading = { MochiIonicon(name = "location") },
+    status = { RealtimeSlot(realtimeFlow) },
+)
 
 /** 线路行 → 提醒弹层目标:默认参照站,无参照站回退方向首站;详情未加载时无目标。 */
 fun RouteRowState.alertTarget(): AlertTarget? {
@@ -240,7 +249,7 @@ fun HomeRowListItem(
 @Composable
 private fun HomeRowItemsPreview() {
     AllBusTheme(isDynamicColor = false) {
-        Surface(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
             Column {
                 RouteRowItem(
                     row = RouteRowState(

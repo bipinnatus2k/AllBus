@@ -1,12 +1,12 @@
 package io.allbus.feature.routedetail
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
@@ -27,6 +27,7 @@ import io.allbus.core.model.StopOnRoute
 import io.allbus.core.model.VehicleId
 import io.allbus.core.model.VehicleStatus
 import java.time.LocalTime
+import ui.feice.mochi.theme.MochiTheme
 
 /**
  * 线路详情屏组件 Preview 金标准(Compose Preview Screenshot Testing,host-side 渲染,无需设备)。
@@ -35,10 +36,11 @@ import java.time.LocalTime
  */
 @PreviewTest
 @Preview(showBackground = true)
+@Suppress("UnusedPrivateFunction") // PreviewTest 由截图框架引用,detekt 不识别
 @Composable
 private fun RouteDetailComponentsPreview() {
     AllBusTheme(isDynamicColor = false) {
-        Surface(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
             RouteDetailSamples()
         }
     }
@@ -46,10 +48,11 @@ private fun RouteDetailComponentsPreview() {
 
 @PreviewTest
 @Preview(showBackground = true)
+@Suppress("UnusedPrivateFunction") // PreviewTest 由截图框架引用,detekt 不识别
 @Composable
 private fun RouteDetailComponentsPreviewDark() {
     AllBusTheme(isDarkTheme = true, isDynamicColor = false) {
-        Surface(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
             RouteDetailSamples()
         }
     }

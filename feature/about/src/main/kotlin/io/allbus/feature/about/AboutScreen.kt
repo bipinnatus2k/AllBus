@@ -4,15 +4,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -33,19 +26,26 @@ import io.allbus.core.component.text.CopiableText
 import io.allbus.core.component.util.PackageUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import ui.feice.mochi.basic.Text
+import ui.feice.mochi.list.MochiListRow
+import ui.feice.mochi.list.mochiListSection
+import ui.feice.mochi.list.rows
+import ui.feice.mochi.navigation.MochiBackButton
+import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
+import ui.feice.mochi.theme.MochiTheme
 
 /**
  * 关于屏:静态说明 + 开源库清单(aboutlibraries 生成的 res/raw/aboutlibraries.json,
  * 由 :app 的 exportLibraryDefinitions 经 Variant API 接入)。
+ * 液态玻璃迁移(§四 #20,轻改):库清单分组进 mochiListSection(卡片容器随主题/根级
+ * backdrop 玻璃化,顶栏由 AppScaffold 内部玻璃化),版本行 CopiableText 与库展示逻辑不动。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AboutScreen(
     modifier: Modifier = Modifier,
     onNavigateUp: () -> Unit = {},
 ) {
     val context = LocalContext.current
-    val title = stringResource(R.string.about_title)
     // PackageManager 是 binder 调用,组合期只取一次。
     val versionText = remember(context) {
         "Version ${PackageUtils.getVersionName(context)}(${PackageUtils.getLongVersionCode(context)})"
@@ -55,80 +55,64 @@ fun AboutScreen(
             runCatching { Libs.Builder().withContext(context).build().libraries }.getOrDefault(emptyList())
         }
     }
-    AppScaffold(
+    // mochiListSection 非组合上下文,header/footer 字符串先在外面解析
+    val openSourceTitle = stringResource(R.string.about_open_source)
+    val licenseFooter = stringResource(R.string.about_license)
+    MochiLazyCompactTitleScaffold(
         modifier = modifier,
-        title = title,
+        title = stringResource(R.string.about_title),
         navigationIcon = {
-            IconButton(onClick = onNavigateUp) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
-            }
+            MochiBackButton(onClick = onNavigateUp)
         },
-    ) { padding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            item {
+    ) {
+        item(key = "hero") {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
                 AppIcon(
+                    modifier = Modifier.size(136.dp),
                     packageName = context.applicationContext.packageName,
                     contentDescription = stringResource(R.string.about_app),
                 )
                 Text(
                     stringResource(R.string.about_app),
-                    style = MaterialTheme.typography.headlineMedium,
+                    style = MochiTheme.textStyles.largeTitle,
                     modifier = Modifier.padding(top = 16.dp),
+                )
+                Text(
+                    stringResource(R.string.about_description),
+                    style = MochiTheme.textStyles.bodyLarge,
+                    color = MochiTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp, bottom = 16.dp),
                 )
                 CopiableText(
                     text = versionText,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 5.dp),
+                    style = MochiTheme.textStyles.subhead.copy(textAlign = TextAlign.Center),
+                    color = MochiTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp),
                 )
             }
-            item {
-                Text(
-                    stringResource(R.string.about_description),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 8.dp),
+        }
+        // 库清单一张分组卡:header = 开源库标题,footer = 许可证脚注(§四 #20)
+        mochiListSection(
+            key = "libraries",
+            header = openSourceTitle,
+            footer = licenseFooter,
+        ) {
+            rows(
+                libraries,
+                key = { it.uniqueId },
+                contentType = { "library" },
+            ) { library ->
+                MochiListRow(
+                    title = library.name,
+                    value = library.artifactVersion,
+                    subtitle = library.licenses.firstOrNull()?.name,
+                    modifier = Modifier.testTag("about/library"),
                 )
-                Text(
-                    stringResource(R.string.about_license),
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(top = 16.dp, bottom = 8.dp),
-                )
-            }
-            item {
-                Text(
-                    stringResource(R.string.about_open_source),
-                    style = MaterialTheme.typography.titleMedium,
-                    textAlign = TextAlign.Left,
-                    modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
-                )
-            }
-            items(libraries, key = { it.uniqueId }, contentType = { "library" }) { library ->
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 6.dp)
-                        .testTag("about/library"),
-                ) {
-                    Text(library.name, style = MaterialTheme.typography.bodyLarge)
-                    val meta = listOfNotNull(
-                        library.artifactVersion,
-                        library.licenses.firstOrNull()?.name,
-                    ).joinToString(" · ")
-                    if (meta.isNotBlank()) {
-                        Text(
-                            meta,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
             }
         }
     }

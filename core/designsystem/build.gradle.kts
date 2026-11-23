@@ -15,11 +15,12 @@ android {
 dependencies {
     api(project(":core:model"))
     api(platform(libs.compose.bom))
-    api(libs.material3)
     api(libs.ui)
     api(libs.ui.tooling.preview)
+    // 液态玻璃主题栈与玻璃组件的地基(docs/liquid-glass-migration.md §1.2):api 传递给 8 个 feature,
+    // feature build 文件一律不改。mochi-ios 按规范不引入(保持自有品牌配色)。
+    api(libs.mochi.compose)
+    api(libs.mochi.icons)
     debugImplementation(libs.ui.tooling)
     implementation(libs.androidx.lifecycle.runtime.compose)
-    // 横向线路图(StopTimeline)的公交/地铁/定位矢量图标
-    implementation(libs.material.icons.extended)
 }

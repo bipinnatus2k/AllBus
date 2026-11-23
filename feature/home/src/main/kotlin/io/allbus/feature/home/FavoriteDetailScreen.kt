@@ -1,11 +1,6 @@
 package io.allbus.feature.home
 
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -14,7 +9,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.Pager
@@ -35,6 +29,7 @@ import io.allbus.core.model.StopId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import ui.feice.mochi.list.MochiListSectionHeader
 
 /**
  * 收藏详情:静态「全部收藏」头(协议无 provider/city 字段,不做伪筛选)+ 分页行。
@@ -59,14 +54,12 @@ fun FavoriteDetailScreen(
         onNavigateUp = onNavigateUp,
         modifier = modifier,
     ) {
-        stickyHeader(key = "favorite-all") {
-            Text(
+        // 分组小标题(iOS 分组的说明头,mochiListSection 同款样式);正文左右 16dp 由详情壳自带
+        item(key = "favorite-all") {
+            MochiListSectionHeader(
                 text = stringResource(R.string.home_favorite_all),
-                style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.background)
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
                     .testTag("favorite/all"),
             )
         }
@@ -85,7 +78,6 @@ fun FavoriteDetailScreen(
                 row = rowState.value,
                 realtimeFlow = remember(entry) { viewModel.observeRowRealtime(entry) },
                 showClockButton = true,
-                modifier = Modifier.padding(horizontal = 16.dp),
                 onClickRoute = { onNavigateRoute(entry.refId, entry.name) },
                 onClickStop = { onNavigateStop(entry.refId) },
                 onClickClock = { alertTarget = it },

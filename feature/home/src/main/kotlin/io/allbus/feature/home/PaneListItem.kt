@@ -1,33 +1,21 @@
 package io.allbus.feature.home
 
 import android.content.res.Configuration
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.style.ExperimentalFoundationStyleApi
 import androidx.compose.foundation.style.border
 import androidx.compose.foundation.style.contentPadding
 import androidx.compose.foundation.style.hovered
 import androidx.compose.foundation.style.styleable
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.AccessTimeFilled
-import androidx.compose.material.icons.filled.Place
-import androidx.compose.material.icons.filled.Route
-import androidx.compose.material.icons.outlined.MoreTime
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MaterialTheme.colorScheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -55,6 +43,11 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import ui.feice.mochi.basic.Text
+import ui.feice.mochi.icons.MochiIconStyle
+import ui.feice.mochi.icons.MochiIonicon
+import ui.feice.mochi.list.MochiListCard
+import ui.feice.mochi.theme.MochiTheme
 
 private val clockFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
@@ -85,73 +78,76 @@ fun RouteListItem(
     onClickSetClock: () -> Unit = {},
     realtime: @Composable () -> Unit = {},
     trailingContent: @Composable () -> Unit = {},
-) {
-    AppListItem(
-        modifier = modifier,
-        onClick = onClick,
-        leadingContent = {
-            Icon(Icons.Default.Route, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
-        },
-        overlineContent = { Text(static.routeName, style = MaterialTheme.typography.titleMedium) },
-        headlineContent = {
-            static.stopName?.let {
-                Text(
-                    it,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        },
-        supportingContent = {
-            static.headsign?.let {
-                Text(stringResource(R.string.home_row_to, it), style = MaterialTheme.typography.labelMedium)
-            }
-        },
-        trailingContent = {
-            if (static.showClockButton) {
-                ClockChip(hasClock = static.hasClock, onClick = onClickSetClock)
-            }
-        },
-        secondTrailingContent = realtime,
-        thirdTrailingContent = {
-            static.routeStatus?.let {
-                Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        },
-        endContent = trailingContent,
-    )
-}
+) = AppListItem(
+    modifier = modifier,
+    onClick = onClick,
+    leadingContent = {
+        MochiIonicon(
+            name = "trail-sign",
+            size = 24.dp,
+            tint = MochiTheme.colorScheme.primary,
+        )
+    },
+    overlineContent = { Text(static.routeName, style = MochiTheme.textStyles.titleMedium) },
+    headlineContent = {
+        static.stopName?.let {
+            Text(
+                it,
+                style = MochiTheme.textStyles.bodySmall.copy(fontWeight = FontWeight.Bold),
+                color = MochiTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    },
+    supportingContent = {
+        static.headsign?.let {
+            Text(stringResource(R.string.home_row_to, it), style = MochiTheme.textStyles.labelMedium)
+        }
+    },
+    trailingContent = {
+        if (static.showClockButton) {
+            ClockChip(hasClock = static.hasClock, onClick = onClickSetClock)
+        }
+    },
+    secondTrailingContent = realtime,
+    thirdTrailingContent = {
+        static.routeStatus?.let {
+            Text(it, style = MochiTheme.textStyles.labelSmall, color = MochiTheme.colorScheme.onSurfaceVariant)
+        }
+    },
+    endContent = trailingContent,
+)
 
 @OptIn(ExperimentalFoundationStyleApi::class)
 @Composable
-private fun ClockChip(hasClock: Boolean, onClick: () -> Unit) {
+internal fun ClockChip(hasClock: Boolean, onClick: () -> Unit) {
+    // 原型 .clock-chip(原型/AceBus.html:461-476):胶囊薄面,已设提醒变主色实心;
+    // 色板读 Mochi 槽位(AceBus 映射,Theme.kt),语义色不进玻璃染色(§四 #14)。
+    val cs = MochiTheme.colorScheme
+    val fill = if (hasClock) cs.primary else cs.surfaceContainerHigh
+    val ink = if (hasClock) cs.onPrimary else cs.onSurfaceVariant
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(MochiTheme.shapes.full)
             .styleable {
-                border(1.dp, Color.DarkGray)
-                background(Color(0xFF388E3C))
+                border(1.dp, if (hasClock) Color.Transparent else cs.outlineVariant)
+                background(fill)
                 hovered {
-                    background(Color.LightGray)
+                    background(if (hasClock) fill else cs.surfaceContainerHighest)
                 }
-                contentPadding(horizontal = 6.dp, vertical = 3.dp)
+                contentPadding(horizontal = 12.dp, vertical = 4.dp)
             }
             .clickable(onClick = onClick),
     ) {
-        Icon(
+        MochiIonicon(
+            name = "time",
             modifier = Modifier.size(12.dp),
-            imageVector = if (hasClock) Icons.Filled.AccessTimeFilled else Icons.Outlined.MoreTime,
-            contentDescription = null,
-            tint = if (hasClock) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
+            style = if (hasClock) MochiIconStyle.Filled else MochiIconStyle.Outline,
+            tint = ink,
         )
         Text(
             text = stringResource(if (hasClock) R.string.home_row_clock_on else R.string.home_row_clock_set),
-            style = MaterialTheme.typography.labelSmall,
+            style = MochiTheme.textStyles.footnote,
+            color = ink,
         )
     }
 }
@@ -166,18 +162,18 @@ fun StopListItem(
 ) = AppListItem(
     modifier = modifier.then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
     leadingContent = {
-        Icon(
-            imageVector = Icons.Filled.Place,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
+        MochiIonicon(
+            name = "location",
+            size = 24.dp,
+            tint = MochiTheme.colorScheme.primary,
         )
     },
-    overlineContent = { Text(stopName, style = MaterialTheme.typography.titleMedium) },
+    overlineContent = { Text(stopName, style = MochiTheme.textStyles.titleMedium) },
     supportingContent = {
         Text(
             text = stringResource(DesignsystemR.string.search_kind_stop),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MochiTheme.textStyles.bodySmall,
+            color = MochiTheme.colorScheme.onSurfaceVariant,
         )
     },
     trailingContent = realtime,
@@ -191,15 +187,15 @@ fun StopListItem(
 fun RealtimeStatus(routeName: String?, arrival: Arrival?, modifier: Modifier = Modifier) {
     Column(modifier = modifier, horizontalAlignment = Alignment.End) {
         routeName?.let {
-            Text(text = it, style = MaterialTheme.typography.labelSmall)
+            Text(text = it, style = MochiTheme.textStyles.labelSmall)
         }
         if (arrival != null) {
             ArrivalBadge(eta = arrival.eta, stopsAway = arrival.stopsAway)
         } else {
             Text(
                 text = noRealtimeText(),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MochiTheme.textStyles.bodySmall,
+                color = MochiTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
@@ -230,14 +226,14 @@ fun RealtimeSlot(realtimeFlow: Flow<RowRealtime>, modifier: Modifier = Modifier)
 fun RouteListItemPlaceholder(modifier: Modifier = Modifier) {
     AppListItem(
         modifier = modifier.placeholder(true),
-        leadingContent = { Icon(Icons.Default.Route, contentDescription = null) },
-        headlineContent = { Text("                 ", style = MaterialTheme.typography.titleSmall) },
-        supportingContent = { Text("          ", style = MaterialTheme.typography.bodySmall) },
-        trailingContent = { Text("      ", style = MaterialTheme.typography.bodyLarge) },
+        leadingContent = { MochiIonicon(name = "trail-sign", contentDescription = null) },
+        headlineContent = { Text("", style = MochiTheme.textStyles.titleSmall) },
+        supportingContent = { Text("", style = MochiTheme.textStyles.bodySmall) },
+        trailingContent = { Text("", style = MochiTheme.textStyles.bodyLarge) },
     )
 }
 
-/** 站点卡片:标题行可点进站点详情,卡内是线路行(附近站点)。 */
+/** 站点卡片:标题行可点进站点详情,卡内是线路行(附近站点);组卡换 [MochiListCard](§四 #9)。 */
 @Composable
 fun StopCard(
     stopName: String,
@@ -246,39 +242,35 @@ fun StopCard(
     onOpenStop: () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-    ) {
+    MochiListCard(modifier = modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(vertical = 8.dp),
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(onClick = onOpenStop)
-                    .padding(vertical = 4.dp)
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
                     .testTag("stop/title"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = stopName,
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MochiTheme.textStyles.subhead.copy(fontWeight = FontWeight.SemiBold),
                     modifier = Modifier.weight(1f),
                 )
                 if (meta != null) {
                     Text(
                         text = meta,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MochiTheme.textStyles.footnote,
+                        color = MochiTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                MochiIonicon(
+                    name = "chevron-forward",
+                    tint = MochiTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp),
                 )
             }
@@ -303,35 +295,33 @@ fun NearbyStopCard(
     onOpenStop: () -> Unit = {},
     onNavigateRoute: ((RouteId) -> Unit)? = null,
     onClickClock: ((StopArrivalRow) -> Unit)? = null,
+) = StopCard(
+    stopName = stopName,
+    meta = meta,
+    onOpenStop = onOpenStop,
+    modifier = modifier,
 ) {
-    StopCard(
-        stopName = stopName,
-        meta = meta,
-        onOpenStop = onOpenStop,
-        modifier = modifier,
-    ) {
-        when {
-            loading -> RouteListItemPlaceholder()
-            routes.isEmpty() -> Text(
-                text = noRealtimeText(),
-                style = MaterialTheme.typography.bodySmall,
-                color = colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(vertical = 6.dp),
-            )
+    when {
+        loading -> RouteListItemPlaceholder()
+        routes.isEmpty() -> Text(
+            text = noRealtimeText(),
+            style = MochiTheme.textStyles.bodySmall,
+            color = MochiTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(vertical = 6.dp),
+        )
 
-            else -> routes.forEach { route ->
-                RouteListItem(
-                    static = RouteRowStatic(
-                        routeName = route.routeName,
-                        stopName = stopName,
-                        hasClock = route.hasClock,
-                        showClockButton = showClockButton,
-                    ),
-                    onClick = onNavigateRoute?.let { navigate -> { navigate(route.routeId) } },
-                    onClickSetClock = { onClickClock?.invoke(route) },
-                    realtime = { RealtimeStatus(routeName = null, arrival = route.arrivals.firstOrNull()) },
-                )
-            }
+        else -> routes.forEach { route ->
+            RouteListItem(
+                static = RouteRowStatic(
+                    routeName = route.routeName,
+                    stopName = stopName,
+                    hasClock = route.hasClock,
+                    showClockButton = showClockButton,
+                ),
+                onClick = onNavigateRoute?.let { navigate -> { navigate(route.routeId) } },
+                onClickSetClock = { onClickClock?.invoke(route) },
+                realtime = { RealtimeStatus(routeName = null, arrival = route.arrivals.firstOrNull()) },
+            )
         }
     }
 }
@@ -373,7 +363,7 @@ fun stopMeta(distanceMeters: Double?, routeCount: Int): String {
 @Composable
 private fun RouteListItemPreview() {
     AllBusTheme(isDynamicColor = false) {
-        Surface(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
             Column {
                 RouteListItem(
                     static = RouteRowStatic(
@@ -404,7 +394,7 @@ private fun RouteListItemPreview() {
 @Composable
 private fun StopListItemPreview() {
     AllBusTheme(isDynamicColor = false) {
-        Surface(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
             StopListItem(
                 stopName = "中心站",
                 onClick = {},
@@ -419,7 +409,7 @@ private fun StopListItemPreview() {
 @Composable
 private fun RouteListItemPlaceholderPreview() {
     AllBusTheme(isDynamicColor = false) {
-        Surface(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
             RouteListItemPlaceholder()
         }
     }
@@ -431,7 +421,7 @@ private fun RouteListItemPlaceholderPreview() {
 @Composable
 private fun NearbyStopCardPreview() {
     AllBusTheme(isDynamicColor = false) {
-        Surface(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 NearbyStopCard(
                     stopName = "中心站",

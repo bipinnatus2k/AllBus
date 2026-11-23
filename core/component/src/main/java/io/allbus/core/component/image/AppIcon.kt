@@ -5,10 +5,10 @@ import android.content.pm.PackageManager.MATCH_UNINSTALLED_PACKAGES
 import android.graphics.drawable.Drawable
 import android.util.LruCache
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -23,6 +23,7 @@ import com.google.accompanist.drawablepainter.rememberDrawablePainter
 import io.allbus.core.designsystem.theme.AllBusTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import ui.feice.mochi.theme.MochiTheme
 
 private class CachedIcon(val lastUpdateTime: Long, val drawable: Drawable)
 
@@ -79,7 +80,7 @@ fun AppIcon(
 @Composable
 private fun AppIconPreview() {
     AllBusTheme(isDynamicColor = false) {
-        Surface(Modifier.padding(16.dp)) {
+        Box(Modifier.padding(16.dp).background(MochiTheme.colorScheme.background)) {
             AppIcon(packageName = "io.allbus", modifier = Modifier.size(48.dp))
         }
     }

@@ -1,6 +1,7 @@
 package io.allbus.feature.routedetail
 
 import android.content.res.Configuration
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -17,12 +18,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DirectionsBusFilled
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,7 +27,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -58,6 +55,10 @@ import io.allbus.core.model.StopOnRoute
 import io.allbus.core.model.VehicleId
 import io.allbus.core.model.VehicleStatus
 import kotlinx.coroutines.flow.first
+import ui.feice.mochi.basic.Text
+import ui.feice.mochi.icons.MochiIconStyle
+import ui.feice.mochi.icons.MochiIonicon
+import ui.feice.mochi.theme.MochiTheme
 
 /** 单站在纵向时间轴上的运行状态。 */
 enum class StopState {
@@ -167,7 +168,7 @@ private fun VerticalStopRow(
     nextSegmentInProgress: Boolean,
     onClick: () -> Unit,
 ) {
-    val scheme = MaterialTheme.colorScheme
+    val scheme = MochiTheme.colorScheme
 
     Box(
         modifier = Modifier
@@ -207,16 +208,16 @@ private fun VerticalStopRow(
             }
         }
 
-        // 右侧站点信息
-        Surface(
+        // 右侧站点信息(玻璃语境:行卡底读 Mochi 页面底槽,透明容器上与光场同色,与横向时间轴一致)
+        Box(
             modifier = Modifier
                 .align(Alignment.CenterStart)
                 .padding(start = VerticalAxisWidth)
                 .fillMaxHeight()
                 .padding(vertical = 6.dp)
-                .fillMaxWidth(),
-            shape = MaterialTheme.shapes.medium,
-            color = if (selected) scheme.secondaryContainer else scheme.surface,
+                .fillMaxWidth()
+                .clip(MochiTheme.shapes.medium)
+                .background(if (selected) scheme.secondaryContainer else MochiTheme.colorScheme.background),
         ) {
             Row(
                 modifier = Modifier
@@ -227,8 +228,9 @@ private fun VerticalStopRow(
                 Text(
                     text = stop.name,
                     modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                    style = MochiTheme.textStyles.titleMedium.copy(
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                    ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -247,9 +249,11 @@ private fun VerticalAxisCanvas(
     nextSegmentInProgress: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val scheme = MaterialTheme.colorScheme
+    val scheme = MochiTheme.colorScheme
     val colorPassed = scheme.primary
     val colorUpcoming = scheme.outlineVariant
+    // 玻璃语境:站圈底色读 Mochi 页面底槽,透明容器上与光场底色一致(同 designsystem/semantic/StopTimeline)。
+    val colorStation = MochiTheme.colorScheme.background
     // 尺寸换算/Stroke 只在行尺寸或状态变化时重建,绘制期零分配。
     Box(
         modifier = modifier.drawWithCache {
@@ -286,15 +290,15 @@ private fun VerticalAxisCanvas(
                         cap = StrokeCap.Round,
                     )
                 }
-                // 站圈
+                // 站圈(玻璃语境:圆点底读 Mochi 页面底槽,同 designsystem/semantic/StopTimeline 的适配)
                 when (state) {
                     StopState.PASSED, StopState.CURRENT -> {
                         drawCircle(colorPassed, stationDot, Offset(lineX, centerY))
-                        drawCircle(scheme.surface, innerDot, Offset(lineX, centerY))
+                        drawCircle(colorStation, innerDot, Offset(lineX, centerY))
                     }
 
                     StopState.UPCOMING -> {
-                        drawCircle(scheme.surface, stationDot, Offset(lineX, centerY))
+                        drawCircle(colorStation, stationDot, Offset(lineX, centerY))
                         drawCircle(colorUpcoming, stationDot, Offset(lineX, centerY), style = strokeStyle)
                     }
                 }
@@ -305,20 +309,21 @@ private fun VerticalAxisCanvas(
 
 @Composable
 private fun VehicleIcon(modifier: Modifier = Modifier) {
-    Surface(
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surface,
-        shadowElevation = 4.dp,
-        modifier = modifier.size(VerticalVehicleSize),
+    // 玻璃语境:浮动车辆圆牌底读 Mochi 页面底槽(透明容器适配,与站圈同色)。
+    Box(
+        modifier = modifier
+            .size(VerticalVehicleSize)
+            .shadow(4.dp, CircleShape)
+            .background(MochiTheme.colorScheme.background, CircleShape),
+        contentAlignment = Alignment.Center,
     ) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = Icons.Filled.DirectionsBusFilled,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(16.dp),
-            )
-        }
+        MochiIonicon(
+            name = "bus",
+            style = MochiIconStyle.Filled,
+            contentDescription = null,
+            tint = MochiTheme.colorScheme.primary,
+            size = 16.dp,
+        )
     }
 }
 
@@ -330,27 +335,31 @@ private fun StopStateTag(state: StopState, etaSpec: ArrivalBadgeSpec?) {
     when (state) {
         StopState.PASSED -> {
             text = stringResource(R.string.route_view_stop_passed)
-            container = MaterialTheme.colorScheme.secondaryContainer
-            content = MaterialTheme.colorScheme.onSecondaryContainer
+            container = MochiTheme.colorScheme.secondaryContainer
+            content = MochiTheme.colorScheme.onSecondaryContainer
         }
 
         StopState.CURRENT -> {
             text = stringResource(R.string.route_view_stop_current)
-            container = MaterialTheme.colorScheme.primaryContainer
-            content = MaterialTheme.colorScheme.onPrimaryContainer
+            container = MochiTheme.colorScheme.primaryContainer
+            content = MochiTheme.colorScheme.onPrimaryContainer
         }
 
         StopState.UPCOMING -> {
             text = etaSpec?.let { badgeText(it) } ?: stringResource(R.string.route_view_stop_upcoming)
-            container = MaterialTheme.colorScheme.surfaceVariant
-            content = MaterialTheme.colorScheme.onSurfaceVariant
+            container = MochiTheme.colorScheme.surfaceVariant
+            content = MochiTheme.colorScheme.onSurfaceVariant
         }
     }
-    Surface(color = container, shape = MaterialTheme.shapes.small) {
+    Box(
+        modifier = Modifier
+            .clip(MochiTheme.shapes.small)
+            .background(container),
+    ) {
         Text(
             text = text,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            style = MaterialTheme.typography.labelSmall,
+            style = MochiTheme.textStyles.labelSmall,
             color = content,
         )
     }
@@ -395,7 +404,7 @@ internal fun verticalEtaSpec(views: List<StopRealtimeView>, seq: Int): ArrivalBa
 @Composable
 private fun VerticalStopTimelinePreview() {
     AllBusTheme(isDynamicColor = false) {
-        Surface {
+        Box(Modifier.background(MochiTheme.colorScheme.background)) {
             Box(modifier = Modifier.height(280.dp)) {
                 VerticalStopTimeline(
                     direction = previewDirection(),

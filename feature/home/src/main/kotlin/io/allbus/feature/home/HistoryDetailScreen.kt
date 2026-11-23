@@ -1,6 +1,5 @@
 package io.allbus.feature.home
 
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -8,7 +7,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.Pager
@@ -70,7 +68,6 @@ fun HistoryDetailScreen(
                 row = rowState.value,
                 realtimeFlow = remember(entry) { viewModel.observeRowRealtime(entry) } ?: flowOf(RowRealtime.Loading),
                 showClockButton = true,
-                modifier = Modifier.padding(horizontal = 16.dp),
                 onClickRoute = { onNavigateRoute(refId, entry.name) },
                 onClickStop = { onNavigateStop(refId) },
                 onClickClock = { alertTarget = it },

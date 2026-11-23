@@ -13,15 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,10 +41,16 @@ import io.allbus.core.model.StopId
 import io.allbus.core.model.StopOnRoute
 import io.allbus.core.model.TransitError
 import io.allbus.core.model.VehicleId
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.delay
+import ui.feice.mochi.basic.MochiActivityIndicator
+import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.MochiSegmentedControl
+import ui.feice.mochi.basic.Text
+import ui.feice.mochi.theme.MochiTheme
 
 /**
- * 方向切换器(M3 SegmentedButton,docs/architecture.md §12)。
+ * 方向切换器(MochiSegmentedControl,docs/liquid-glass-migration.md §四;原 M3 SegmentedButton)。
  */
 @Composable
 fun DirectionSwitcher(
@@ -63,21 +60,15 @@ fun DirectionSwitcher(
     modifier: Modifier = Modifier,
 ) {
     val cdDirection = stringResource(R.string.cd_direction_switch)
-    SingleChoiceSegmentedButtonRow(
+    MochiSegmentedControl(
+        selectedIndex = directions.indexOfFirst { it.id == selected }.coerceAtLeast(0),
+        onSelect = { index -> directions.getOrNull(index)?.let { onSelect(it.id) } },
+        items = directions.map { it.name }.toImmutableList(),
         modifier = modifier
             .fillMaxWidth()
             .testTag("direction/switcher")
             .semantics { contentDescription = cdDirection },
-    ) {
-        directions.forEachIndexed { index, d ->
-            SegmentedButton(
-                selected = d.id == selected,
-                onClick = { onSelect(d.id) },
-                shape = SegmentedButtonDefaults.itemShape(index = index, count = directions.size),
-                label = { Text(d.name, maxLines = 1) },
-            )
-        }
-    }
+    )
 }
 
 /** 满载度圆点(无障碍读出语义)。 */
@@ -85,10 +76,10 @@ fun DirectionSwitcher(
 fun OccupancyDot(occupancy: Occupancy?, modifier: Modifier = Modifier) {
     if (occupancy == null) return
     val color = when (occupancy) {
-        Occupancy.EMPTY -> MaterialTheme.colorScheme.primary
-        Occupancy.FEW -> MaterialTheme.colorScheme.tertiary
-        Occupancy.MANY -> MaterialTheme.colorScheme.secondary
-        Occupancy.FULL -> MaterialTheme.colorScheme.error
+        Occupancy.EMPTY -> MochiTheme.colorScheme.primary
+        Occupancy.FEW -> MochiTheme.colorScheme.tertiary
+        Occupancy.MANY -> MochiTheme.colorScheme.secondary
+        Occupancy.FULL -> MochiTheme.colorScheme.error
     }
     val cd = stringResource(R.string.cd_occupancy) + " · " + stringResource(occupancy.res())
     Box(
@@ -117,10 +108,14 @@ fun ArrivalCard(
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(routeLabel, style = MaterialTheme.typography.titleMedium)
+            Text(routeLabel, style = MochiTheme.textStyles.titleMedium)
             val vehicle = arrival.vehicleLabel ?: arrival.vehicleId?.raw
             if (vehicle != null) {
-                Text(vehicle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    vehicle,
+                    style = MochiTheme.textStyles.bodyMedium,
+                    color = MochiTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
         OccupancyDot(arrival.occupancy)
@@ -147,14 +142,19 @@ fun <T> RealtimeStateView(
                 modifier = Modifier.fillMaxWidth().padding(32.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                CircularProgressIndicator()
+                MochiActivityIndicator()
                 Spacer(Modifier.height(8.dp))
-                Text(stringResource(R.string.state_loading), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.state_loading), style = MochiTheme.textStyles.bodyMedium)
             }
 
             is Realtime.Ready -> Column(modifier = Modifier.fillMaxWidth()) {
                 if (state.refreshing) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        MochiActivityIndicator(size = 16.dp)
+                    }
                 }
                 readyContent(state.data, state.refreshing)
                 UpdatedCaption(state.fetchedAtMs)
@@ -206,8 +206,8 @@ private fun UpdatedCaption(fetchedAtMs: Long) {
     Text(
         text,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MochiTheme.textStyles.labelMedium,
+        color = MochiTheme.colorScheme.onSurfaceVariant,
     )
 }
 
@@ -216,7 +216,7 @@ fun StaleBanner(banner: ErrorBannerSpec, onRetry: () -> Unit, modifier: Modifier
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.errorContainer)
+            .background(MochiTheme.colorScheme.errorContainer)
             .padding(horizontal = 16.dp, vertical = 8.dp)
             .testTag("state/stale-banner"),
         verticalAlignment = Alignment.CenterVertically,
@@ -224,10 +224,10 @@ fun StaleBanner(banner: ErrorBannerSpec, onRetry: () -> Unit, modifier: Modifier
     ) {
         Text(
             stringResource(R.string.state_stale_data) + " · " + errorText(banner.category),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onErrorContainer,
+            style = MochiTheme.textStyles.bodyMedium,
+            color = MochiTheme.colorScheme.onErrorContainer,
         )
-        Button(onClick = onRetry) { Text(stringResource(R.string.retry)) }
+        MochiButton(onClick = onRetry) { Text(stringResource(R.string.retry)) }
     }
 }
 
@@ -237,7 +237,7 @@ fun EmptyState(text: String, modifier: Modifier = Modifier) {
         modifier = modifier.fillMaxWidth().padding(32.dp).testTag("state/empty"),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(text, style = MochiTheme.textStyles.bodyLarge, color = MochiTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -247,10 +247,10 @@ fun ErrorState(message: String, onRetry: (() -> Unit)?, modifier: Modifier = Mod
         modifier = modifier.fillMaxWidth().padding(32.dp).testTag("state/error"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(message, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error)
+        Text(message, style = MochiTheme.textStyles.bodyLarge, color = MochiTheme.colorScheme.error)
         if (onRetry != null) {
             Spacer(Modifier.height(12.dp))
-            Button(onClick = onRetry, modifier = Modifier.testTag("state/retry")) {
+            MochiButton(onClick = onRetry, modifier = Modifier.testTag("state/retry")) {
                 Text(stringResource(R.string.retry))
             }
         }
@@ -280,7 +280,7 @@ fun errorText(error: TransitError): String = errorText(errorBannerSpec(error).ca
 @Composable
 private fun DirectionSwitcherPreview() {
     AllBusTheme(isDynamicColor = false) {
-        Surface(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
             var selected by remember { mutableStateOf(DirectionId("0")) }
             DirectionSwitcher(
                 directions = listOf(
@@ -309,7 +309,7 @@ private fun DirectionSwitcherPreview() {
 @Composable
 private fun OccupancyDotPreview() {
     AllBusTheme(isDynamicColor = false) {
-        Surface(Modifier.padding(16.dp)) {
+        Box(Modifier.padding(16.dp).background(MochiTheme.colorScheme.background)) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -320,7 +320,7 @@ private fun OccupancyDotPreview() {
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         OccupancyDot(occupancy)
-                        Text(stringResource(occupancy.res()), style = MaterialTheme.typography.labelSmall)
+                        Text(stringResource(occupancy.res()), style = MochiTheme.textStyles.labelSmall)
                     }
                 }
             }
@@ -334,7 +334,7 @@ private fun OccupancyDotPreview() {
 @Composable
 private fun ArrivalCardPreview() {
     AllBusTheme(isDynamicColor = false) {
-        Surface(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
             Column {
                 ArrivalCard(
                     arrival = Arrival(
@@ -361,7 +361,7 @@ private fun ArrivalCardPreview() {
 @Composable
 private fun RealtimeStateViewPreview() {
     AllBusTheme(isDynamicColor = false) {
-        Surface(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
             Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
                 RealtimeStateView<String>(
                     state = Realtime.Loading,
@@ -403,7 +403,7 @@ private fun RealtimeStateViewPreview() {
 @Composable
 private fun StateWidgetsPreview() {
     AllBusTheme(isDynamicColor = false) {
-        Surface(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
             Column(
                 modifier = Modifier.padding(vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),

@@ -83,7 +83,7 @@ fun NearbyStopDetailScreen(
                 loading = state?.loading ?: true,
                 routes = state?.routes.orEmpty(),
                 showClockButton = true,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                modifier = Modifier.padding(vertical = 4.dp),
                 onOpenStop = { onNavigateStop(candidate.stopId.raw) },
                 onNavigateRoute = { onNavigateRoute(it.raw) },
                 onClickClock = { route -> state?.let { alertTarget = it.alertTarget(route) } },

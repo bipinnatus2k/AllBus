@@ -3,25 +3,15 @@ package io.allbus.feature.home
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.CenterAlignedTopAppBar
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -32,7 +22,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.paging.LoadState
@@ -41,7 +30,6 @@ import androidx.paging.compose.itemContentType
 import androidx.paging.compose.itemKey
 import io.allbus.core.data.RouteRowState
 import io.allbus.core.data.RowRealtime
-import io.allbus.core.designsystem.semantic.EmptyState
 import io.allbus.core.designsystem.semantic.ErrorState
 import io.allbus.core.designsystem.theme.AllBusTheme
 import io.allbus.core.model.Arrival
@@ -53,13 +41,23 @@ import io.allbus.feature.alert.AlertConfigBottomDialogContent
 import java.time.LocalTime
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import ui.feice.mochi.basic.MochiActivityIndicator
+import ui.feice.mochi.basic.MochiEmptyState
+import ui.feice.mochi.basic.MochiSheet
+import ui.feice.mochi.basic.MochiSheetContent
+import ui.feice.mochi.basic.rememberMochiSheetState
+import ui.feice.mochi.navigation.MochiBackButton
+import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
+
+/** 详情列表底部追加的避让余量(§五.1 dock 避让;骨架自带导航栏 + 40dp,补齐 dock 高度差)。 */
+private val detailBottomSpacing = 48.dp
 
 /**
- * 面板详情屏壳:屏内自持 Scaffold(宿主不包 Scaffold),顶栏标题/返回/操作自己渲染;
- * 列表底部留出空间避开浮动底栏与系统导航栏。
+ * 面板详情屏壳:屏内自持 Mochi 紧凑标题页(宿主不包 Scaffold),顶栏标题/返回/操作由
+ * [MochiLazyCompactTitleScaffold] 承载(§四 #10;返回语义 = [onNavigateUp],系统返回键
+ * 由 [BackHandler] 接住)。列表底部留出空间避开浮动底栏与系统导航栏。
  * 原与主页 panel 的 sharedElement 过渡已随性能排查整体移除。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeDetailScaffold(
     panel: HomePanel,
@@ -71,66 +69,50 @@ fun HomeDetailScaffold(
 ) {
     BackHandler(onBack = onNavigateUp)
     val title = stringResource(panel.titleRes)
-    Scaffold(
+    MochiLazyCompactTitleScaffold(
+        title = title,
         modifier = modifier.fillMaxSize(),
-        topBar = {
-            CenterAlignedTopAppBar(
-                title = {
-                    Text(
-                        text = title,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateUp) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.home_detail_back),
-                        )
-                    }
-                },
-                actions = actions,
-            )
-        },
-    ) { padding ->
-        LazyColumn(
-            modifier = Modifier
-                .padding(padding)
-                .fillMaxSize(),
-            state = listState,
-            contentPadding = PaddingValues(bottom = 96.dp),
-            content = content,
-        )
+        listState = listState,
+        navigationIcon = { MochiBackButton(onClick = onNavigateUp) },
+        actions = actions,
+    ) {
+        content()
+        item(key = "home-detail-bottom-clearance") {
+            Spacer(Modifier.height(detailBottomSpacing))
+        }
     }
 }
 
 /** 上车提醒配置弹层壳:行 → [AlertTarget] → 复选站点/提前量,确认后落 AlertRuleDao。 */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AlertConfigSheet(
     target: AlertTarget?,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
     onConfirm: suspend (StopId, RouteId, Int) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     if (target == null) return
     val scope = rememberCoroutineScope()
-    ModalBottomSheet(onDismissRequest = onDismiss, modifier = modifier) {
-        AlertConfigBottomDialogContent(
-            routeName = target.routeName,
-            stopName = target.defaultStop.name,
-            stops = target.stopNames,
-            onConfirm = { stopName, leadMinutes ->
-                val stop = target.resolve(stopName)
-                // 先落库再收起弹层:收起会取消弹层作用域,不能先 dismiss
-                scope.launch {
-                    onConfirm(stop.stopId, target.routeId, leadMinutes)
-                    onDismiss()
-                }
-            },
-            onDismiss = onDismiss,
-        )
+    // 弹层壳换 MochiSheet(§四 #16):实色面板不做玻璃(§七.5);默认 Medium/Large 两档,
+    // navigator 保持默认 null(单页弹层)。内容组件签名归 feature/alert(C 包),两包解耦。
+    val sheetState = rememberMochiSheetState()
+    MochiSheet(state = sheetState, modifier = modifier, onDismiss = onDismiss) {
+        MochiSheetContent {
+            AlertConfigBottomDialogContent(
+                routeName = target.routeName,
+                stopName = target.defaultStop.name,
+                stops = target.stopNames,
+                onConfirm = { stopName, leadMinutes ->
+                    val stop = target.resolve(stopName)
+                    // 先落库再收起弹层:收起会取消弹层作用域,不能先 dismiss
+                    scope.launch {
+                        onConfirm(stop.stopId, target.routeId, leadMinutes)
+                        onDismiss()
+                    }
+                },
+                onDismiss = onDismiss,
+            )
+        }
     }
 }
 
@@ -188,7 +170,7 @@ fun <T : Any> LazyListScope.pagedRows(
 
         items.itemCount == 0 && items.loadState.refresh is LoadState.Loading -> items(count = 3) { placeholder() }
 
-        items.itemCount == 0 -> item(key = "paged-empty") { EmptyState(emptyText) }
+        items.itemCount == 0 -> item(key = "paged-empty") { MochiEmptyState(title = emptyText) }
 
         else -> items(
             count = items.itemCount,
@@ -206,7 +188,7 @@ fun <T : Any> LazyListScope.pagedRows(
                     .padding(16.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                CircularProgressIndicator()
+                MochiActivityIndicator()
             }
         }
     }
@@ -229,7 +211,6 @@ private fun HomeDetailScaffoldPreview() {
                     row = previewDetailRouteState(index),
                     realtimeFlow = flowOf(RowRealtime.Ready(arrival = Arrival(eta = Eta.In(3), stopsAway = 2))),
                     showClockButton = true,
-                    modifier = Modifier.padding(horizontal = 16.dp),
                 )
             }
         }

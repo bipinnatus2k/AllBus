@@ -7,13 +7,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -24,11 +17,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import kotlinx.collections.immutable.toImmutableList
+import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.MochiChip
+import ui.feice.mochi.basic.MochiDropdown
+import ui.feice.mochi.basic.MochiItem
+import ui.feice.mochi.basic.Text
+import ui.feice.mochi.theme.MochiTheme
 
 /**
  * 上车提醒配置弹层内容:站点选择 + 提前分钟分段。
  * 规则落库为 AlertRuleEntity(stopId/routeId/leadMinutes),星期与时间段协议无字段,不在此伪装;
  * [onConfirm] 把选中的站名一并交还,由调用方解析回 stopId(站点名在线路内视为唯一)。
+ * 内部组件迁移(docs/liquid-glass-migration.md §四#17):DropdownMenu→MochiDropdown、
+ * FilterChip→MochiChip、Button/TextButton→MochiButton;公开签名保持(home 与 routedetail 双向调用)。
  */
 @Composable
 fun AlertConfigBottomDialogContent(
@@ -53,58 +56,52 @@ fun AlertConfigBottomDialogContent(
     ) {
         Text(
             text = stringResource(R.string.alert_config_title, routeName),
-            style = MaterialTheme.typography.titleLarge,
+            style = MochiTheme.textStyles.titleLarge,
         )
-        // 站点选择器,默认传入站
-        Text(stringResource(R.string.alert_config_stop_label), style = MaterialTheme.typography.labelLarge)
-        TextButton(onClick = { expanded = !expanded }) {
-            Text(selectedStop)
-        }
-        DropdownMenu(
+        // 站点选择器,默认传入站(融球菜单从按钮长出,按下即开)
+        Text(stringResource(R.string.alert_config_stop_label), style = MochiTheme.textStyles.labelLarge)
+        MochiDropdown(
             expanded = expanded,
-            onDismissRequest = { expanded = false },
+            onExpandedChange = { expanded = it },
+            items = stops.map { MochiItem(it) }.toImmutableList(),
+            onItemClick = { index ->
+                stops.getOrNull(index)?.let { selectedStop = it }
+                expanded = false
+            },
         ) {
-            stops.forEach { stop ->
-                DropdownMenuItem(
-                    text = { Text(stop, style = MaterialTheme.typography.bodySmall) },
-                    onClick = {
-                        selectedStop = stop
-                        expanded = false
-                    },
-                )
-            }
+            Text(selectedStop, style = MochiTheme.textStyles.bodyMedium)
         }
         Text(
             stringResource(R.string.alert_config_selected_stop, selectedStop),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MochiTheme.textStyles.bodySmall,
+            color = MochiTheme.colorScheme.onSurfaceVariant,
         )
 
         // 提前量分段(AlertMachine 语义:eta ≤ leadMinutes 即提醒)
-        Text(stringResource(R.string.alert_config_lead_label), style = MaterialTheme.typography.labelLarge)
+        Text(stringResource(R.string.alert_config_lead_label), style = MochiTheme.textStyles.labelLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             leadMinuteOptions.forEach { minutes ->
-                FilterChip(
+                MochiChip(
+                    label = stringResource(R.string.alert_config_minutes, minutes),
                     selected = leadMinutes == minutes,
                     onClick = { leadMinutes = minutes },
-                    label = { Text(stringResource(R.string.alert_config_minutes, minutes)) },
                 )
             }
         }
         Text(
             stringResource(R.string.alert_config_lead_hint, leadMinutes),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MochiTheme.textStyles.bodySmall,
+            color = MochiTheme.colorScheme.onSurfaceVariant,
         )
 
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.End,
         ) {
-            TextButton(onClick = onDismiss) {
+            MochiButton(onClick = onDismiss, style = MochiButtonStyle.Text) {
                 Text(stringResource(R.string.alert_config_cancel))
             }
-            Button(onClick = { onConfirm(selectedStop, leadMinutes) }) {
+            MochiButton(onClick = { onConfirm(selectedStop, leadMinutes) }, style = MochiButtonStyle.ProminentGlass) {
                 Text(stringResource(R.string.alert_config_save))
             }
         }

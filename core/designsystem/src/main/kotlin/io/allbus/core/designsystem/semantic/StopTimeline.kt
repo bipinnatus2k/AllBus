@@ -1,6 +1,7 @@
 package io.allbus.core.designsystem.semantic
 
 import android.content.res.Configuration
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -16,14 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DirectionsBusFilled
-import androidx.compose.material.icons.filled.DirectionsSubway
-import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.Navigation
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -64,6 +57,9 @@ import io.allbus.core.model.VehicleStatus
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.first
+import ui.feice.mochi.icons.MochiIconStyle
+import ui.feice.mochi.icons.MochiIonicon
+import ui.feice.mochi.theme.MochiTheme
 
 /** 路况状态,沿用原版 BusLine 三色语义(数据源扩展后由调用方传入,见 [RoadSegment])。 */
 enum class RoadState { NORMAL, BUSY, BLOCK }
@@ -138,10 +134,12 @@ fun StopTimeline(
     }
 
     val selected = direction.stops.firstOrNull { it.stopId == selectedStopId } ?: direction.stops.first()
-    val colorPass = MaterialTheme.colorScheme.primary
-    val colorUnreach = MaterialTheme.colorScheme.outlineVariant
-    val colorStation = MaterialTheme.colorScheme.surface
-    val accent = if (MaterialTheme.colorScheme.background.luminance() < BusLineMetrics.LUMINANCE_DARK_THRESHOLD) {
+    val colorPass = MochiTheme.colorScheme.primary
+    val colorUnreach = MochiTheme.colorScheme.outlineVariant
+    // 玻璃语境适配(docs/liquid-glass-migration.md §四#14):站点圆点底色改读 Mochi 主题页面底槽,
+    // 透明容器上与光场底色一致(AceBus --bg-2),不再假定 M3 surface 实底;选中站橙/路况三色原样保留
+    val colorStation = MochiTheme.colorScheme.background
+    val accent = if (MochiTheme.colorScheme.background.luminance() < BusLineMetrics.LUMINANCE_DARK_THRESHOLD) {
         Orange80
     } else {
         Orange40
@@ -196,8 +194,8 @@ fun StopTimeline(
                         number = stop.seq + 1,
                         selected = stop.stopId == selected.stopId,
                         accent = accent,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        mutedColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        contentColor = MochiTheme.colorScheme.onSurface,
+                        mutedColor = MochiTheme.colorScheme.onSurfaceVariant,
                         railway = stop.stopId in railwayStops,
                         colorRailway = colorPass,
                         onClick = { onStopClick(stop.stopId) },
@@ -350,11 +348,11 @@ private fun StationColumn(
             color = if (selected) accent else contentColor,
         )
         if (railway) {
-            Icon(
-                imageVector = Icons.Filled.DirectionsSubway,
+            MochiIonicon(
+                name = "train",
                 contentDescription = null,
                 tint = colorRailway,
-                modifier = Modifier.size(BusLineMetrics.metroIconSize),
+                size = BusLineMetrics.metroIconSize,
             )
         }
     }
@@ -388,12 +386,12 @@ private fun VerticalName(name: String, selected: Boolean, color: Color) {
 /** 选中站标记内的白色导航箭头(原版 ic_current_bus_station)。 */
 @Composable
 private fun SelectedMarkerArrow(selectedSeq: Int) {
-    Icon(
-        imageVector = Icons.Filled.Navigation,
+    MochiIonicon(
+        name = "navigate",
         contentDescription = null,
         tint = Color.White,
+        size = BusLineMetrics.markerArrowSize,
         modifier = Modifier
-            .size(BusLineMetrics.markerArrowSize)
             .offset {
                 val stationPx = BusLineMetrics.stationWidth.toPx()
                 val lineY = BusLineMetrics.lineY.toPx()
@@ -417,12 +415,13 @@ private fun VehicleOverlay(
     vehicles.filter { it.status != VehicleStatus.OFFLINE }.forEach { bus ->
         val big = bus.vehicleId == nearestVehicleId
         val busSize = if (big) BusLineMetrics.busIcon else BusLineMetrics.busIconSmall
-        Icon(
-            imageVector = Icons.Filled.DirectionsBusFilled,
+        MochiIonicon(
+            name = "bus",
+            style = MochiIconStyle.Filled,
             contentDescription = null,
             tint = tint,
+            size = busSize,
             modifier = Modifier
-                .size(busSize)
                 .offset {
                     val stationPx = BusLineMetrics.stationWidth.toPx()
                     val contentPx = stationPx * stopsCount
@@ -452,12 +451,13 @@ private fun LocationPinOverlay(vehicles: List<BusOnRoute>, selectedSeq: Int, sto
         abs(busCenter - pinCenter) < (BusLineMetrics.busIcon + BusLineMetrics.pinSize).toPx() / 2f
     }
     if (overlaps) return
-    Icon(
-        imageVector = Icons.Filled.LocationOn,
+    MochiIonicon(
+        name = "location",
+        style = MochiIconStyle.Filled,
         contentDescription = null,
         tint = tint,
+        size = BusLineMetrics.pinSize,
         modifier = Modifier
-            .size(BusLineMetrics.pinSize)
             .offset {
                 val stationPx = BusLineMetrics.stationWidth.toPx()
                 val markerTopPx = BusLineMetrics.lineY.toPx() - BusLineMetrics.markerRadius.toPx()
@@ -532,7 +532,7 @@ private fun isVerticalSingleChar(char: Char): Boolean {
 @Composable
 private fun StopTimelinePreview() {
     AllBusTheme(isDynamicColor = false) {
-        Surface {
+        Box(Modifier.background(MochiTheme.colorScheme.background)) {
             StopTimeline(
                 direction = previewDirection(),
                 realtimeViews = previewRealtimeViews(),

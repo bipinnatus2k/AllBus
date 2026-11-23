@@ -1,12 +1,11 @@
 package io.allbus.core.designsystem.semantic
 
 import android.content.res.Configuration
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -26,6 +25,8 @@ import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import ui.feice.mochi.basic.Text
+import ui.feice.mochi.theme.MochiTheme
 
 /** 到站角标的语义规格(纯函数产出,Composable 渲染时资源化文案)。 */
 sealed interface ArrivalBadgeSpec {
@@ -74,7 +75,7 @@ fun ArrivalBadge(
     stopsAway: Int? = null,
 ) {
     val spec = arrivalBadgeSpec(eta, stopsAway)
-    val scheme = MaterialTheme.colorScheme
+    val scheme = MochiTheme.colorScheme
     val highlight: Boolean = spec is ArrivalBadgeSpec.Minutes || spec is ArrivalBadgeSpec.AtStop
     val fg: Color = if (highlight) scheme.onSecondaryContainer else scheme.onSurfaceVariant
     val text = when (spec) {
@@ -91,8 +92,8 @@ fun ArrivalBadge(
         modifier = modifier
             .testTag("arrival/badge")
             .semantics { contentDescription = "$cd $text" },
-        style = MaterialTheme.typography.bodyMedium,
-        fontWeight = FontWeight.SemiBold,
+        style = MochiTheme.textStyles.bodyMedium,
+//        fontWeight = FontWeight.SemiBold,
         color = fg,
     )
 }
@@ -103,18 +104,16 @@ fun ArrivalBadge(
 @Composable
 private fun ArrivalBadgePreview() {
     AllBusTheme(isDynamicColor = false) {
-        Surface {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                ArrivalBadge(Eta.In(3))
-                ArrivalBadge(Eta.AtStop)
-                ArrivalBadge(Eta.Scheduled(Instant.parse("2026-11-22T07:30:00Z")))
-                ArrivalBadge(Eta.Text("末班车 22:30"))
-                ArrivalBadge(Eta.Unknown, stopsAway = 5)
-                ArrivalBadge(Eta.Unknown)
-            }
+        Column(
+            modifier = Modifier.padding(16.dp).background(MochiTheme.colorScheme.background),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ArrivalBadge(Eta.In(3))
+            ArrivalBadge(Eta.AtStop)
+            ArrivalBadge(Eta.Scheduled(Instant.parse("2026-11-22T07:30:00Z")))
+            ArrivalBadge(Eta.Text("末班车 22:30"))
+            ArrivalBadge(Eta.Unknown, stopsAway = 5)
+            ArrivalBadge(Eta.Unknown)
         }
     }
 }

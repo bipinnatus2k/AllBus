@@ -1,10 +1,11 @@
 package io.allbus.feature.home
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
@@ -22,6 +23,8 @@ import io.allbus.core.model.StopId
 import io.allbus.core.model.StopOnRoute
 import java.time.LocalTime
 import kotlinx.coroutines.flow.MutableStateFlow
+import ui.feice.mochi.list.MochiListCard
+import ui.feice.mochi.theme.MochiTheme
 
 /**
  * 主页面板 Preview 金标准(Compose Preview Screenshot Testing,host-side 渲染,无需设备)。
@@ -33,7 +36,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 @Composable
 private fun HomePanelsPreview() {
     AllBusTheme(isDynamicColor = false) {
-        Surface(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
             HomePanelSamples()
         }
     }
@@ -44,7 +47,7 @@ private fun HomePanelsPreview() {
 @Composable
 private fun HomePanelsPreviewDark() {
     AllBusTheme(isDarkTheme = true, isDynamicColor = false) {
-        Surface(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
             HomePanelSamples()
         }
     }
@@ -60,61 +63,66 @@ private fun HomePanelSamples() {
             title = "历史",
             onMoreClick = {},
         ) {
-            RouteRowItem(
-                row = sampleRoute(
-                    key = "history:route:1",
-                    name = "1路",
-                    stopName = "中心站",
-                    hasClock = false,
-                ),
-                realtimeFlow = MutableStateFlow(
-                    RowRealtime.Ready(arrival = Arrival(eta = Eta.In(3), stopsAway = 2)),
-                ),
-                showClockButton = false,
-            )
-            StopRowItem(
-                row = StopRowState(
-                    key = "history:stop:s1",
-                    stopId = StopId("s1"),
-                    stopName = "中心站",
-                    routes = listOf(
-                        StopArrivalRow(
-                            routeId = RouteId("1"),
+            // 与主页同构:面板行坐进分组卡(MochiListCard)
+            MochiListCard {
+                RouteRowItem(
+                    row = sampleRoute(
+                        key = "history:route:1",
+                        name = "1路",
+                        stopName = "中心站",
+                        hasClock = false,
+                    ),
+                    realtimeFlow = MutableStateFlow(
+                        RowRealtime.Ready(arrival = Arrival(eta = Eta.In(3), stopsAway = 2)),
+                    ),
+                    showClockButton = false,
+                )
+                StopRowItem(
+                    row = StopRowState(
+                        key = "history:stop:s1",
+                        stopId = StopId("s1"),
+                        stopName = "中心站",
+                        routes = listOf(
+                            StopArrivalRow(
+                                routeId = RouteId("1"),
+                                routeName = "1路",
+                                arrivals = listOf(Arrival(eta = Eta.In(5), stopsAway = 3)),
+                            ),
+                        ),
+                        loading = false,
+                    ),
+                    realtimeFlow = MutableStateFlow(
+                        RowRealtime.Ready(
                             routeName = "1路",
-                            arrivals = listOf(Arrival(eta = Eta.In(5), stopsAway = 3)),
+                            arrival = Arrival(eta = Eta.In(5), stopsAway = 3),
                         ),
                     ),
-                    loading = false,
-                ),
-                realtimeFlow = MutableStateFlow(
-                    RowRealtime.Ready(
-                        routeName = "1路",
-                        arrival = Arrival(eta = Eta.In(5), stopsAway = 3),
-                    ),
-                ),
-            )
+                )
+            }
         }
         PanelSection(
             title = "收藏",
             onMoreClick = {},
         ) {
             // 主页行不显示到站提醒按钮(showClockButton=false);无实时 → 「暂无实时」文案
-            RouteRowItem(
-                row = sampleRoute(
-                    key = "favorite:route:9",
-                    name = "9路",
-                    stopName = "人民广场",
-                    hasClock = true,
-                ),
-                realtimeFlow = MutableStateFlow(RowRealtime.Ready()),
-                showClockButton = false,
-            )
+            MochiListCard {
+                RouteRowItem(
+                    row = sampleRoute(
+                        key = "favorite:route:9",
+                        name = "9路",
+                        stopName = "人民广场",
+                        hasClock = true,
+                    ),
+                    realtimeFlow = MutableStateFlow(RowRealtime.Ready()),
+                    showClockButton = false,
+                )
+            }
         }
         PanelSection(
             title = "附近站点",
             onMoreClick = {},
         ) {
-            // 附近卡与详情页同一渲染(NearbyStopCard):卡内完整线路行
+            // 附近卡与详情页同一渲染(NearbyStopCard,本身即分组卡):卡内完整线路行
             NearbyStopCard(
                 stopName = "中心站",
                 meta = stopMeta(350.0, 3),
