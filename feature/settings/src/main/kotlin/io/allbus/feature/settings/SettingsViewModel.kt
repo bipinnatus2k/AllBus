@@ -6,9 +6,11 @@ import androidx.lifecycle.viewModelScope
 import io.allbus.core.backend.BackendManifest
 import io.allbus.core.backend.BackendState
 import io.allbus.core.backend.SettingKind
+import io.allbus.core.data.CityDirectory
 import io.allbus.core.data.TransitClient
 import io.allbus.core.database.AlertRuleDao
 import io.allbus.core.database.AlertRuleEntity
+import io.allbus.core.model.Capability
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -32,6 +34,10 @@ data class SettingsUiState(
     val pluginToggles: List<PluginToggle> = emptyList(),
     /** backendId → (SettingSpec.key → 值;SECRET 也在内,UI 负责掩码显示)。 */
     val configs: Map<String, Map<String, String>> = emptyMap(),
+    /** backendId → 城市目录(docs/multi-backend.md §6.1);缺省 = 尚未取到。 */
+    val cityDirectories: Map<String, CityDirectory> = emptyMap(),
+    /** backendId → 「自动」当前会选的 cityId;null/缺省 = 无法自动确定。 */
+    val autoCities: Map<String, String> = emptyMap(),
 )
 
 private data class SettingsSnapshot(
@@ -39,6 +45,8 @@ private data class SettingsSnapshot(
     val activeId: String? = null,
     val pluginToggles: List<PluginToggle> = emptyList(),
     val configs: Map<String, Map<String, String>> = emptyMap(),
+    val cityDirectories: Map<String, CityDirectory> = emptyMap(),
+    val autoCities: Map<String, String> = emptyMap(),
 )
 
 /** 设置 + 后端管理 + 插件启停/配置 + 到站提醒规则(docs/architecture.md §10/§12)。 */
@@ -60,6 +68,8 @@ class SettingsViewModel(
             alertRules = rules,
             pluginToggles = s.pluginToggles,
             configs = s.configs,
+            cityDirectories = s.cityDirectories,
+            autoCities = s.autoCities,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
 
@@ -70,19 +80,32 @@ class SettingsViewModel(
     fun refresh() {
         viewModelScope.launch {
             val states = client.backendStates()
-            val activeId = client.activeBackendId()?.raw
+            // 激活标识取主站点:它就是"用户选中的后端 + 其当前城市",与查询路径同源
+            val activeId = client.primarySite()?.site?.backendId?.raw
             val toggles = gateway.bundledPluginIds().map { id ->
                 PluginToggle(id = id, enabled = gateway.isPluginEnabled(id))
             }
-            val configs = states.filterIsInstance<BackendState.Active>().associate { active ->
+            val actives = states.filterIsInstance<BackendState.Active>()
+            val configs = actives.associate { active ->
                 val config = gateway.backendConfig(active.manifest)
                 active.manifest.id.raw to (config.values + config.secrets + config.configSecrets)
             }
+            // 城市目录:只有声明了 CITY_DIRECTORY 的后端会真正打网络(TTL 24h,失败留快照)
+            val directories = actives
+                .filter { Capability.CITY_DIRECTORY in it.granted }
+                .associate { it.manifest.id.raw to gateway.cityDirectory(it.manifest.id.raw) }
+            // 「自动」当前会选哪座城(docs §7.2):让用户看得见自动结果,而不是一个黑盒选项
+            val autoCities = actives
+                .filter { it.manifest.cityParam != null }
+                .mapNotNull { active -> gateway.autoCity(active.manifest.id.raw)?.let { active.manifest.id.raw to it } }
+                .toMap()
             snapshot.value = SettingsSnapshot(
                 backends = states,
                 activeId = activeId,
                 pluginToggles = toggles,
                 configs = configs,
+                cityDirectories = directories,
+                autoCities = autoCities,
             )
         }
     }

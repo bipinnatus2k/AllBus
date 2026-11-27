@@ -22,6 +22,7 @@ import androidx.paging.compose.collectAsLazyPagingItems
 import io.allbus.core.data.FavoriteEntry
 import io.allbus.core.data.FavoriteRepository
 import io.allbus.core.data.RowRealtime
+import io.allbus.core.data.SiteId
 import io.allbus.core.data.TransitRowRepository
 import io.allbus.core.data.favoriteRowKey
 import io.allbus.core.model.RouteId
@@ -40,13 +41,14 @@ import ui.feice.mochi.list.MochiListSectionHeader
 fun FavoriteDetailScreen(
     onNavigateRoute: (String, String) -> Unit,
     onNavigateStop: (String) -> Unit,
-    onSaveAlertRule: suspend (StopId, RouteId, Int) -> Unit,
+    onSaveAlertRule: suspend (StopId, RouteId, Int, SiteId?) -> Unit,
     onNavigateUp: () -> Unit,
     viewModel: FavoriteDetailViewModel,
     modifier: Modifier = Modifier,
 ) {
     val pagingItems = viewModel.data.collectAsLazyPagingItems()
     val refreshStarted = rememberPagingRefreshStarted(pagingItems)
+    val skeletonVisible = rememberPagedSkeletonVisible(pagingItems, viewModel.seedFavorites, refreshStarted)
     var alertTarget by remember { mutableStateOf<AlertTarget?>(null) }
     val emptyText = stringResource(HomePanel.FAVORITES.emptyRes)
     HomeDetailScaffold(
@@ -67,13 +69,15 @@ fun FavoriteDetailScreen(
             items = pagingItems,
             seed = viewModel.seedFavorites,
             refreshStarted = refreshStarted,
+            skeletonVisible = skeletonVisible,
             emptyText = emptyText,
             key = { favoriteRowKey(it.type, it.refId) },
             contentType = { it.type.raw },
         ) { entry ->
             // 静态首帧由条目信息打底;realtimeFlow 不在列表作用域收集(槽内收集,刷新只重组徽标)
+            val initial = remember(entry) { entry.staticRow() }
             val rowState = remember(entry) { viewModel.observeRowStatic(entry) }
-                .collectAsStateWithLifecycle(initialValue = entry.staticRow())
+                .collectAsStateWithLifecycle(initialValue = initial)
             HomeRowListItem(
                 row = rowState.value,
                 realtimeFlow = remember(entry) { viewModel.observeRowRealtime(entry) },

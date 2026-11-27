@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
@@ -15,8 +16,22 @@ interface SearchHistoryDao {
     @Insert
     suspend fun insert(entry: SearchHistoryEntity)
 
-    @Query("DELETE FROM search_history WHERE kind = :kind AND ((:refId IS NULL AND refId IS NULL) OR refId = :refId)")
-    suspend fun deleteByRef(kind: String, refId: String?)
+    /** 按 (kind, refId, site) 定位(docs/multi-backend.md §10.1):跨站同 id 不得互相覆盖。 */
+    @Query(
+        """
+        DELETE FROM search_history WHERE kind = :kind AND refId = :refId
+          AND COALESCE(backendId, '') = COALESCE(:backendId, '')
+          AND COALESCE(cityId, '') = COALESCE(:cityId, '')
+        """,
+    )
+    suspend fun deleteByRef(kind: String, refId: String?, backendId: String?, cityId: String?)
+
+    /** 同一 ref 的「删旧 + 插新」单事务:Room 只发一次 invalidation(历史列表不闪两次)。 */
+    @Transaction
+    suspend fun replaceByRef(entry: SearchHistoryEntity) {
+        deleteByRef(entry.kind, entry.refId, entry.backendId, entry.cityId)
+        insert(entry)
+    }
 
     @Query("DELETE FROM search_history WHERE id = :id")
     suspend fun deleteById(id: Long)
@@ -40,8 +55,22 @@ interface BrowseHistoryDao {
     @Insert
     suspend fun insert(entry: BrowseHistoryEntity)
 
-    @Query("DELETE FROM browse_history WHERE kind = :kind AND refId = :refId")
-    suspend fun deleteByRef(kind: String, refId: String)
+    /** 按 (kind, refId, site) 定位:跨站同 id 是不同条目,不能互相覆盖。 */
+    @Query(
+        """
+        DELETE FROM browse_history WHERE kind = :kind AND refId = :refId
+          AND COALESCE(backendId, '') = COALESCE(:backendId, '')
+          AND COALESCE(cityId, '') = COALESCE(:cityId, '')
+        """,
+    )
+    suspend fun deleteByRef(kind: String, refId: String, backendId: String?, cityId: String?)
+
+    /** 同一 ref 的「删旧 + 插新」单事务:Room 只发一次 invalidation。 */
+    @Transaction
+    suspend fun replaceByRef(entry: BrowseHistoryEntity) {
+        deleteByRef(entry.kind, entry.refId, entry.backendId, entry.cityId)
+        insert(entry)
+    }
 
     @Query("DELETE FROM browse_history WHERE id = :id")
     suspend fun deleteById(id: Long)

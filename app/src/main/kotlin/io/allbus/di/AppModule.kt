@@ -7,7 +7,9 @@ import io.allbus.MainActivity
 import io.allbus.core.alerting.AlertNavigation
 import io.allbus.core.backend.BackendId
 import io.allbus.core.backend.BackendState
+import io.allbus.core.backend.CITY_AUTO
 import io.allbus.core.backend.CapabilityResolver
+import io.allbus.core.backend.CityDirectoryCache
 import io.allbus.core.backend.EngineKind
 import io.allbus.core.backend.Negotiation
 import io.allbus.core.backend.PluginEngine
@@ -15,8 +17,12 @@ import io.allbus.core.backend.PluginSource
 import io.allbus.core.backend.RouteDetailCache
 import io.allbus.core.backend.TransitBackend
 import io.allbus.core.data.AndroidLocationProvider
+import io.allbus.core.data.AutoCityResolver
 import io.allbus.core.data.BackendRegistry
 import io.allbus.core.data.BackendSelector
+import io.allbus.core.data.CityDirectory
+import io.allbus.core.data.CityDirectoryRepository
+import io.allbus.core.data.CitySelector
 import io.allbus.core.data.FavoriteRepository
 import io.allbus.core.data.HistoryRepository
 import io.allbus.core.data.LocationProvider
@@ -28,6 +34,7 @@ import io.allbus.core.data.SearchRepository
 import io.allbus.core.data.TransitClient
 import io.allbus.core.data.TransitRowRepository
 import io.allbus.core.database.AllBusDatabase
+import io.allbus.core.datastore.DataStoreCityDirectoryCache
 import io.allbus.core.datastore.SettingsStore
 import io.allbus.core.model.TransitOutcome
 import io.allbus.core.plugin.PluginContentReader
@@ -46,6 +53,7 @@ import java.time.Clock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.withContext
 import org.koin.android.ext.koin.androidContext
 import org.koin.dsl.module
 
@@ -58,6 +66,8 @@ private val BUNDLED_PLUGINS = listOf(
     "reference" to "io.allbus.reference",
     // 真实 GTFS/GTFS-RT 示例(docs/gtfs-native.md §5):纯声明式,激活后由宿主原生下载/解析
     "gtfs-elk" to "io.allbus.gtfs.elk",
+    // 车来了(chelaile)全国公交实时:本地真机测试用(目录不入库,见 .git/info/exclude)
+    "chelaile" to "io.allbus.chelaile",
 )
 
 val appModule = module {
@@ -71,15 +81,18 @@ val appModule = module {
     single { get<AllBusDatabase>().arrivalCacheDao() }
     single { SettingsStore(androidContext()) }
 
-    // 提醒通知点击 → 站点详情深链(allbus://station?stopId=...&routeId=...)
+    // 提醒通知点击 → 站点详情深链(allbus://station?stopId=...&routeId=...&backendId=...&cityId=...)
     single<AlertNavigation> {
         AlertNavigation { context, rule ->
             val uri = Uri.Builder()
                 .scheme("allbus")
                 .authority("station")
-                // type-safe navDeepLink(basePath) 生成 station/{stopId};stopId 必须走 path
+                // MochiNavHost 深链解析:path 段即 stopId(allbus://station/{stopId})
                 .appendPath(rule.stopId)
                 .apply { rule.routeId?.let { appendQueryParameter("routeId", it) } }
+                // 站点归属(docs/multi-backend.md §10.2):缺省 = 旧规则/旧通知,落到主站点
+                .apply { rule.backendId?.let { appendQueryParameter("backendId", it) } }
+                .apply { rule.cityId?.let { appendQueryParameter("cityId", it) } }
                 .build()
             val intent = Intent(Intent.ACTION_VIEW, uri).setClass(context, MainActivity::class.java)
             PendingIntent.getActivity(
@@ -123,7 +136,7 @@ val appModule = module {
         )
     }
 
-    single { PollEngine(clock) }
+    single { PollEngine(clock, workDispatcher = Dispatchers.Default) }
     single { RouteDetailCache(clock) }
     single { CapabilityResolver(get()) }
     single { RealtimeOrchestrator(get(), get(), clock) }
@@ -182,6 +195,19 @@ val appModule = module {
                     }
                 }
             },
+            // 聚合型后端的城市选择(docs/multi-backend.md §7.2):配置是唯一真相源,手动优先;
+            // `@auto`/空白才问 AutoCityResolver。延迟到调用时 `get()` 打破
+            // 注册表 ↔ 城市目录(AutoCityResolver 依赖目录仓库,目录仓库依赖注册表)的构造环。
+            citySelector = CitySelector { backend ->
+                val param = backend.manifest.cityParam ?: return@CitySelector null
+                val stored = get<SettingsStore>().backendConfig(backend.manifest).value(param)
+                val auto = if (stored.isNullOrBlank() || stored == CITY_AUTO) {
+                    get<AutoCityResolver>().cityFor(backend.manifest.id)
+                } else {
+                    null
+                }
+                AutoCityResolver.selectCity(stored, auto)
+            },
         )
     }
     single<BackendSelector> {
@@ -192,6 +218,10 @@ val appModule = module {
                     .firstOrNull { it.manifest.id.raw == DEFAULT_BACKEND_ID }?.manifest?.id
         }
     }
+    // 城市目录(docs/multi-backend.md §6.1):快照落 DataStore,TTL 24h,失败保留上次快照
+    single<CityDirectoryCache> { DataStoreCityDirectoryCache(get()) }
+    single { CityDirectoryRepository(registry = get(), cache = get(), clock = clock) }
+    single { AutoCityResolver(directories = get(), location = get(), clock = clock) }
     single {
         TransitClient(
             registry = get(),
@@ -200,6 +230,7 @@ val appModule = module {
             poller = get(),
             selector = get(),
             clock = clock,
+            workDispatcher = Dispatchers.Default,
         )
     }
 
@@ -207,12 +238,19 @@ val appModule = module {
     single<BackendSettingsGateway> {
         val settings = get<SettingsStore>()
         val transit = get<TransitClient>()
+        val cityDirectories = get<CityDirectoryRepository>()
         val appContext = androidContext()
         val installer = PluginZipInstaller(appContext, reservedIds = BUNDLED_PLUGINS.map { it.second }.toSet())
         object : BackendSettingsGateway {
             override suspend fun activeBackendId(): String? = settings.activeBackendId()
 
             override suspend fun setActiveBackendId(id: String) = settings.setActiveBackendId(id)
+
+            override suspend fun cityDirectory(backendId: String): CityDirectory =
+                cityDirectories.directory(BackendId(backendId))
+
+            override suspend fun autoCity(backendId: String): String? =
+                get<AutoCityResolver>().cityFor(BackendId(backendId))
 
             override suspend fun isPluginEnabled(pluginId: String): Boolean =
                 settings.isPluginEnabled(pluginId)
@@ -241,7 +279,7 @@ val appModule = module {
                 WidgetGraph.invalidate()
             }
 
-            override fun bundledPluginIds(): List<String> =
+            override suspend fun bundledPluginIds(): List<String> = withContext(Dispatchers.IO) {
                 (
                     BUNDLED_PLUGINS.map { it.second } +
                         File(appContext.filesDir, "plugins")
@@ -250,6 +288,7 @@ val appModule = module {
                             ?.map { it.name }
                             .orEmpty()
                     ).distinct()
+            }
 
             override suspend fun installPlugin(uri: Uri): Result<String> {
                 val result = installer.install(uri)

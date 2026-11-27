@@ -102,7 +102,6 @@ class GtfsSpecSpec {
             "\"capabilities\":[\"route_catalog\"]",
             "\"pollHintSeconds\":{\"notices\":10}",
             "\"minHostApi\":2",
-            "\"scope\":{\"city\":\"x\"}",
         )) {
             val bad = minimal.dropLast(1) + ",$field}"
             val err = GtfsSpec.validate(manifest(bad)).errorOrNull()
@@ -113,6 +112,38 @@ class GtfsSpecSpec {
         assertTrue(GtfsSpec.validate(manifest(netOnly)).errorOrNull()!!.message!!.contains("net"))
         val netWithEntry = minimal.dropLast(1) + ",\"net\":[\"https://login.a.org/*\"],\"entry\":\"auth.js\"}"
         assertEquals(null, GtfsSpec.validate(manifest(netWithEntry)).errorOrNull())
+    }
+
+    @Test
+    fun `city块在gtfs族_Parse报不生效`() {
+        // 一个 feed 就是一个城市(docs/multi-backend.md §6.2)。直接构造而非经解析器:
+        // 解析器要求 city.param 指向本 manifest 的 settings 键,会先于工厂校验报错。
+        val declaration = Json.parseToJsonElement(
+            minimal.dropLast(1) + ",\"city\":{\"param\":\"cityId\"}}",
+        ) as kotlinx.serialization.json.JsonObject
+        val m = io.allbus.core.backend.BackendManifest(
+            id = BackendId("io.allbus.gtfs.mini"),
+            name = "Mini",
+            version = "1.0.0",
+            protocol = "allbus.gtfs/1",
+            engine = EngineKind.NATIVE,
+            capabilities = emptySet(),
+            declaration = declaration,
+        )
+        val err = GtfsSpec.validate(m).errorOrNull()
+        assertTrue(err?.message?.contains("不生效") == true)
+    }
+
+    @Test
+    fun `scope声明_gtfs族放行_解析为作者显式覆盖`() {
+        // 未声明时宿主从静态索引派生 bbox;作者显式声明则优先采纳(docs/multi-backend.md §6.3)
+        val withScope = minimal.dropLast(1) +
+            ",\"scope\":{\"city\":\"埃乌克\",\"bounds\":[22.30,53.78,22.42,53.86]}}"
+        assertEquals(null, GtfsSpec.validate(manifest(withScope)).errorOrNull())
+        val parsed = manifest(withScope)
+        assertEquals("埃乌克", parsed.scope.city)
+        assertEquals(22.30, parsed.scope.bounds!!.minLon, 1e-9)
+        assertEquals(53.86, parsed.scope.bounds!!.maxLat, 1e-9)
     }
 
     @Test

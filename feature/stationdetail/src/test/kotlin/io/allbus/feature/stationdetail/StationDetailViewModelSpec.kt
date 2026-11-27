@@ -1,6 +1,5 @@
 package io.allbus.feature.stationdetail
 
-import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import app.cash.turbine.ReceiveTurbine
 import app.cash.turbine.test
@@ -67,7 +66,8 @@ class StationDetailViewModelSpec {
         val vm = StationDetailViewModel(
             transit = client(fake),
             favorites = FavoriteRepository(favorites, clock = { 9L }),
-            savedStateHandle = SavedStateHandle(mapOf("stopId" to "s1")),
+            stopId = StopId("s1"),
+            routeId = null,
         )
 
         try {
@@ -79,7 +79,7 @@ class StationDetailViewModelSpec {
 
                 vm.toggleFavorite()
                 awaitUntil { it.favorite }
-                assertNotNull(favorites.items["stop:s1"])
+                assertNotNull(favorites.items["stop::s1"])
                 cancelAndIgnoreRemainingEvents()
             }
         } finally {
@@ -88,7 +88,7 @@ class StationDetailViewModelSpec {
     }
 
     @Test
-    fun `routeId 从 SavedStateHandle 透传到来站查询`() = runTest(dispatcher) {
+    fun `routeId 参数透传到来站查询`() = runTest(dispatcher) {
         val fake = FakeBackend(
             fakeManifest(capabilities = setOf(Capability.STOP_ARRIVALS))
                 .copy(pollHintSeconds = mapOf(Capability.STOP_ARRIVALS to 60)),
@@ -101,7 +101,8 @@ class StationDetailViewModelSpec {
         val vm = StationDetailViewModel(
             transit = client(fake),
             favorites = FavoriteRepository(FakeFavoriteDao()),
-            savedStateHandle = SavedStateHandle(mapOf("stopId" to "s1", "routeId" to "r-9")),
+            stopId = StopId("s1"),
+            routeId = RouteId("r-9"),
         )
 
         try {
@@ -125,7 +126,8 @@ class StationDetailViewModelSpec {
         val vm = StationDetailViewModel(
             transit = client(fake),
             favorites = FavoriteRepository(FakeFavoriteDao()),
-            savedStateHandle = SavedStateHandle(mapOf("stopId" to "s1")),
+            stopId = StopId("s1"),
+            routeId = null,
         )
 
         try {

@@ -3,6 +3,7 @@ package io.allbus.core.backend
 import io.allbus.core.model.Arrival
 import io.allbus.core.model.BusOnRoute
 import io.allbus.core.model.Capability
+import io.allbus.core.model.CityInfo
 import io.allbus.core.model.DirectionId
 import io.allbus.core.model.Eta
 import io.allbus.core.model.GeoPoint
@@ -43,6 +44,11 @@ import kotlinx.serialization.json.decodeFromJsonElement
 class ProtocolCodec {
 
     private val json = Json { ignoreUnknownKeys = true }
+
+    private companion object {
+        /** 城市目录上限(docs/multi-backend.md §6.1):超过视为上游设计异常,要求改分页。 */
+        const val MAX_CITIES = 5_000
+    }
 
     fun routeCatalog(raw: JsonObject, pluginId: String): TransitOutcome<List<RouteSummary>> =
         envelope(Capability.ROUTE_CATALOG, pluginId, raw).flatMap { data ->
@@ -104,6 +110,21 @@ class ProtocolCodec {
             decode(Capability.NOTICES, pluginId) {
                 val d = json.decodeFromJsonElement<NoticesData>(data)
                 Page(d.items.map { it.toNotice() }, if (d.hasMore) cursor + 1 else null)
+            }
+        }
+
+    /**
+     * 城市目录(docs/multi-backend.md §6.1):全量一次返回,宿主据 [MAX_CITIES] 拒绝异常大目录。
+     * 目录带 `lat`/`lon` 的项可参与自动选城;缺省则 center=null(只可手选)。
+     */
+    fun cityDirectory(raw: JsonObject, pluginId: String): TransitOutcome<List<CityInfo>> =
+        envelope(Capability.CITY_DIRECTORY, pluginId, raw).flatMap { data ->
+            decode(Capability.CITY_DIRECTORY, pluginId) {
+                val cities = json.decodeFromJsonElement<CityDirectoryData>(data).cities.map { it.toCity() }
+                if (cities.size > MAX_CITIES) {
+                    throw SerializationException("城市目录过大(${cities.size} > $MAX_CITIES),应改分页或检查上游")
+                }
+                cities
             }
         }
 
@@ -240,6 +261,19 @@ internal data class SearchData(val stops: List<StopWire>)
 @Serializable
 internal data class NoticesData(val items: List<NoticeWire>, val hasMore: Boolean)
 
+/** 城市目录信封 data(docs/multi-backend.md §6.1);lat/lon 双缺 → center=null。 */
+@Serializable
+internal data class CityDirectoryData(val cities: List<CityWire>)
+
+@Serializable
+internal data class CityWire(
+    val id: String,
+    val name: String,
+    val region: String? = null,
+    val lat: Double? = null,
+    val lon: Double? = null,
+)
+
 @Serializable
 internal data class NoticeWire(
     val id: String,
@@ -252,6 +286,14 @@ internal data class NoticeWire(
 // ── wire → 领域(file 级私有,避免嵌套类访问外部成员) ────────────────────────────
 
 private fun RouteWire.toSummary() = RouteSummary(RouteId(id), name, longName)
+
+/** 经度/纬度必须成对出现;只给一个视为坏数据(不能拿 0 兜底,否则城市中心跑偏到几内亚湾)。 */
+private fun CityWire.toCity() = CityInfo(
+    id = id,
+    name = name,
+    region = region?.takeIf { it.isNotBlank() },
+    center = if (lat != null && lon != null) GeoPoint(lat, lon) else null,
+)
 
 private fun StopWire.toStop() = StopSummary(StopId(id), name, latLon(lat, lon))
 

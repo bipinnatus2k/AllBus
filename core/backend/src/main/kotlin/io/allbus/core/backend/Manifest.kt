@@ -1,6 +1,7 @@
 package io.allbus.core.backend
 
 import io.allbus.core.model.Capability
+import io.allbus.core.model.GeoBounds
 import kotlinx.serialization.json.JsonObject
 
 /** 后端标识(不透明;原生内置或插件 id)。 */
@@ -16,10 +17,15 @@ value class BackendId(val raw: String) {
 /** 插件引擎类型。 */
 enum class EngineKind { NATIVE, QUICKJS }
 
-/** 后端生效范围(多城市预留)。 */
+/**
+ * 后端生效范围。`city`/`region` 为自称的展示名(不参与解析);
+ * [bounds] 是覆盖路由的**声明**来源(docs/multi-backend.md §6.3),缺省 = 交给
+ * [CoverageReporter] 派生或按 UNKNOWN 处理。GTFS 族禁止声明 `scope`(由静态索引派生)。
+ */
 data class Scope(
     val city: String? = null,
     val region: String? = null,
+    val bounds: GeoBounds? = null,
 )
 
 enum class SettingKind {
@@ -82,6 +88,12 @@ data class BackendManifest(
     val entry: String? = "main.js",
     /** 协议族声明块原文(完整 plugin.json 对象;仅 NATIVE 族填充)。core 不解读,由对应工厂解读。 */
     val declaration: JsonObject? = null,
+    /**
+     * 聚合型后端的城市参数键名(来自 `"city": {"param": "cityId"}`,docs/multi-backend.md §6.2)。
+     * 非空 = 该后端的站点/线路 id 在 [values] 里该键取值下才有意义;null = 单城市后端
+     * (GTFS 族恒为 null)。键必须同时出现在 [settings],由 [PluginManifestParser] 校验。
+     */
+    val cityParam: String? = null,
 ) {
     init {
         require(protocol.substringBefore('/').isNotBlank()) { "protocol 必须形如 \"allbus.transit/1\"" }
@@ -98,6 +110,11 @@ sealed interface BackendState {
         val granted: Set<Capability>,
         /** 运行时准备状态(GTFS 摄入/下载);null = 就绪或不适用。设置页渲染进度卡片。 */
         val preparation: BackendPreparation? = null,
+        /**
+         * 覆盖元数据(docs/multi-backend.md §6.4);null = 无任何信息(UNKNOWN)。
+         * 由注册表采样填入(Negotiation 只做纯静态协商,拿不到后端实例)。
+         */
+        val coverage: BackendCoverage? = null,
     ) : BackendState
 
     data class Disabled(

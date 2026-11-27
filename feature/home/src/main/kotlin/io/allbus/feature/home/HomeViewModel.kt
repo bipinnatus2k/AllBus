@@ -8,12 +8,15 @@ import io.allbus.core.data.HistoryEntry
 import io.allbus.core.data.HistoryRepository
 import io.allbus.core.data.LocationProvider
 import io.allbus.core.data.RowRealtime
+import io.allbus.core.data.SiteId
 import io.allbus.core.data.StopArrivalRow
+import io.allbus.core.data.StopHit
 import io.allbus.core.data.StopRowRef
 import io.allbus.core.data.StopRowState
 import io.allbus.core.data.TransitClient
 import io.allbus.core.data.TransitRowRepository
 import io.allbus.core.data.nearbyStopRowKey
+import io.allbus.core.data.stopNearbyFanout
 import io.allbus.core.model.GeoPoint
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.StopId
@@ -46,6 +49,8 @@ data class NearbyStop(
     val routeCount: Int = 0,
     val routes: List<StopArrivalRow> = emptyList(),
     val loading: Boolean = true,
+    /** 来源站点(docs multi-backend.md §9.1):跳详情/观察实时都要用它定位后端与城市。 */
+    val site: SiteId? = null,
 )
 
 /** 主页预览状态:每个面板固定取 [HOME_PREVIEW_LIMIT] 条,全量由详情页分页承担。 */
@@ -78,21 +83,32 @@ class HomeViewModel(
     private val historyFlow = history.recentBrowsed(HOME_PREVIEW_LIMIT)
     private val favoritesFlow = favorites.favorites(HOME_PREVIEW_LIMIT)
 
-    /** 就近站点候选 = 后端 stop_nearby(定位点、限量,距离升序);未定位/后端不支持 → 空候选回退提示。 */
+    /**
+     * 就近站点候选 = **全部**可查询站点的扇出(docs/multi-backend.md §9.1),按距离全局归并后截断。
+     * 未定位 → 空候选回退提示(不去问各后端要"哪里附近")。
+     * 单路失败不影响其它路;全失败才空候选。
+     */
     private val nearbyPanel: Flow<NearbyPanel> = referencePoint.flatMapLatest { origin ->
         val mode = if (origin != null) NearbyMode.LOCATION else NearbyMode.FALLBACK
         if (origin == null) {
             flowOf(NearbyPanel(mode, emptyList()))
         } else {
-            flow { emit(transit.stopNearby(origin, NEARBY_CANDIDATE_CAP)) }.flatMapLatest { outcome ->
-                val candidates = outcome.getOrNull().orEmpty()
+            flow { emit(transit.stopNearbyFanout(origin, NEARBY_CANDIDATE_CAP)) }.flatMapLatest { fanout ->
+                val candidates = fanout.items
                 if (candidates.isEmpty()) {
                     flowOf(NearbyPanel(mode, emptyList()))
                 } else {
                     combine(
-                        candidates.map { summary ->
-                            rows.stopRow(StopRowRef(nearbyStopRowKey(summary.id), summary.id, summary.name))
-                                .map { it.toNearbyStop(summary, origin) }
+                        candidates.map { hit ->
+                            // 行 key 与池键都带 site:两城的同名站必须分开(docs §9.2/§10.2)
+                            rows.stopRow(
+                                StopRowRef(
+                                    key = nearbyStopRowKey(hit.summary.id, hit.site),
+                                    stopId = hit.summary.id,
+                                    stopName = hit.summary.name,
+                                    site = hit.site,
+                                ),
+                            ).map { it.toNearbyStop(hit, origin) }
                         },
                     ) { stops -> NearbyPanel(mode, stops.toList()) }
                 }
@@ -137,13 +153,14 @@ class HomeViewModel(
     /** 收藏行实时流:参照站到站 / 首条到站。 */
     fun observeFavoriteRowRealtime(entry: FavoriteEntry): Flow<RowRealtime> = rows.favoriteRowRealtime(entry)
 
-    private fun StopRowState.toNearbyStop(candidate: StopSummary, origin: GeoPoint): NearbyStop = NearbyStop(
-        stopId = candidate.id,
+    private fun StopRowState.toNearbyStop(hit: StopHit, origin: GeoPoint): NearbyStop = NearbyStop(
+        stopId = hit.summary.id,
         name = stopName,
-        position = candidate.position,
-        distanceMeters = candidate.position?.let { origin.distanceMetersTo(it) },
-        routeCount = candidate.routeIds.size,
+        position = hit.summary.position,
+        distanceMeters = hit.summary.position?.let { origin.distanceMetersTo(it) },
+        routeCount = hit.summary.routeIds.size,
         routes = routes,
         loading = loading,
+        site = hit.site,
     )
 }

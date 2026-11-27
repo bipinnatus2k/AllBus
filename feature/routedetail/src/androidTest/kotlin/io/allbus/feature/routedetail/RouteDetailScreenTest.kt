@@ -5,7 +5,6 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.lifecycle.SavedStateHandle
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -73,7 +72,7 @@ class RouteDetailScreenTest {
             transit = client(fake),
             history = HistoryRepository(db.searchHistoryDao(), db.browseHistoryDao()),
             favorites = FavoriteRepository(db.favoriteDao()),
-            savedStateHandle = SavedStateHandle(mapOf("routeId" to "1")),
+            routeId = RouteId("1"),
         )
 
         compose.setContent {

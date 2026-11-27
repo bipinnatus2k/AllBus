@@ -1,12 +1,17 @@
 package io.allbus.core.testing
 
 import io.allbus.core.backend.AbstractBackend
+import io.allbus.core.backend.BackendCoverage
 import io.allbus.core.backend.BackendId
 import io.allbus.core.backend.BackendManifest
+import io.allbus.core.backend.CityDirectoryProvider
+import io.allbus.core.backend.CoverageReporter
 import io.allbus.core.backend.EngineKind
 import io.allbus.core.backend.Negotiation
+import io.allbus.core.backend.Scope
 import io.allbus.core.backend.StopArrivalsStreaming
 import io.allbus.core.model.Capability
+import io.allbus.core.model.CityInfo
 import io.allbus.core.model.DirectionId
 import io.allbus.core.model.GeoPoint
 import io.allbus.core.model.Notice
@@ -31,6 +36,8 @@ fun fakeManifest(
     capabilities: Set<Capability>,
     protocol: String = Negotiation.HOST_PROTOCOL,
     engine: EngineKind = EngineKind.NATIVE,
+    scope: Scope = Scope(),
+    cityParam: String? = null,
 ): BackendManifest = BackendManifest(
     id = BackendId(id),
     name = "测试后端",
@@ -38,13 +45,15 @@ fun fakeManifest(
     protocol = protocol,
     engine = engine,
     capabilities = capabilities,
+    scope = scope,
+    cityParam = cityParam,
 )
 
 /**
  * 可编程假后端:未设置 handler 的能力走 AbstractBackend 的 Unsupported 兜底;
  * 各调用计数供断言。快照全离线,JVM 测试零网络。
  */
-class FakeBackend(manifest: BackendManifest) : AbstractBackend(manifest) {
+class FakeBackend(manifest: BackendManifest) : AbstractBackend(manifest), CoverageReporter, CityDirectoryProvider {
     var catalogCalls = 0
     var detailCalls = 0
     var realtimeCalls = 0
@@ -52,6 +61,20 @@ class FakeBackend(manifest: BackendManifest) : AbstractBackend(manifest) {
     var stopSearchCalls = 0
     var nearbyCalls = 0
     var noticesCalls = 0
+    var cityDirectoryCalls = 0
+
+    /** 覆盖元数据:null = 不实现(按无覆盖信息处理)。可直接赋值以驱动路由测试。 */
+    var coverageHandler: BackendCoverage? = null
+
+    override fun coverage(): BackendCoverage? = coverageHandler
+
+    /** 城市目录:默认 Unsupported(等价于未声明能力);声明了能力才有意义。 */
+    var cityDirectoryHandler: suspend () -> TransitOutcome<List<CityInfo>> = {
+        TransitOutcome.Err(io.allbus.core.model.TransitError.Unsupported(Capability.CITY_DIRECTORY))
+    }
+
+    override suspend fun cityDirectory(): TransitOutcome<List<CityInfo>> =
+        cityDirectoryHandler().also { cityDirectoryCalls++ }
 
     var catalogHandler: (String?) -> TransitOutcome<List<RouteSummary>> = {
         TransitOutcome.Err(io.allbus.core.model.TransitError.Unsupported(Capability.ROUTE_CATALOG))

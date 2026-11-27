@@ -14,6 +14,9 @@ class ServiceCalendar private constructor(
     private val orderedIds: List<String>,
 ) {
 
+    /** 稠密索引 → bitset:查询热路径免 List 下标 + String 哈希。 */
+    private val bitsByDenseIdx: Array<LongArray?> = orderedIds.map { windowBits[it] }.toTypedArray()
+
     /** 该服务在 [date] 是否运行;未知服务/窗口外 → false。 */
     fun operates(serviceId: String, date: LocalDate): Boolean {
         val bits = windowBits[serviceId] ?: return false
@@ -22,8 +25,8 @@ class ServiceCalendar private constructor(
 
     /** Int 索引快路径(ingest 分配,见 [indexOf]);未知索引 → false。 */
     fun operates(serviceIdx: Int, date: LocalDate): Boolean {
-        if (serviceIdx < 0 || serviceIdx >= orderedIds.size) return false
-        val bits = windowBits[orderedIds[serviceIdx]] ?: return false
+        if (serviceIdx < 0 || serviceIdx >= bitsByDenseIdx.size) return false
+        val bits = bitsByDenseIdx[serviceIdx] ?: return false
         return operatesBits(bits, date)
     }
 

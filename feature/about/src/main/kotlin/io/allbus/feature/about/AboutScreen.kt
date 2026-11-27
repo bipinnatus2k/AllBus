@@ -70,7 +70,7 @@ fun AboutScreen(
                 Modifier
                     .fillMaxWidth()
                     .padding(top = 12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 AppIcon(
                     modifier = Modifier.size(136.dp),

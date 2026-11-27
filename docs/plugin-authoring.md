@@ -95,8 +95,51 @@ allbus.plugin({
 | stop_search | `{query*}` | `{stops*:[{id*,name*,lat?,lon?}]}` |
 | stop_nearby | `{lat*,lon*,limit?}` | `{stops*:[{id*,name*,lat?,lon?}]}` |
 | notices | `{cursor*,pageSize*}` | `{items*:[{id*,title*,body*,publishedAt?,isPinned?}],hasMore*}` |
+| city_directory | `{}`（**空**） | `{cities*:[{id*,name*,region?,lat?,lon?}]}` |
 
 规则：id 全字符串；时间 ISO-8601（`scheduledAt`/`publishedAt` 带时区偏移；`firstBus`/`lastBus` 为本地时刻 `"HH:mm"`）；枚举封闭小写（`status: moving|at_stop|offline`；`occupancy: empty|few|many|full`）；未知字段忽略、未知枚举值→null；`etaMinutes`（整数分钟）/`scheduledAt`（时刻表）至少其一（`etaText` 可作兜底文案）；数组语义有序（stops 按 seq=下标；arrivals 按到站先后；**stop_nearby 的 stops 按到 `{lat,lon}` 距离升序**，无坐标站点剔除，`limit` 缺省由插件自定）。
+
+### 4.1 聚合型后端：城市目录（`city_directory`）
+
+一个插件服务全国/全省多座城市时（站点与线路 id 只在某城市内唯一），必须声明并实现城市目录——否则用户无从知道该填什么城市 id。设计见 [multi-backend.md](multi-backend.md) §6。
+
+**manifest**：
+
+```json
+{
+  "capabilities": ["route_catalog", "...", "city_directory"],
+  "city": { "param": "cityId" }
+}
+```
+
+- `city.param` 是**选城市用的配置键**，必须同时出现在 `settings` 里（否则 manifest 解析失败）。
+- 宿主据此把该配置项渲染成**城市选择器**（可搜索 + 「自动（跟随定位）」），不再让用户面对裸 id 输入框。
+
+**op 契约**：
+
+- `q` 必须是**空对象**——目录请求**不得依赖 `cityId`**（用户正因为不知道它才需要目录）。
+- `cities[].lat`/`lon` 是该城市中心，**成对给出**才参与自动选城；缺省 = 只能手选（宿主标注"无坐标，无法自动选择"）。只给一个视为无坐标，不拿 0 兜底。
+- 目录上限 5000 项，超过视为上游设计异常（宿主报 Parse）。
+- `region` 用于同名城市消歧，展示为「太平 · 四川省」。
+
+**关键约束：插件不得在模块级持有城市相关状态。** 宿主用**一个 QuickJS runtime 服务全部城市**——切换城市只是改变每次调用注入的 `config`。任何跨调用缓存都必须以 `config[city_param]` 为键，否则跨城市串数据。
+
+```js
+var ops = {
+  city_directory: async function () {
+    var r = await host.http.request({ url: BASE + "/cities", timeoutMs: 10000 });
+    return {
+      cities: JSON.parse(r.body).data.map(function (c) {
+        return { id: String(c.id), name: c.name, region: c.province, lat: c.lat, lon: c.lng };
+      }),
+    };
+  },
+  route_catalog: async function (q, p) {
+    var cityId = p.config.cityId;   // 每次调用现取，勿缓存到模块级
+    // ...
+  },
+};
+```
 
 ## 5. 宿主函数 `host.*`
 

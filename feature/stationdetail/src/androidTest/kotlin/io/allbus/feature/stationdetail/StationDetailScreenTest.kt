@@ -5,7 +5,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.lifecycle.SavedStateHandle
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -69,7 +68,8 @@ class StationDetailScreenTest {
         val vm = StationDetailViewModel(
             transit = client(fake),
             favorites = FavoriteRepository(db.favoriteDao()),
-            savedStateHandle = SavedStateHandle(mapOf("stopId" to "s1")),
+            stopId = StopId("s1"),
+            routeId = null,
         )
 
         compose.setContent {
@@ -91,7 +91,8 @@ class StationDetailScreenTest {
         val vm = StationDetailViewModel(
             transit = client(fake),
             favorites = FavoriteRepository(db.favoriteDao()),
-            savedStateHandle = SavedStateHandle(mapOf("stopId" to "s1")),
+            stopId = StopId("s1"),
+            routeId = null,
         )
 
         compose.setContent {

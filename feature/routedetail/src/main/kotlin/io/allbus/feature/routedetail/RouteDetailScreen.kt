@@ -26,6 +26,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.allbus.core.component.layout.AppScaffold
+import io.allbus.core.data.SiteId
 import io.allbus.core.designsystem.semantic.ErrorState
 import io.allbus.core.designsystem.semantic.RealtimeStateView
 import io.allbus.core.designsystem.semantic.StopTimeline
@@ -72,7 +73,7 @@ private val fetchedAtFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern(
 fun RouteDetailScreen(
     onNavigateStop: (StopId, RouteId) -> Unit,
     onPinToWidget: suspend (StopSummary, String?) -> Boolean,
-    onSaveAlertRule: suspend (StopId, RouteId, Int) -> Unit,
+    onSaveAlertRule: suspend (StopId, RouteId, Int, SiteId?) -> Unit,
     viewModel: RouteDetailViewModel,
     modifier: Modifier = Modifier,
     onNavigateUp: () -> Unit = {},
@@ -129,6 +130,7 @@ fun RouteDetailScreen(
                     onStopClick = onNavigateStop,
                     onPinToWidget = onPinToWidget,
                     onSaveAlertRule = onSaveAlertRule,
+                    site = viewModel.site,
                 )
 
                 null -> Unit
@@ -148,8 +150,9 @@ private fun RouteDetailContent(
     onToggleFavorite: () -> Unit,
     onStopClick: (StopId, RouteId) -> Unit,
     onPinToWidget: suspend (StopSummary, String?) -> Boolean,
-    onSaveAlertRule: suspend (StopId, RouteId, Int) -> Unit,
+    onSaveAlertRule: suspend (StopId, RouteId, Int, SiteId?) -> Unit,
     modifier: Modifier = Modifier,
+    site: SiteId? = null,
 ) {
     val toastState = rememberMochiToastState()
     val scope = rememberCoroutineScope()
@@ -243,7 +246,7 @@ private fun RouteDetailContent(
             stopNames = stopNames,
             onConfirmRule = { stopName, leadMinutes ->
                 val target = direction.stops.firstOrNull { it.name == stopName } ?: direction.stops.first()
-                onSaveAlertRule(target.stopId, detail.route.id, leadMinutes)
+                onSaveAlertRule(target.stopId, detail.route.id, leadMinutes, site)
                 toastState.show(alertSavedText)
             },
             onDismiss = { showAlert = false },

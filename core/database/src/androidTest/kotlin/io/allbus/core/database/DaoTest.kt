@@ -44,7 +44,7 @@ class DaoTest {
         assertEquals(listOf("中心站", "机场", "1路"), dao.recent(10).first().map { it.name })
         assertEquals(listOf("中心站"), dao.recent(1).first().map { it.name })
 
-        dao.deleteByRef("stop", "s1")
+        dao.deleteByRef("stop", "s1", backendId = null, cityId = null)
         assertEquals(listOf("机场", "1路"), dao.recent(10).first().map { it.name })
 
         dao.clear()

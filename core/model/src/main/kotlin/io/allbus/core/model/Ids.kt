@@ -48,6 +48,34 @@ value class VehicleId(val raw: String) {
 
 data class GeoPoint(val lat: Double, val lon: Double)
 
+/**
+ * 地理包围盒(多后端覆盖路由,docs/multi-backend.md §6.3)。
+ * 字段顺序沿用 GeoJSON `[minLon, minLat, maxLon, maxLat]`——**经度在前**,与 [GeoPoint] 相反;
+ * init 显式校验范围与 min≤max,经纬颠倒会在构造时失败而不是静默给出永空/永真的 contains。
+ */
+data class GeoBounds(
+    val minLon: Double,
+    val minLat: Double,
+    val maxLon: Double,
+    val maxLat: Double,
+) {
+    init {
+        require(minLon in -180.0..180.0 && maxLon in -180.0..180.0) { "经度必须在 [-180,180]: $minLon..$maxLon" }
+        require(minLat in -90.0..90.0 && maxLat in -90.0..90.0) { "纬度必须在 [-90,90]: $minLat..$maxLat" }
+        require(minLon <= maxLon) { "minLon 不能大于 maxLon(注意 bounds 经度在前)" }
+        require(minLat <= maxLat) { "minLat 不能大于 maxLat(注意 bounds 经度在前)" }
+    }
+
+    fun contains(point: GeoPoint): Boolean =
+        point.lon in minLon..maxLon && point.lat in minLat..maxLat
+
+    /**
+     * 面积(平方度)。只用于「包含同一点的后端里谁更具体」的排序,不做真实面积换算
+     * (经度收缩不修正——跨中高纬度的相对比较仍是单调的,足够用作优先级)。
+     */
+    val areaDeg2: Double get() = (maxLon - minLon) * (maxLat - minLat)
+}
+
 private const val EARTH_RADIUS_METERS = 6_371_000.0
 
 /** 大圆距离(haversine,米);附近站点排序用。 */

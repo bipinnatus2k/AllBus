@@ -251,7 +251,7 @@ Repository：Search（目录缓存+过滤）/ Stop / Notice（PagingSource 5 行
 | Settings | backends: List<BackendState>/activeId/configs | 启停切换；SAF 安装 .js；SettingSpec 表单校验；提醒规则管理 |
 | About | aboutlibraries | — |
 
-导航类型安全路由（kotlinx-serialization）：`Home / Search / RouteDetail(routeId) / StationDetail(stopId,routeId?) / FavoriteDetail / HistoryDetail / NearbyStopDetail / Notices / Settings / About`。宿主 `AllBusNavHost` 即入口、**不包 Scaffold**：NavHost 全部目的地转场为 `Enter/ExitTransition.None`（2026-11-22 性能排查：共享元素过渡 `SharedTransitionLayout`/`HomePanel.contentKey`/`HomePanel.titleKey`、详情水平滑动、顶栏标题 AnimatedContent、`animateItem`、FloatingTabBar 内联/展开过渡等应用级动画全部移除，恢复前先在无动画基线上定位卡顿来源）；Scaffold 由各屏自持，统一 `ContextualTopAppBar` 仅用于首页/公告/设置/搜索四个 Tab（首页为自带折叠大标题），其余页面（三面板详情/线路/站点/关于）渲染屏内自己的顶栏；浮动底栏由宿主直接 Overlay（自处理导航栏 insets）。详情页仍保留主页预览种子打底（首帧同源同布局，无过渡动画）。文案全资源化（默认 zh-CN + values-en）+ contentDescription + testTag（`search/input`、`route/timeline`、`arrival/badge`、`home/panel-*`、`home/row-*`、`home/nearby-*`…）。
+导航：`MochiNavHost + MochiNavigator`（字符串路由，`AppRoute` 用 kotlinx-serialization 做 JSON 编解码）。根路由承载 4 个 Tab（首页/公告/设置/搜索，不压栈；各 Tab 用 SaveableStateHolder 保存状态，返回键在非首页 Tab 上先回首页），详情页 `push/pop` 走 Mochi 的 iOS 侧推 / 预测性返回转场；`allbus://station/{stopId}?routeId=…` 由 MainActivity 解析并在 `onNewIntent` 续接。每个路由值一份 ViewModelStore（离开返回栈且转场结束后清空），线路/站点详情的路由参数经 Koin `parametersOf` 注入。宿主 `AllBusNavHost` 即入口、**不包 Scaffold**：Scaffold 由各屏自持（首页为自带折叠大标题的 Mochi 骨架，公告/设置/搜索用各屏顶栏），线路/站点/三面板详情/关于也渲染屏内自己的顶栏；浮动玻璃 dock 由宿主持有并 Overlay 在来源层之外（自处理导航栏 insets）。详情页仍保留主页预览种子打底（首帧同源同布局）。文案全资源化（默认 zh-CN + values-en）+ contentDescription + testTag（`search/input`、`route/timeline`、`arrival/badge`、`home/panel-*`、`home/row-*`、`home/nearby-*`…）。
 
 ## 13. TDD 纪律与测试清单
 
@@ -286,6 +286,8 @@ Repository：Search（目录缓存+过滤）/ Stop / Notice（PagingSource 5 行
 ## 15. 明确不做（后续项）
 
 `host.io` 推送与 `host.kv`（minHostApi 2）、WASM 引擎、KMP 迁移、Keystore 加密 SECRET、验证码/OTP 登录、目录服务端分页。（附近站点已于 2026-11-19 落地：粗略定位+回退，见 §12 Home 行。）GTFS 侧后续项（实体映射钩子/混合后端/`host.gtfs.*` 宿主函数，均已有预设计形状）见 [gtfs-native.md](gtfs-native.md) §14。
+
+多城市/多后端（城市目录、覆盖路由、跨后端并发查询与收藏）见 [multi-backend.md](multi-backend.md)——身份单位升级为 `Site=(backendId, cityId?)`，`TransitBackend` 接缝与既有 op 零破坏性变更，新能力以可选接口（`CityDirectoryProvider`/`CoverageReporter`）增量接入。
 
 ## 16. 风险与缓解
 

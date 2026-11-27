@@ -16,6 +16,7 @@ import io.allbus.core.data.HistoryKind
 import io.allbus.core.data.RouteRowRef
 import io.allbus.core.data.RouteRowState
 import io.allbus.core.data.RowRealtime
+import io.allbus.core.data.SiteId
 import io.allbus.core.data.StopArrivalRow
 import io.allbus.core.data.StopRowRef
 import io.allbus.core.data.StopRowState
@@ -53,56 +54,64 @@ sealed interface HomeRow {
 
 /** 条目 → 静态初始行(名字立即可见,不伪造实时信息):首帧即真布局,不用骨架。 */
 fun FavoriteEntry.staticRow(): HomeRow = when (type) {
-    FavoriteKind.ROUTE -> routeStaticRow(favoriteRowKey(type, refId), refId, name, refStopId)
-    FavoriteKind.STOP -> stopStaticRow(favoriteRowKey(type, refId), refId, name)
+    FavoriteKind.ROUTE -> routeStaticRow(favoriteRowKey(type, refId, site), refId, name, refStopId, site)
+    FavoriteKind.STOP -> stopStaticRow(favoriteRowKey(type, refId, site), refId, name, site)
 }
 
 /** 历史条目 → 静态初始行;无 refId(QUERY)无可渲染行。 */
 fun HistoryEntry.staticRow(): HomeRow? {
     val refId = refId ?: return null
     return when (kind) {
-        HistoryKind.ROUTE -> routeStaticRow(historyRowKey(kind, refId), refId, name, refStopId)
-        HistoryKind.STOP -> stopStaticRow(historyRowKey(kind, refId), refId, name)
+        HistoryKind.ROUTE -> routeStaticRow(historyRowKey(kind, refId, site), refId, name, refStopId, site)
+        HistoryKind.STOP -> stopStaticRow(historyRowKey(kind, refId, site), refId, name, site)
         HistoryKind.QUERY -> null
     }
 }
 
-private fun routeStaticRow(key: String, refId: String, name: String, refStopId: StopId?) = HomeRow.Route(
-    RouteRowState(key = key, routeId = RouteId(refId), routeName = name, refStopId = refStopId),
+private fun routeStaticRow(
+    key: String,
+    refId: String,
+    name: String,
+    refStopId: StopId?,
+    site: SiteId?,
+) = HomeRow.Route(
+    RouteRowState(key = key, routeId = RouteId(refId), routeName = name, refStopId = refStopId, site = site),
 )
 
-private fun stopStaticRow(key: String, refId: String, name: String) = HomeRow.Stop(
-    StopRowState(key = key, stopId = StopId(refId), stopName = name),
+private fun stopStaticRow(key: String, refId: String, name: String, site: SiteId?) = HomeRow.Stop(
+    StopRowState(key = key, stopId = StopId(refId), stopName = name, site = site),
 )
 
 private fun HistoryEntry.toRouteRef(refId: String): RouteRowRef = RouteRowRef(
-    key = historyRowKey(kind, refId),
+    key = historyRowKey(kind, refId, site),
     routeId = RouteId(refId),
     routeName = name,
     refStopId = refStopId,
     refDirectionId = refDirectionId,
+    site = site,
 )
 
 private fun HistoryEntry.toStopRef(refId: String): StopRowRef =
-    StopRowRef(historyRowKey(kind, refId), StopId(refId), name)
+    StopRowRef(historyRowKey(kind, refId, site), StopId(refId), name, site)
 
 private fun FavoriteEntry.toRouteRef(): RouteRowRef = RouteRowRef(
-    key = favoriteRowKey(type, refId),
+    key = favoriteRowKey(type, refId, site),
     routeId = RouteId(refId),
     routeName = name,
     refStopId = refStopId,
     refDirectionId = refDirectionId,
+    site = site,
 )
 
 private fun FavoriteEntry.toStopRef(): StopRowRef =
-    StopRowRef(favoriteRowKey(type, refId), StopId(refId), name)
+    StopRowRef(favoriteRowKey(type, refId, site), StopId(refId), name, site)
 
 /** 历史条目 → 行静态流(线路条目:详情 补齐 方向/首末班/参照站名;站点条目:静态即条目本身;QUERY 无行)。 */
 fun TransitRowRepository.historyRowStatic(entry: HistoryEntry): Flow<HomeRow>? {
     val refId = entry.refId ?: return null
     return when (entry.kind) {
         HistoryKind.ROUTE -> routeRowStatic(entry.toRouteRef(refId)).map { HomeRow.Route(it) }
-        HistoryKind.STOP -> flowOf(stopStaticRow(historyRowKey(entry.kind, refId), refId, entry.name))
+        HistoryKind.STOP -> flowOf(stopStaticRow(historyRowKey(entry.kind, refId, entry.site), refId, entry.name, entry.site))
         HistoryKind.QUERY -> null
     }
 }
@@ -120,7 +129,9 @@ fun TransitRowRepository.historyRowRealtime(entry: HistoryEntry): Flow<RowRealti
 /** 收藏条目 → 行静态流(线路条目:详情补齐方向/首末班/参照站名;站点条目:静态即条目本身)。 */
 fun TransitRowRepository.favoriteRowStatic(entry: FavoriteEntry): Flow<HomeRow> = when (entry.type) {
     FavoriteKind.ROUTE -> routeRowStatic(entry.toRouteRef()).map { HomeRow.Route(it) }
-    FavoriteKind.STOP -> flowOf(stopStaticRow(favoriteRowKey(entry.type, entry.refId), entry.refId, entry.name))
+    FavoriteKind.STOP -> flowOf(
+        stopStaticRow(favoriteRowKey(entry.type, entry.refId, entry.site), entry.refId, entry.name, entry.site),
+    )
 }
 
 /** 收藏条目 → 行实时流(线路=参照站到站;站点=首条到站)。 */
@@ -135,6 +146,8 @@ data class AlertTarget(
     val routeName: String,
     val stops: List<StopOnRoute>,
     val defaultStop: StopOnRoute,
+    /** 该线路所属站点(docs/multi-backend.md §10.1):提醒规则按站点观测,跨站同 id 不会串。 */
+    val site: SiteId? = null,
 ) {
     /** 弹层打开期间反复读取,构造时一次成形,避免每次组合重新 map。 */
     val stopNames: List<String> = stops.map { it.name }
@@ -198,13 +211,25 @@ fun RouteRowState.alertTarget(): AlertTarget? {
         ?: refStopId?.let { id -> StopOnRoute(id, refStopName.orEmpty(), 0) }
         ?: return null
     val candidates = stops.ifEmpty { listOf(default) }
-    return AlertTarget(routeId = routeId, routeName = routeName, stops = candidates, defaultStop = default)
+    return AlertTarget(
+        routeId = routeId,
+        routeName = routeName,
+        stops = candidates,
+        defaultStop = default,
+        site = site,
+    )
 }
 
 /** 附近线路行 → 提醒弹层目标(该行的站就是当前站点)。 */
 fun StopRowState.alertTarget(route: StopArrivalRow): AlertTarget {
     val stop = StopOnRoute(stopId = stopId, name = stopName, seq = 0)
-    return AlertTarget(routeId = route.routeId, routeName = route.routeName, stops = listOf(stop), defaultStop = stop)
+    return AlertTarget(
+        routeId = route.routeId,
+        routeName = route.routeName,
+        stops = listOf(stop),
+        defaultStop = stop,
+        site = site,
+    )
 }
 
 /**
@@ -215,7 +240,7 @@ fun StopRowState.alertTarget(route: StopArrivalRow): AlertTarget {
  */
 @Composable
 fun HomeRowListItem(
-    row: HomeRow?,
+    row: HomeRow,
     realtimeFlow: Flow<RowRealtime>,
     showClockButton: Boolean,
     modifier: Modifier = Modifier,
@@ -223,7 +248,6 @@ fun HomeRowListItem(
     onClickStop: () -> Unit = {},
     onClickClock: (AlertTarget) -> Unit = {},
 ) = when (row) {
-    null -> RouteListItemPlaceholder(modifier)
     is HomeRow.Route -> RouteRowItem(
         row = row.state,
         realtimeFlow = realtimeFlow,

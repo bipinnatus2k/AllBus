@@ -2,6 +2,7 @@ package io.allbus.feature.search
 
 import androidx.lifecycle.viewModelScope
 import app.cash.turbine.test
+import io.allbus.core.backend.BackendId
 import io.allbus.core.backend.CapabilityResolver
 import io.allbus.core.backend.RouteDetailCache
 import io.allbus.core.backend.TransitBackend
@@ -11,6 +12,7 @@ import io.allbus.core.data.HistoryRepository
 import io.allbus.core.data.PollEngine
 import io.allbus.core.data.RealtimeOrchestrator
 import io.allbus.core.data.SearchRepository
+import io.allbus.core.data.SiteId
 import io.allbus.core.data.TransitClient
 import io.allbus.core.database.testing.FakeBrowseHistoryDao
 import io.allbus.core.database.testing.FakeSearchHistoryDao
@@ -43,6 +45,9 @@ import org.junit.Test
 class SearchViewModelSpec {
 
     private val dispatcher = StandardTestDispatcher()
+
+    /** 单城市测试站点(P2:搜索结果与导航都带 site)。 */
+    private val site = SiteId(BackendId("fake.backend"))
 
     @Before
     fun setUp() = Dispatchers.setMain(dispatcher)
@@ -97,8 +102,8 @@ class SearchViewModelSpec {
         val route = routeSummary("7", "7路")
 
         vm.events.test {
-            vm.onRouteSelected(route)
-            assertEquals(SearchEvent.NavigateRoute(route), awaitItem())
+            vm.onRouteSelected(site, route)
+            assertEquals(SearchEvent.NavigateRoute(site, route), awaitItem())
             cancelAndIgnoreRemainingEvents()
         }
         advanceUntilIdle()
@@ -118,8 +123,8 @@ class SearchViewModelSpec {
         val stop = StopSummary(io.allbus.core.model.StopId("s-7"), "中心站")
 
         vm.events.test {
-            vm.onStopSelected(stop)
-            assertEquals(SearchEvent.NavigateStop(stop), awaitItem())
+            vm.onStopSelected(site, stop)
+            assertEquals(SearchEvent.NavigateStop(site, stop), awaitItem())
             cancelAndIgnoreRemainingEvents()
         }
         advanceUntilIdle()

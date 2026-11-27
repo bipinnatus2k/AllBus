@@ -48,6 +48,8 @@ include(":plugins:reference")
 include(":plugins:demo")
 // GTFS 原生协议族示例:纯声明式 plugin.json,无 JS(docs/gtfs-native.md §5)
 include(":plugins:gtfs-elk")
+// 车来了(chelaile)全国公交实时:本地真机测试用 JS 插件(不入库,见 .git/info/exclude)
+include(":plugins:chelaile")
 
 // ── feature ──
 include(":feature:search")

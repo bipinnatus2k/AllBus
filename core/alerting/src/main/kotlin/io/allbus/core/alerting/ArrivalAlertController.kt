@@ -1,6 +1,8 @@
 package io.allbus.core.alerting
 
+import io.allbus.core.data.StopRef
 import io.allbus.core.data.TransitClient
+import io.allbus.core.data.observeStopArrivals
 import io.allbus.core.database.AlertRuleEntity
 import io.allbus.core.model.Eta
 import io.allbus.core.model.Realtime
@@ -87,7 +89,12 @@ class ArrivalAlertController(private val transit: TransitClient) {
     ): Flow<AlertObservation> {
         val stopId = io.allbus.core.model.StopId(rule.stopId)
         val routeId = rule.routeId?.let { io.allbus.core.model.RouteId(it) }
-        return transit.observeStopArrivals(stopId, routeId).mapNotNull { realtime ->
+        // 规则自带站点(docs/multi-backend.md §10.1):跨后端/跨城市的同 id 站不会观测错。
+        // 旧规则(两列为 NULL)→ site=null → 主站点兜底,不违反不变量 A。
+        val site = io.allbus.core.data.SiteId.of(rule.backendId, rule.cityId)
+        val arrivals = site?.let { transit.observeStopArrivals(StopRef(it, stopId), routeId) }
+            ?: transit.observeStopArrivals(stopId, routeId)
+        return arrivals.mapNotNull { realtime ->
             observationFor(rule, armedVehicleId, realtime)
         }
     }

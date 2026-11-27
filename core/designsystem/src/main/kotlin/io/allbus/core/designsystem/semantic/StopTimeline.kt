@@ -160,10 +160,13 @@ fun StopTimeline(
         scroll.animateScrollTo(target.coerceIn(0, maxScroll))
     }
 
-    val vehicles = realtimeViews.firstOrNull()?.buses.orEmpty().distinctBy { it.vehicleId }
-    val nearestVehicleId = vehicles
-        .minByOrNull { abs(it.atStopSeq - selected.seq) }
-        ?.vehicleId
+    // 车辆列表/最近车只在实时快照或选中站变化时重算(rolling 尺寸/快照逐帧读也不再重复分拣)
+    val vehicles = remember(realtimeViews) {
+        realtimeViews.firstOrNull()?.buses.orEmpty().distinctBy { it.vehicleId }
+    }
+    val nearestVehicleId = remember(vehicles, selected.seq) {
+        vehicles.minByOrNull { abs(it.atStopSeq - selected.seq) }?.vehicleId
+    }
 
     Box(
         modifier = modifier

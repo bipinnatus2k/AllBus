@@ -11,7 +11,8 @@ class CapabilitySpec {
         assertEquals("route_catalog", Capability.ROUTE_CATALOG.wireName)
         assertEquals("stop_arrivals", Capability.STOP_ARRIVALS.wireName)
         assertEquals("stop_nearby", Capability.STOP_NEARBY.wireName)
-        assertEquals(7, Capability.entries.size)
+        assertEquals("city_directory", Capability.CITY_DIRECTORY.wireName)
+        assertEquals(8, Capability.entries.size)
     }
 
     @Test

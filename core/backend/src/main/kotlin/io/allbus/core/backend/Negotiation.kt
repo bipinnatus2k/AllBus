@@ -27,6 +27,7 @@ object Negotiation {
         manifest: BackendManifest,
         hostCaps: Set<Capability> = Capability.entries.toSet(),
         preparation: BackendPreparation? = null,
+        coverage: BackendCoverage? = null,
     ): BackendState {
         val family = manifest.protocol.substringBefore('/')
         val major = manifest.protocol.substringAfterLast('/')
@@ -55,6 +56,6 @@ object Negotiation {
         if (granted.isEmpty() && !nativeDerivesCaps) {
             return BackendState.Disabled(manifest.id, "无可用能力(manifest 声明: ${manifest.capabilities})")
         }
-        return BackendState.Active(manifest.copy(capabilities = granted), granted, preparation)
+        return BackendState.Active(manifest.copy(capabilities = granted), granted, preparation, coverage)
     }
 }

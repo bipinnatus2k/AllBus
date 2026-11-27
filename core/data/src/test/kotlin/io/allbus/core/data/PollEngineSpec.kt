@@ -24,13 +24,14 @@ class PollEngineSpec {
 
     private val clock = FakeClock()
     private val engine = PollEngine(clock)
-    private val key = PollKey.Arrivals(StopId("s-1"))
+    private val site = SiteId(io.allbus.core.backend.BackendId("poll.test"))
+    private val key = PollKey.Arrivals(site, StopId("s-1"))
     private val policy = RefreshPolicy(intervalMs = 10_000, initialBackoffMs = 30_000, jitterMs = 0)
 
     @Test
     fun `PollKey用结构化相等_不透明id含分隔符不碰撞`() {
-        val a = PollKey.Arrivals(StopId("a:b"), RouteId("c"))
-        val b = PollKey.Arrivals(StopId("a"), RouteId("b:c"))
+        val a = PollKey.Arrivals(site, StopId("a:b"), RouteId("c"))
+        val b = PollKey.Arrivals(site, StopId("a"), RouteId("b:c"))
         assertNotEquals(a, b)
     }
 
@@ -275,7 +276,7 @@ class PollEngineSpec {
     @Test
     fun `取数并发受闸门限制_慢取数时后到者排队不齐射`() = runTest {
         val gated = PollEngine(clock, maxConcurrentFetches = 1)
-        val otherKey = PollKey.Arrivals(StopId("s-2"))
+        val otherKey = PollKey.Arrivals(site, StopId("s-2"))
         val starts = mutableListOf<Long>()
         val completes = mutableListOf<Long>()
         val jobA = launch {

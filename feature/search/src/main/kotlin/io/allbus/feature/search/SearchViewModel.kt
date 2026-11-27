@@ -2,9 +2,11 @@ package io.allbus.feature.search
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.allbus.core.data.Fanout
 import io.allbus.core.data.HistoryEntry
 import io.allbus.core.data.HistoryRepository
 import io.allbus.core.data.SearchRepository
+import io.allbus.core.data.SiteId
 import io.allbus.core.model.RouteSummary
 import io.allbus.core.model.StopSummary
 import io.allbus.core.model.TransitError
@@ -25,9 +27,27 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+/**
+ * 搜索结果项:携带**来源站点**(docs/multi-backend.md §9.1)。
+ * 跳详情时用 site 定位后端/城市,否则只能落到主站点、跳错后端。
+ */
 sealed interface SearchResultItem {
-    data class Route(val summary: RouteSummary) : SearchResultItem
-    data class Stop(val summary: StopSummary) : SearchResultItem
+    val site: SiteId
+
+    /** 来源的展示名(后端名 / 城市名),仅在多来源时由 UI 显示。 */
+    val sourceLabel: String?
+
+    data class Route(
+        override val site: SiteId,
+        val summary: RouteSummary,
+        override val sourceLabel: String? = null,
+    ) : SearchResultItem
+
+    data class Stop(
+        override val site: SiteId,
+        val summary: StopSummary,
+        override val sourceLabel: String? = null,
+    ) : SearchResultItem
 }
 
 /** 搜索屏状态(docs/architecture.md §12)。 */
@@ -37,11 +57,15 @@ data class SearchUiState(
     val history: List<HistoryEntry> = emptyList(),
     val searching: Boolean = false,
     val error: TransitError? = null,
+    /** 多于一个站点贡献了结果时才为 true:UI 据此显示来源标签。 */
+    val multiSource: Boolean = false,
+    /** 部分站点失败:结果仍可用,给一条轻提示而不是整屏错误。 */
+    val partialFailure: Boolean = false,
 )
 
 sealed interface SearchEvent {
-    data class NavigateRoute(val route: RouteSummary) : SearchEvent
-    data class NavigateStop(val stop: StopSummary) : SearchEvent
+    data class NavigateRoute(val site: SiteId, val route: RouteSummary) : SearchEvent
+    data class NavigateStop(val site: SiteId, val stop: StopSummary) : SearchEvent
 }
 
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
@@ -64,28 +88,38 @@ class SearchViewModel(
                     emit(SearchUiState(query = q))
                 } else {
                     emit(SearchUiState(query = q, searching = true))
-                    val (routeOutcome, stopOutcome) = coroutineScope {
+                    val (routeFanout, stopFanout) = coroutineScope {
                         val routes = async { search.searchRoutes(q) }
                         val stops = async { search.searchStops(q) }
                         routes.await() to stops.await()
                     }
-                    if (routeOutcome.getOrNull() != null || stopOutcome.getOrNull() != null) {
+                    if (routeFanout.items.isNotEmpty() || stopFanout.items.isNotEmpty()) {
                         history.recordSearchQuery(q.trim())
                     }
+                    val labels = search.sourceLabels(
+                        (routeFanout.items.map { it.site } + stopFanout.items.map { it.site }).toSet(),
+                    )
                     val items = buildList {
-                        routeOutcome.getOrNull().orEmpty().forEach { add(SearchResultItem.Route(it)) }
-                        stopOutcome.getOrNull().orEmpty().forEach { add(SearchResultItem.Stop(it)) }
+                        // 顺序即扇出排序:命中覆盖的站点在前(docs §9.1)
+                        routeFanout.items.forEach { hit ->
+                            add(SearchResultItem.Route(hit.site, hit.summary, labels[hit.site]))
+                        }
+                        stopFanout.items.forEach { hit ->
+                            add(SearchResultItem.Stop(hit.site, hit.summary, labels[hit.site]))
+                        }
                     }
-                    val error = when {
-                        items.isNotEmpty() -> null
-                        else -> routeOutcome.errorOrNull() ?: stopOutcome.errorOrNull()
-                    }
+                    val all = routeFanout.items.size + stopFanout.items.size
                     emit(
                         SearchUiState(
                             query = q,
                             results = items,
                             searching = false,
-                            error = error,
+                            // 有结果时即便部分站点失败也不报错(部分失败只作轻提示)
+                            error = (routeFanout.errorOrNull() ?: stopFanout.errorOrNull())
+                                ?.takeIf { all == 0 },
+                            multiSource = labels.size > 1,
+                            partialFailure = all > 0 &&
+                                (routeFanout.partiallyFailed || stopFanout.partiallyFailed),
                         ),
                     )
                 }
@@ -107,14 +141,35 @@ class SearchViewModel(
         queryInput.value = value
     }
 
-    fun onRouteSelected(route: RouteSummary) {
-        viewModelScope.launch { history.recordSearchRoute(route) }
-        event.tryEmit(SearchEvent.NavigateRoute(route))
+    /** 选中线路:带上来源站点,详情页据此定位后端/城市。 */
+    fun onRouteSelected(site: SiteId, route: RouteSummary) {
+        viewModelScope.launch { history.recordSearchRoute(route, site) }
+        event.tryEmit(SearchEvent.NavigateRoute(site, route))
     }
 
-    fun onStopSelected(stop: StopSummary) {
-        viewModelScope.launch { history.recordSearchStop(stop) }
-        event.tryEmit(SearchEvent.NavigateStop(stop))
+    fun onStopSelected(site: SiteId, stop: StopSummary) {
+        viewModelScope.launch { history.recordSearchStop(stop, site) }
+        event.tryEmit(SearchEvent.NavigateStop(site, stop))
+    }
+
+    /**
+     * 搜索历史条目 → 线路。条目自带 site(P3 起持久化);旧行 site=null 时落到主站点。
+     * 这不违反不变量 A:仍是"显式引用解析",只是引用缺少站点时用主站点兜底。
+     */
+    fun onHistoryRouteSelected(route: RouteSummary, site: SiteId? = null) {
+        viewModelScope.launch {
+            val resolved = site ?: search.primarySite()
+            history.recordSearchRoute(route, resolved)
+            if (resolved != null) event.tryEmit(SearchEvent.NavigateRoute(resolved, route))
+        }
+    }
+
+    fun onHistoryStopSelected(stop: StopSummary, site: SiteId? = null) {
+        viewModelScope.launch {
+            val resolved = site ?: search.primarySite()
+            history.recordSearchStop(stop, resolved)
+            if (resolved != null) event.tryEmit(SearchEvent.NavigateStop(resolved, stop))
+        }
     }
 
     fun deleteHistory(entry: HistoryEntry) {

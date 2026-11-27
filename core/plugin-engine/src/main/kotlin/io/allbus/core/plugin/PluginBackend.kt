@@ -1,12 +1,16 @@
 package io.allbus.core.plugin
 
 import io.allbus.core.backend.BackendManifest
+import io.allbus.core.backend.CITY_AUTO
+import io.allbus.core.backend.CityDirectoryProvider
+import io.allbus.core.backend.CityScopedBackend
 import io.allbus.core.backend.LoadedPlugin
 import io.allbus.core.backend.Negotiation
 import io.allbus.core.backend.ProtocolCodec
 import io.allbus.core.backend.ProviderConfig
 import io.allbus.core.backend.TransitBackend
 import io.allbus.core.model.Capability
+import io.allbus.core.model.CityInfo
 import io.allbus.core.model.DirectionId
 import io.allbus.core.model.GeoPoint
 import io.allbus.core.model.Notice
@@ -33,7 +37,7 @@ class PluginBackend(
     override val manifest: BackendManifest,
     private val codec: ProtocolCodec,
     private val config: ProviderConfig,
-) : TransitBackend {
+) : TransitBackend, CityDirectoryProvider, CityScopedBackend {
 
     private val pluginId: String = manifest.id.raw
 
@@ -46,6 +50,18 @@ class PluginBackend(
         }
         return plugin.call(op.wireName, params)
     }
+
+    /**
+     * 同一 runtime 的配置视图(docs/multi-backend.md §7.1):聚合型后端切城市 = 覆盖
+     * [BackendManifest.cityParam] 那一个键,插件代码零改动(config 本就逐调用进信封)。
+     * 无状态、廉价,可按需派生;插件须不在模块级持有城市相关状态(plugin-authoring.md §4.1)。
+     */
+    override fun withConfig(overrides: Map<String, String>): PluginBackend =
+        PluginBackend(plugin, manifest, codec, config.withOverrides(overrides))
+
+    /** 城市目录(docs/multi-backend.md §6.1):q 恒为空——目录请求不得依赖 cityId。 */
+    override suspend fun cityDirectory(): TransitOutcome<List<CityInfo>> =
+        codec.cityDirectory(call(Capability.CITY_DIRECTORY, JsonObject(emptyMap())), pluginId)
 
     override suspend fun routeCatalog(query: String?): TransitOutcome<List<RouteSummary>> {
         val raw = call(Capability.ROUTE_CATALOG, buildJsonObject { query?.let { put("query", it) } })
@@ -121,8 +137,18 @@ class PluginBackend(
 /**
  * 插件可见配置 = 明文 values + PASSWORD(登录类插件需要原值)。
  * SECRET(hmac 等宿主密钥)只经 host.crypto 按名解析,绝不进入 JS;日志侧不得打印 config。
+ *
+ * [CITY_AUTO] 哨兵在此剥除(docs/multi-backend.md §7.2):它只属于宿主,物化成具体城市 id 之前
+ * 不得以任何形式进入插件——否则插件会把 `"@auto"` 当城市 id 发给上游。剥除后回到"未配置"语义,
+ * 插件按自身缺省处理(与实际选城由宿主在物化 site 时完成)。
  */
 private fun ProviderConfig.configAsJson(): JsonObject = buildJsonObject {
-    values.forEach { (k, v) -> put(k, v) }
-    configSecrets.forEach { (k, v) -> put(k, v) }
+    values.forEach { (k, v) -> if (v != CITY_AUTO) put(k, v) }
+    configSecrets.forEach { (k, v) -> if (v != CITY_AUTO) put(k, v) }
 }
+
+/** 覆盖指定键(切城市用);不改 SECRET——那些永进 JS 堆,插件按名经 host.crypto 解析。 */
+private fun ProviderConfig.withOverrides(overrides: Map<String, String>): ProviderConfig = copy(
+    values = values + overrides.filterKeys { it !in secrets },
+    configSecrets = configSecrets + overrides.filterKeys { it in configSecrets },
+)

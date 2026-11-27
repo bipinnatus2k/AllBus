@@ -194,4 +194,129 @@ class PluginManifestParserSpec {
         val m = parser.parse(kotlinx.serialization.json.JsonObject(base)).getOrNull()!!
         assertEquals(1, m.capabilities.size)
     }
+
+    // ── scope / city(docs/multi-backend.md §6.2/§6.3) ──
+
+    @Test
+    fun `scope_bounds数组写法_经纬度按GeoJSON顺序`() {
+        val base = validManifestJson().toMutableMap()
+        base["scope"] = buildJsonObject {
+            put("city", "埃乌克")
+            put("region", "瓦尔米亚-马祖里")
+            put(
+                "bounds",
+                buildJsonArray {
+                    add(JsonPrimitive(22.30))
+                    add(JsonPrimitive(53.78))
+                    add(JsonPrimitive(22.42))
+                    add(JsonPrimitive(53.86))
+                },
+            )
+        }
+        val scope = parser.parse(kotlinx.serialization.json.JsonObject(base)).getOrNull()!!.scope
+        assertEquals("埃乌克", scope.city)
+        assertEquals("瓦尔米亚-马祖里", scope.region)
+        val bounds = scope.bounds!!
+        assertEquals(22.30, bounds.minLon, 1e-9)
+        assertEquals(53.78, bounds.minLat, 1e-9)
+        assertTrue(bounds.contains(io.allbus.core.model.GeoPoint(53.82, 22.36)))
+    }
+
+    @Test
+    fun `scope_bounds对象写法_等价于数组`() {
+        val base = validManifestJson().toMutableMap()
+        base["scope"] = buildJsonObject {
+            put(
+                "bounds",
+                buildJsonObject {
+                    put("minLon", 22.30)
+                    put("minLat", 53.78)
+                    put("maxLon", 22.42)
+                    put("maxLat", 53.86)
+                },
+            )
+        }
+        val bounds = parser.parse(kotlinx.serialization.json.JsonObject(base)).getOrNull()!!.scope.bounds!!
+        assertEquals(22.42, bounds.maxLon, 1e-9)
+        assertEquals(53.86, bounds.maxLat, 1e-9)
+    }
+
+    @Test
+    fun `scope_bounds经纬颠倒_解析失败`() {
+        val base = validManifestJson().toMutableMap()
+        // 把 (lat, lon) 顺序写进 bounds → 纬度 121 越界
+        base["scope"] = buildJsonObject {
+            put(
+                "bounds",
+                buildJsonArray {
+                    add(JsonPrimitive(31.23))
+                    add(JsonPrimitive(121.47))
+                    add(JsonPrimitive(31.24))
+                    add(JsonPrimitive(121.48))
+                },
+            )
+        }
+        assertTrue(
+            parser.parse(kotlinx.serialization.json.JsonObject(base)).errorOrNull()
+                is io.allbus.core.model.TransitError.Parse,
+        )
+    }
+
+    @Test
+    fun `scope_bounds缺字段或非四元_解析失败`() {
+        val wrongSize = validManifestJson().toMutableMap()
+        wrongSize["scope"] = buildJsonObject {
+            put(
+                "bounds",
+                buildJsonArray {
+                    add(JsonPrimitive(22.30))
+                    add(JsonPrimitive(53.78))
+                },
+            )
+        }
+        assertTrue(parser.parse(kotlinx.serialization.json.JsonObject(wrongSize)).errorOrNull() != null)
+
+        val missingKey = validManifestJson().toMutableMap()
+        missingKey["scope"] = buildJsonObject {
+            put(
+                "bounds",
+                buildJsonObject {
+                    put("minLon", 22.30)
+                    put("minLat", 53.78)
+                    put("maxLon", 22.42)
+                },
+            )
+        }
+        assertTrue(parser.parse(kotlinx.serialization.json.JsonObject(missingKey)).errorOrNull() != null)
+    }
+
+    @Test
+    fun `scope缺省_为空Scope`() {
+        val m = parser.parse(validManifestJson()).getOrNull()!!
+        assertEquals(null, m.scope.city)
+        assertEquals(null, m.scope.bounds)
+    }
+
+    @Test
+    fun `city块_param指向settings键_解析成功`() {
+        val base = validManifestJson().toMutableMap()
+        base["city"] = buildJsonObject { put("param", "endpoint") }
+        val m = parser.parse(kotlinx.serialization.json.JsonObject(base)).getOrNull()!!
+        assertEquals("endpoint", m.cityParam)
+    }
+
+    @Test
+    fun `city块_param不在settings_解析失败`() {
+        val base = validManifestJson().toMutableMap()
+        base["city"] = buildJsonObject { put("param", "cityId") }
+        assertTrue(
+            parser.parse(kotlinx.serialization.json.JsonObject(base)).errorOrNull()
+                is io.allbus.core.model.TransitError.Parse,
+        )
+    }
+
+    @Test
+    fun `city块缺省_cityParam为null`() {
+        assertEquals(null, parser.parse(validManifestJson()).getOrNull()!!.cityParam)
+    }
 }

@@ -26,8 +26,11 @@ class FakeSearchHistoryDao : SearchHistoryDao {
         state.value = items.toList()
     }
 
-    override suspend fun deleteByRef(kind: String, refId: String?) {
-        items.removeAll { it.kind == kind && it.refId == refId }
+    override suspend fun deleteByRef(kind: String, refId: String?, backendId: String?, cityId: String?) {
+        items.removeAll {
+            it.kind == kind && it.refId == refId &&
+                it.backendId == backendId && it.cityId == cityId
+        }
         state.value = items.toList()
     }
 
@@ -62,8 +65,11 @@ class FakeBrowseHistoryDao : BrowseHistoryDao {
         state.value = items.toList()
     }
 
-    override suspend fun deleteByRef(kind: String, refId: String) {
-        items.removeAll { it.kind == kind && it.refId == refId }
+    override suspend fun deleteByRef(kind: String, refId: String, backendId: String?, cityId: String?) {
+        items.removeAll {
+            it.kind == kind && it.refId == refId &&
+                it.backendId == backendId && it.cityId == cityId
+        }
         state.value = items.toList()
     }
 

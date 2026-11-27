@@ -47,10 +47,11 @@ class RealtimeOrchestrator(
     @OptIn(ExperimentalCoroutinesApi::class)
     fun stopArrivals(
         backend: TransitBackend,
+        site: SiteId,
         query: StopArrivalsQuery,
         policy: RefreshPolicy,
     ): Flow<Realtime<StopArrivals>> {
-        val key = PollKey.Arrivals(query.stopId, query.routeId)
+        val key = PollKey.Arrivals(site, query.stopId, query.routeId)
         if (backend is StopArrivalsStreaming) {
             return streamRefresh
                 .filter { it == key }
@@ -65,11 +66,12 @@ class RealtimeOrchestrator(
     @OptIn(ExperimentalCoroutinesApi::class)
     fun routeRealtime(
         backend: TransitBackend,
+        site: SiteId,
         routeId: RouteId,
         directionId: DirectionId,
         policy: RefreshPolicy,
     ): Flow<Realtime<RouteRealtime>> {
-        val key = PollKey.Realtime(routeId, directionId)
+        val key = PollKey.Realtime(site, routeId, directionId)
         if (backend is RouteRealtimeStreaming) {
             return streamRefresh
                 .filter { it == key }

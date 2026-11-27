@@ -14,6 +14,9 @@ internal object SnapshotCodec {
 
     private const val MAGIC = 0x4147534E // "AGSN"
     private const val VERSION = 1
+    private const val HEADER_PAYLOAD_OFFSET = 8L // magic + version
+    private const val WRITE_BUFFER_BYTES = 64 * 1024
+    private const val MAX_SNAPSHOT_BYTES = 256 * 1024 * 1024
 
     fun write(index: GtfsStaticIndex, out: DataOutput) {
         // 外壳:magic + version + payload 长度 + CRC32(校验和,docs §7)
@@ -28,6 +31,28 @@ internal object SnapshotCodec {
         out.writeInt(bytes.size)
         out.writeInt(crc.value.toInt())
         out.write(bytes)
+    }
+
+    /**
+     * 流式写快照(生产路径):先占位 16 字节外壳,正文直接写盘并同步累计长度/CRC,
+     * 最后回填头部 —— 不再把整份索引(可达数十 MB)复制进 ByteArrayOutputStream。
+     */
+    fun write(index: GtfsStaticIndex, file: java.io.File) {
+        java.io.RandomAccessFile(file, "rw").use { raf ->
+            raf.setLength(0)
+            raf.writeInt(MAGIC)
+            raf.writeInt(VERSION)
+            raf.writeInt(0) // payload 长度占位
+            raf.writeInt(0) // CRC 占位
+            val counting = CountingOutputStream(RandomAccessOutputStream(raf))
+            val checked = java.util.zip.CheckedOutputStream(counting, java.util.zip.CRC32())
+            val data = java.io.DataOutputStream(java.io.BufferedOutputStream(checked, WRITE_BUFFER_BYTES))
+            writeBody(index, data)
+            data.flush()
+            raf.seek(HEADER_PAYLOAD_OFFSET)
+            raf.writeInt(counting.count.toInt())
+            raf.writeInt(checked.checksum.value.toInt())
+        }
     }
 
     private fun writeBody(index: GtfsStaticIndex, out: DataOutput) {
@@ -117,6 +142,9 @@ internal object SnapshotCodec {
         if (version != VERSION) throw IllegalArgumentException("快照版本 $version 不受支持(宿主: $VERSION),将从静态包重摄入")
         // 外壳:长度 + CRC32 校验(损坏 → 从静态包重摄入)
         val size = input.readInt()
+        if (size < 0 || size > MAX_SNAPSHOT_BYTES) {
+            throw IllegalArgumentException("快照长度非法($size),将从静态包重摄入")
+        }
         val expectedCrc = input.readInt().toLong() and 0xFFFFFFFFL
         val bytes = ByteArray(size)
         input.readFully(bytes)
@@ -247,5 +275,32 @@ internal object SnapshotCodec {
     private fun readIntArray(src: DataInput): IntArray {
         val size = src.readInt()
         return IntArray(size) { src.readInt() }
+    }
+}
+
+/** RandomAccessFile → OutputStream 适配(流式写快照)。 */
+private class RandomAccessOutputStream(private val raf: java.io.RandomAccessFile) : java.io.OutputStream() {
+    override fun write(b: Int) = raf.write(b)
+
+    override fun write(b: ByteArray, off: Int, len: Int) = raf.write(b, off, len)
+}
+
+/** 统计已写入字节数(快照头部回填 payload 长度)。 */
+private class CountingOutputStream(private val out: java.io.OutputStream) : java.io.OutputStream() {
+    var count: Long = 0L
+        private set
+
+    override fun write(b: Int) {
+        out.write(b)
+        count++
+    }
+
+    override fun write(b: ByteArray, off: Int, len: Int) {
+        out.write(b, off, len)
+        count += len
+    }
+
+    override fun flush() {
+        out.flush()
     }
 }

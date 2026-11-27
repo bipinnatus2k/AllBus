@@ -20,6 +20,7 @@ import androidx.paging.PagingSource.LoadResult
 import androidx.paging.PagingState
 import androidx.paging.compose.collectAsLazyPagingItems
 import io.allbus.core.data.LocationProvider
+import io.allbus.core.data.SiteId
 import io.allbus.core.data.StopRowRef
 import io.allbus.core.data.StopRowState
 import io.allbus.core.data.TransitClient
@@ -51,13 +52,14 @@ data class NearbyCandidate(
 fun NearbyStopDetailScreen(
     onNavigateRoute: (String) -> Unit,
     onNavigateStop: (String) -> Unit,
-    onSaveAlertRule: suspend (StopId, RouteId, Int) -> Unit,
+    onSaveAlertRule: suspend (StopId, RouteId, Int, SiteId?) -> Unit,
     onNavigateUp: () -> Unit,
     viewModel: NearbyStopDetailViewModel,
     modifier: Modifier = Modifier,
 ) {
     val pagingItems = viewModel.data.collectAsLazyPagingItems()
     val refreshStarted = rememberPagingRefreshStarted(pagingItems)
+    val skeletonVisible = rememberPagedSkeletonVisible(pagingItems, viewModel.seedCandidates, refreshStarted)
     var alertTarget by remember { mutableStateOf<AlertTarget?>(null) }
     val emptyText = stringResource(HomePanel.NEARBY.emptyRes)
     HomeDetailScaffold(
@@ -69,6 +71,7 @@ fun NearbyStopDetailScreen(
             items = pagingItems,
             seed = viewModel.seedCandidates,
             refreshStarted = refreshStarted,
+            skeletonVisible = skeletonVisible,
             emptyText = emptyText,
             key = { it.stopId.raw },
             contentType = { "nearby-stop" },

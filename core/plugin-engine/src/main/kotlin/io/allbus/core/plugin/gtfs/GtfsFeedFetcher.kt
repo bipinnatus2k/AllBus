@@ -32,4 +32,18 @@ interface GtfsFeedFetcher {
         request: FeedRequest,
         onProgress: ((bytesSoFar: Long, bytesTotal: Long?) -> Unit)? = null,
     ): FeedResponse
+
+    /**
+     * 静态大文件下载:直接写入 [file],避免整包驻留内存(默认实现退化为 fetch + 落盘;
+     * Ktor 实现覆盖为流式)。返回值的 `bytes` 为空,status/etag/headers 语义同 [fetch]。
+     */
+    suspend fun fetchToFile(
+        request: FeedRequest,
+        file: java.io.File,
+        onProgress: ((bytesSoFar: Long, bytesTotal: Long?) -> Unit)? = null,
+    ): FeedResponse {
+        val response = fetch(request, onProgress)
+        file.writeBytes(response.bytes)
+        return response.copy(bytes = ByteArray(0))
+    }
 }

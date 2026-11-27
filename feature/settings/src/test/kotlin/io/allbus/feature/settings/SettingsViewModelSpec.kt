@@ -9,6 +9,7 @@ import io.allbus.core.backend.ProviderConfig
 import io.allbus.core.backend.RouteDetailCache
 import io.allbus.core.data.BackendRegistry
 import io.allbus.core.data.BackendSelector
+import io.allbus.core.data.CityDirectory
 import io.allbus.core.data.PollEngine
 import io.allbus.core.data.RealtimeOrchestrator
 import io.allbus.core.data.TransitClient
@@ -65,6 +66,33 @@ class SettingsViewModelSpec {
             vm.activate("fake.backend")
             advanceUntilIdle()
             assertEquals("fake.backend", gateway.active)
+            cancelAndIgnoreRemainingEvents()
+        }
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `city directory only loaded for backends declaring the capability`() = runTest(dispatcher) {
+        val plain = FakeBackend(fakeManifest(id = "plain", capabilities = setOf(Capability.ROUTE_CATALOG)))
+        val aggregator = FakeBackend(
+            fakeManifest(
+                id = "agg",
+                capabilities = setOf(Capability.ROUTE_CATALOG, Capability.CITY_DIRECTORY),
+            ),
+        )
+        val gateway = FakeSettingsGateway()
+        gateway.directories = mapOf(
+            "agg" to CityDirectory.Ready(listOf(io.allbus.core.model.CityInfo("034", "上海"))),
+        )
+        val vm = SettingsViewModel(client(plain, aggregator), FakeAlertRuleDao(), gateway)
+
+        vm.uiState.test {
+            var state = awaitItem()
+            while (state.backends.size < 2) state = awaitItem()
+            // 未声明能力的后端不进 map(渲染普通文本框),声明了才带目录
+            assertEquals(setOf("agg"), state.cityDirectories.keys)
+            val cities = (state.cityDirectories["agg"] as CityDirectory.Ready).cities
+            assertEquals("上海", cities.single().name)
             cancelAndIgnoreRemainingEvents()
         }
         vm.viewModelScope.cancel()
@@ -130,13 +158,13 @@ class SettingsViewModelSpec {
         vm.viewModelScope.cancel()
     }
 
-    private fun client(backend: FakeBackend): TransitClient {
+    private fun client(vararg backends: FakeBackend): TransitClient {
         val clock = Clock.systemUTC()
         val poller = PollEngine(clock)
         val cache = RouteDetailCache(clock)
         val orchestrator = RealtimeOrchestrator(CapabilityResolver(cache), poller, clock)
         return TransitClient(
-            registry = BackendRegistry(listOf(backend)),
+            registry = BackendRegistry(backends.toList()),
             orchestrator = orchestrator,
             detailCache = cache,
             poller = poller,
@@ -170,11 +198,22 @@ private class FakeSettingsGateway : BackendSettingsGateway {
         values[backendId to key] = value
     }
 
+    /** 默认 NotApplicable(单城市后端);聚合型后端用例可赋值覆盖。 */
+    var directories: Map<String, CityDirectory> = emptyMap()
+
+    override suspend fun cityDirectory(backendId: String): CityDirectory =
+        directories[backendId] ?: CityDirectory.NotApplicable
+
+    /** 「自动」解析结果;默认无法确定(null)。 */
+    var autoCities: Map<String, String> = emptyMap()
+
+    override suspend fun autoCity(backendId: String): String? = autoCities[backendId]
+
     override suspend fun reloadBackends() {
         reloads++
     }
 
-    override fun bundledPluginIds(): List<String> = listOf("io.allbus.demo")
+    override suspend fun bundledPluginIds(): List<String> = listOf("io.allbus.demo")
 
     override suspend fun installPlugin(uri: android.net.Uri): Result<String> =
         Result.success("io.allbus.installed")

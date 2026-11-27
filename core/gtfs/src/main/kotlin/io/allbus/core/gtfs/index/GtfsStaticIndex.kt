@@ -2,6 +2,7 @@ package io.allbus.core.gtfs.index
 
 import io.allbus.core.gtfs.time.ServiceCalendar
 import io.allbus.core.model.DirectionId
+import io.allbus.core.model.GeoBounds
 import io.allbus.core.model.GeoPoint
 import io.allbus.core.model.RouteDetail
 import io.allbus.core.model.RouteDirection
@@ -43,6 +44,34 @@ class GtfsStaticIndex internal constructor(
     internal val invPos: IntArray,
 ) {
 
+    /** stopIdx → 编码后的 (routeIdx, dirIdx) 列表;倒排去重结果按需构建并缓存。 */
+    private val stopRouteKeys = arrayOfNulls<IntArray>(stops.size)
+
+    /**
+     * 覆盖包围盒(docs/multi-backend.md §6.4):顺带 O(n) 扫一遍 stops 坐标,按需算一次并缓存。
+     * 无坐标站点全部剔除;一个坐标都没有 → null(无覆盖信息,不是零覆盖)。
+     * 不进快照格式:冷启动后第一次问到时重算(数万站点的量级可忽略)。
+     */
+    private val derivedBounds: GeoBounds? by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        var minLat = Double.MAX_VALUE
+        var maxLat = -Double.MAX_VALUE
+        var minLon = Double.MAX_VALUE
+        var maxLon = -Double.MAX_VALUE
+        var any = false
+        for (s in stops) {
+            val p = s.position ?: continue
+            any = true
+            if (p.lat < minLat) minLat = p.lat
+            if (p.lat > maxLat) maxLat = p.lat
+            if (p.lon < minLon) minLon = p.lon
+            if (p.lon > maxLon) maxLon = p.lon
+        }
+        if (any) GeoBounds(minLon, minLat, maxLon, maxLat) else null
+    }
+
+    /** 静态索引的坐标包围盒;无任何一个带坐标的站点时为 null。 */
+    fun coverageBounds(): GeoBounds? = derivedBounds
+
     // ── 查询面(公开接口) ──
 
     /** 线路目录;query=null 全量(文件序),否则小写子串过滤。 */
@@ -80,21 +109,27 @@ class GtfsStaticIndex internal constructor(
     }
 
     /** 就近站点:携带坐标的站点按到 [center] 距离升序取前 [limit](null=全部);无坐标站点剔除。 */
-    fun nearby(center: GeoPoint, limit: Int?): List<StopSummary> =
-        stops.asSequence()
-            .mapNotNull { s -> s.position?.let { pos -> center.distanceMetersTo(pos) to s } }
-            .sortedBy { (distance, _) -> distance }
-            .let { seq -> if (limit == null) seq else seq.take(limit) }
-            .map { (_, s) ->
-                val rawId = dict[s.idRef]
-                StopSummary(
-                    id = StopId(rawId),
-                    name = s.name,
-                    position = s.position,
-                    routeIds = routesServing(StopId(rawId)).map { it.routeId }.distinct(),
-                )
-            }
-            .toList()
+    fun nearby(center: GeoPoint, limit: Int?): List<StopSummary> {
+        if (limit != null && limit <= 0) return emptyList()
+        val k = (limit ?: stops.size).coerceAtMost(stops.size)
+        if (k == 0) return emptyList()
+        // 固定容量最大堆:O(N log k) 且零 Pair 分配(替代全量 sortedBy + 每站装箱)
+        val heap = NearestStopsHeap(k)
+        for (i in stops.indices) {
+            val pos = stops[i].position ?: continue
+            heap.offer(i, center.distanceMetersTo(pos))
+        }
+        return heap.sortedSlots().map { slot ->
+            val s = stops[heap.stopIdxAt(slot)]
+            val rawId = dict[s.idRef]
+            StopSummary(
+                id = StopId(rawId),
+                name = s.name,
+                position = s.position,
+                routeIds = routesServing(StopId(rawId)).map { it.routeId }.distinct(),
+            )
+        }
+    }
 
     /** 按原始 id 取站点摘要(供引擎组 StopArrivals 站名;免 stops("") 的 50 截断)。 */
     fun stopByRawId(id: StopId): StopSummary? {
@@ -106,27 +141,42 @@ class GtfsStaticIndex internal constructor(
     /** 某站经停的(线路,方向)——按众数 pattern;线路文件序、方向按标签序。 */
     fun routesServing(stopId: StopId): List<RouteDirectionKey> {
         val stopIdx = stopIdxByRawId[stopId.raw] ?: return emptyList()
-        val out = ArrayList<RouteDirectionKey>()
-        var i = invOffsets[stopIdx]
-        val end = invOffsets[stopIdx + 1]
-        var lastRoute = -1
-        var lastDir = -1
-        while (i < end) {
-            val tripIdx = invTrip[i]
-            val rec = trips[tripIdx]
-            if (rec.routeIdx != lastRoute || rec.directionIdx != lastDir) {
-                lastRoute = rec.routeIdx
-                lastDir = rec.directionIdx
-                out.add(
-                    RouteDirectionKey(
-                        RouteId(dict[routes[rec.routeIdx].idRef]),
-                        DirectionId(directionLabel(rec.routeIdx, rec.directionIdx)),
-                    ),
-                )
-            }
-            i++
+        return routeKeysAt(stopIdx).map { key ->
+            val routeIdx = key ushr 16
+            val dirIdx = key and 0xFFFF
+            RouteDirectionKey(
+                RouteId(dict[routes[routeIdx].idRef]),
+                DirectionId(routes[routeIdx].directions[dirIdx].label),
+            )
         }
-        return out
+    }
+
+    /**
+     * 倒排按 trip 文件序填充;同一 (route,dir) 的行程连续,去重后编码为 `routeIdx shl 16 | dirIdx`。
+     * 首次访问该站时 O(该站 trip 数) 构建并缓存,后续查询 O(1) 取数组。
+     */
+    private fun routeKeysAt(stopIdx: Int): IntArray {
+        stopRouteKeys[stopIdx]?.let { return it }
+        synchronized(stopRouteKeys) {
+            stopRouteKeys[stopIdx]?.let { return it }
+            val out = IntList()
+            var lastRoute = -1
+            var lastDir = -1
+            var i = invOffsets[stopIdx]
+            val end = invOffsets[stopIdx + 1]
+            while (i < end) {
+                val rec = trips[invTrip[i]]
+                if (rec.routeIdx != lastRoute || rec.directionIdx != lastDir) {
+                    lastRoute = rec.routeIdx
+                    lastDir = rec.directionIdx
+                    if (lastDir >= 0) out.add((lastRoute shl 16) or lastDir)
+                }
+                i++
+            }
+            val keys = out.toArray()
+            stopRouteKeys[stopIdx] = keys
+            return keys
+        }
     }
 
     /**
@@ -138,11 +188,14 @@ class GtfsStaticIndex internal constructor(
         val stopIdx = stopIdxByRawId[stopId.raw] ?: return emptyList()
         val zone = feedInfo.timezone
         val today = now.atZone(zone).toLocalDate()
-        val end = now.plus(horizon)
+        val nowSec = now.epochSecond
+        val endSec = now.plus(horizon).epochSecond
         val out = ArrayList<ScheduledDeparture>()
         var d = today.minusDays(1)
         val last = today.plusDays(1)
         while (!d.isAfter(last)) {
+            // 服务日零点 + 当日秒数 == GtfsTime.instant;先比 epoch 秒,命中才构造 Instant
+            val dayStartSec = d.atStartOfDay(zone).toEpochSecond()
             var i = invOffsets[stopIdx]
             val e = invOffsets[stopIdx + 1]
             while (i < e) {
@@ -153,14 +206,14 @@ class GtfsStaticIndex internal constructor(
                     val row = tripStart[tripIdx] + pos
                     val sec = if (rowDep[row] >= 0) rowDep[row] else rowArr[row]
                     if (sec >= 0) {
-                        val at = io.allbus.core.gtfs.time.GtfsTime.instant(d, sec, zone)
-                        if (!at.isBefore(now) && !at.isAfter(end)) {
+                        val atSec = dayStartSec + sec.toLong()
+                        if (atSec in nowSec..endSec) {
                             val r = routes[rec.routeIdx]
                             out.add(
                                 ScheduledDeparture(
                                     route = RouteSummary(RouteId(dict[r.idRef]), r.name, r.longName),
                                     directionId = DirectionId(directionLabel(rec.routeIdx, rec.directionIdx)),
-                                    at = at,
+                                    at = Instant.ofEpochSecond(atSec),
                                 ),
                             )
                         }
@@ -172,6 +225,41 @@ class GtfsStaticIndex internal constructor(
         }
         out.sortBy { it.at }
         return if (out.size > limit) out.subList(0, limit).toList() else out
+    }
+
+    /**
+     * 同窗口内是否还有班次(收班裁定):首个命中即返回,不排序、不构造 [ScheduledDeparture]。
+     * 语义与 `scheduledDepartures(..., limit = 1).isNotEmpty()` 相同。
+     */
+    @Suppress("NestedBlockDepth")
+    fun hasDeparture(stopId: StopId, now: Instant, horizon: Duration): Boolean {
+        val stopIdx = stopIdxByRawId[stopId.raw] ?: return false
+        val zone = feedInfo.timezone
+        val today = now.atZone(zone).toLocalDate()
+        val nowSec = now.epochSecond
+        val endSec = now.plus(horizon).epochSecond
+        var d = today.minusDays(1)
+        val last = today.plusDays(1)
+        while (!d.isAfter(last)) {
+            val dayStartSec = d.atStartOfDay(zone).toEpochSecond()
+            var i = invOffsets[stopIdx]
+            val e = invOffsets[stopIdx + 1]
+            while (i < e) {
+                val tripIdx = invTrip[i]
+                val rec = trips[tripIdx]
+                if (calendar.operates(rec.serviceIdx, d)) {
+                    val row = tripStart[tripIdx] + invPos[i]
+                    val sec = if (rowDep[row] >= 0) rowDep[row] else rowArr[row]
+                    if (sec >= 0) {
+                        val atSec = dayStartSec + sec.toLong()
+                        if (atSec in nowSec..endSec) return true
+                    }
+                }
+                i++
+            }
+            d = d.plusDays(1)
+        }
+        return false
     }
 
     // ── 供 RT 映射使用的内部接缝(query 引擎同模块,不外泄) ──
@@ -187,9 +275,71 @@ class GtfsStaticIndex internal constructor(
 
     fun writeTo(out: java.io.DataOutput) = SnapshotCodec.write(this, out)
 
+    /** 生产路径:流式写文件,峰值内存不随索引大小翻倍。 */
+    fun writeTo(file: java.io.File) = SnapshotCodec.write(this, file)
+
     companion object {
         /** 损坏/版本不符抛 IllegalArgumentException(由 StaticStore 捕获 → 从缓存 zip 重摄入)。 */
         fun readFrom(input: java.io.DataInput): GtfsStaticIndex = SnapshotCodec.read(input)
+    }
+}
+
+/** 固定容量最大堆:堆顶 = 当前候选里最差(距离更大;同距 stopIdx 更大),最终取距离升序。 */
+private class NearestStopsHeap(private val capacity: Int) {
+    private val stopIdxs = IntArray(capacity)
+    private val distances = DoubleArray(capacity)
+    private var size = 0
+
+    fun offer(stopIdx: Int, distance: Double) {
+        if (size < capacity) {
+            stopIdxs[size] = stopIdx
+            distances[size] = distance
+            siftUp(size)
+            size++
+        } else if (distance < distances[0] || (distance == distances[0] && stopIdx < stopIdxs[0])) {
+            stopIdxs[0] = stopIdx
+            distances[0] = distance
+            siftDown(0)
+        }
+    }
+
+    fun stopIdxAt(slot: Int): Int = stopIdxs[slot]
+
+    fun sortedSlots(): List<Int> = (0 until size).sortedWith(compareBy({ distances[it] }, { stopIdxs[it] }))
+
+    private fun worse(i: Int, j: Int): Boolean =
+        distances[i] > distances[j] || (distances[i] == distances[j] && stopIdxs[i] > stopIdxs[j])
+
+    private fun swap(i: Int, j: Int) {
+        val ti = stopIdxs[i]
+        stopIdxs[i] = stopIdxs[j]
+        stopIdxs[j] = ti
+        val td = distances[i]
+        distances[i] = distances[j]
+        distances[j] = td
+    }
+
+    private fun siftUp(start: Int) {
+        var pos = start
+        while (pos > 0) {
+            val parent = (pos - 1) / 2
+            if (!worse(pos, parent)) break
+            swap(pos, parent)
+            pos = parent
+        }
+    }
+
+    private fun siftDown(start: Int) {
+        var pos = start
+        while (true) {
+            val left = pos * 2 + 1
+            if (left >= size) break
+            val right = left + 1
+            val worst = if (right < size && worse(right, left)) right else left
+            if (!worse(worst, pos)) break
+            swap(pos, worst)
+            pos = worst
+        }
     }
 }
 
@@ -253,7 +403,17 @@ internal class DirectionRec(
     val modalStops: IntArray, // stopIdx 序列(seq == 下标)
     val firstSec: Int, // 众数 pattern 首站 min 出发秒(可 >86400)
     val lastSec: Int, // max
-)
+) {
+    /** stopIdx → 众数 pattern 下标;首次查询时构建(方向总量小,热路径免 indexOf 线性扫)。 */
+    private val stopPositions: Map<Int, Int> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        HashMap<Int, Int>(modalStops.size * 2).apply {
+            for (i in modalStops.indices) put(modalStops[i], i)
+        }
+    }
+
+    /** 站在该方向众数 pattern 中的位置;不在 pattern → -1。 */
+    fun positionOf(stopIdx: Int): Int = stopPositions[stopIdx] ?: -1
+}
 
 internal class StopRec(
     val idRef: Int,

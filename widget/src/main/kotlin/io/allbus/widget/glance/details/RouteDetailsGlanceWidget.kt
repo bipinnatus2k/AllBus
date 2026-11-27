@@ -31,7 +31,6 @@ import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
-import io.allbus.core.database.AllBusDatabase
 import io.allbus.core.database.ArrivalCacheEntity
 import io.allbus.widget.R
 import java.time.Instant
@@ -50,28 +49,24 @@ class RouteDetailsGlanceWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val manager = GlanceAppWidgetManager(context)
         val appWidgetId = manager.getAppWidgetId(id)
-        val db = AllBusDatabase.create(context)
-        try {
-            val pin = db.widgetPinDao().byWidgetId(appWidgetId)
-            val cache: ArrivalCacheEntity? = pin?.let {
-                db.arrivalCacheDao().byKey("${pin.stopId}:${pin.routeId ?: ""}")
-            }
-            val data = cache?.json?.let {
-                runCatching {
-                    cacheJson.decodeFromString(WidgetCacheData.serializer(), it)
-                }.getOrNull()
-            }
-            provideContent {
-                Content(
-                    data = data,
-                    hasPin = pin != null,
-                    stopId = pin?.stopId ?: data?.stopId,
-                    routeId = pin?.routeId ?: data?.routeId,
-                    appWidgetId = appWidgetId,
-                )
-            }
-        } finally {
-            db.close()
+        val db = WidgetDatabase.get(context)
+        val pin = db.widgetPinDao().byWidgetId(appWidgetId)
+        val cache: ArrivalCacheEntity? = pin?.let {
+            db.arrivalCacheDao().byKey("${pin.stopId}:${pin.routeId ?: ""}")
+        }
+        val data = cache?.json?.let {
+            runCatching {
+                cacheJson.decodeFromString(WidgetCacheData.serializer(), it)
+            }.getOrNull()
+        }
+        provideContent {
+            Content(
+                data = data,
+                hasPin = pin != null,
+                stopId = pin?.stopId ?: data?.stopId,
+                routeId = pin?.routeId ?: data?.routeId,
+                appWidgetId = appWidgetId,
+            )
         }
     }
 
@@ -171,7 +166,7 @@ private fun stationIntent(context: Context, stopId: String, routeId: String?): I
     val uri = Uri.Builder()
         .scheme("allbus")
         .authority("station")
-        // 与 navDeepLink basePath 的 station/{stopId} 对应
+        // 与 AllBusNavHost 的深链解析对应:path 段即 stopId
         .appendPath(stopId)
         .apply { routeId?.let { appendQueryParameter("routeId", it) } }
         .build()
@@ -210,13 +205,9 @@ class RouteDetailsGlanceWidgetReceiver : GlanceAppWidgetReceiver() {
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         super.onDeleted(context, appWidgetIds)
         appWidgetIds.forEach { ArrivalCacheWorker.cancel(context, it) }
-        val db = AllBusDatabase.create(context)
+        val db = WidgetDatabase.get(context)
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-            try {
-                appWidgetIds.forEach { db.widgetPinDao().delete(it) }
-            } finally {
-                db.close()
-            }
+            appWidgetIds.forEach { db.widgetPinDao().delete(it) }
         }
     }
 }

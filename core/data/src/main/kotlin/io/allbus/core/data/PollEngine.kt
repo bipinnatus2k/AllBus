@@ -12,6 +12,7 @@ import java.time.Clock
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.channels.BufferOverflow
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.selects.onTimeout
@@ -32,14 +34,27 @@ import kotlinx.coroutines.sync.withPermit
 /**
  * 轮询键:Realtime 状态与刷新信号的标识。
  * 直接用 data class 相等性做键——不接受字符串拼接(不透明 id 含分隔符时会碰撞)。
+ *
+ * [site] 是必须参与身份的一段(docs/multi-backend.md §9.2):两个后端/两座城市的同名
+ * stopId、routeId 会撞键,导致 A 的行显示 B 的实时数据——这是最难排查的一类串流。
  */
 sealed interface PollKey {
-    data class Arrivals(val stopId: StopId, val routeId: RouteId? = null) : PollKey
+    val site: SiteId
 
-    data class Realtime(val routeId: RouteId, val directionId: DirectionId) : PollKey
+    data class Arrivals(
+        override val site: SiteId,
+        val stopId: StopId,
+        val routeId: RouteId? = null,
+    ) : PollKey
+
+    data class Realtime(
+        override val site: SiteId,
+        val routeId: RouteId,
+        val directionId: DirectionId,
+    ) : PollKey
 
     /** 按能力生成轮询键(data 层内部用于通知等一次性能力占位)。 */
-    data class Op(val capability: Capability) : PollKey
+    data class Op(override val site: SiteId, val capability: Capability) : PollKey
 }
 
 /**
@@ -55,11 +70,16 @@ sealed interface PollKey {
  * - Err(Empty) → [Realtime.Empty]「已收班」;Ok(空列表) → Ready(空列表)「此刻暂无」;
  * - 收集停止 → 轮询停止(冷流);
  * - 取数并发受 [maxConcurrentFetches] 闸门限制(弱网下多行同取不齐射);排队只推迟该键本次取数及其后的间隔起点,不放大并发。
+ *
+ * [workDispatcher] 非空时整条轮询(取数 + 后端解码)经 `flowOn` 移出收集者线程 —— 生产装配
+ * 传 `Dispatchers.Default`,UI 收集者(Main)只收到最终快照;测试默认 null 保持内联执行,
+ * 虚拟时间(advanceTimeBy)仍可驱动轮询。
  */
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class PollEngine(
     private val clock: Clock,
     private val maxConcurrentFetches: Int = DEFAULT_MAX_CONCURRENT_FETCHES,
+    private val workDispatcher: CoroutineDispatcher? = null,
 ) {
     init {
         require(maxConcurrentFetches > 0) { "maxConcurrentFetches 必须 > 0" }
@@ -142,7 +162,7 @@ class PollEngine(
                 releaseSignal(key, signal)
             }
         }
-    }
+    }.let { source -> if (workDispatcher == null) source else source.flowOn(workDispatcher) }
 
     private suspend fun <T> fetchSafely(fetch: suspend () -> TransitOutcome<T>): TransitOutcome<T> =
         try {

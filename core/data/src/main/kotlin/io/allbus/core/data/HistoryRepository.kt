@@ -38,18 +38,33 @@ class HistoryRepository(
     suspend fun recordSearchQuery(query: String) {
         val q = query.trim()
         if (q.isEmpty()) return
-        searchDao.deleteByRef(HistoryKind.QUERY.raw, q)
-        searchDao.insert(SearchHistoryEntity(kind = HistoryKind.QUERY.raw, refId = q, name = q, ts = clock()))
+        searchDao.replaceByRef(SearchHistoryEntity(kind = HistoryKind.QUERY.raw, refId = q, name = q, ts = clock()))
     }
 
-    suspend fun recordSearchRoute(route: RouteSummary) {
-        searchDao.deleteByRef(HistoryKind.ROUTE.raw, route.id.raw)
-        searchDao.insert(SearchHistoryEntity(kind = HistoryKind.ROUTE.raw, refId = route.id.raw, name = route.name, ts = clock()))
+    suspend fun recordSearchRoute(route: RouteSummary, site: SiteId? = null) {
+        searchDao.replaceByRef(
+            SearchHistoryEntity(
+                kind = HistoryKind.ROUTE.raw,
+                refId = route.id.raw,
+                name = route.name,
+                ts = clock(),
+                backendId = site?.backendId?.raw,
+                cityId = site?.cityId,
+            ),
+        )
     }
 
-    suspend fun recordSearchStop(stop: StopSummary) {
-        searchDao.deleteByRef(HistoryKind.STOP.raw, stop.id.raw)
-        searchDao.insert(SearchHistoryEntity(kind = HistoryKind.STOP.raw, refId = stop.id.raw, name = stop.name, ts = clock()))
+    suspend fun recordSearchStop(stop: StopSummary, site: SiteId? = null) {
+        searchDao.replaceByRef(
+            SearchHistoryEntity(
+                kind = HistoryKind.STOP.raw,
+                refId = stop.id.raw,
+                name = stop.name,
+                ts = clock(),
+                backendId = site?.backendId?.raw,
+                cityId = site?.cityId,
+            ),
+        )
     }
 
     /** 记录浏览线路;退出详情时带上当前站点/方向,历史行据此展示实时到站(无则 NULL 降级)。 */
@@ -57,9 +72,9 @@ class HistoryRepository(
         route: RouteSummary,
         refStopId: StopId? = null,
         refDirectionId: DirectionId? = null,
+        site: SiteId? = null,
     ) {
-        browseDao.deleteByRef(HistoryKind.ROUTE.raw, route.id.raw)
-        browseDao.insert(
+        browseDao.replaceByRef(
             BrowseHistoryEntity(
                 kind = HistoryKind.ROUTE.raw,
                 refId = route.id.raw,
@@ -67,13 +82,23 @@ class HistoryRepository(
                 ts = clock(),
                 refStopId = refStopId?.raw,
                 refDirectionId = refDirectionId?.raw,
+                backendId = site?.backendId?.raw,
+                cityId = site?.cityId,
             ),
         )
     }
 
-    suspend fun recordBrowseStop(stop: StopSummary) {
-        browseDao.deleteByRef(HistoryKind.STOP.raw, stop.id.raw)
-        browseDao.insert(BrowseHistoryEntity(kind = HistoryKind.STOP.raw, refId = stop.id.raw, name = stop.name, ts = clock()))
+    suspend fun recordBrowseStop(stop: StopSummary, site: SiteId? = null) {
+        browseDao.replaceByRef(
+            BrowseHistoryEntity(
+                kind = HistoryKind.STOP.raw,
+                refId = stop.id.raw,
+                name = stop.name,
+                ts = clock(),
+                backendId = site?.backendId?.raw,
+                cityId = site?.cityId,
+            ),
+        )
     }
 
     suspend fun deleteSearchEntry(entry: HistoryEntry) {
@@ -116,9 +141,17 @@ data class HistoryEntry(
     val name: String,
     val refStopId: StopId? = null,
     val refDirectionId: DirectionId? = null,
+    /** 来源站点;null = 旧行(P1 之前写入),读取时解析到主站点(docs §10.1)。 */
+    val site: SiteId? = null,
 )
 
-private fun SearchHistoryEntity.toEntry() = HistoryEntry(id, HistoryKind.fromRaw(kind), refId, name)
+private fun SearchHistoryEntity.toEntry() = HistoryEntry(
+    id = id,
+    kind = HistoryKind.fromRaw(kind),
+    refId = refId,
+    name = name,
+    site = SiteId.of(backendId, cityId),
+)
 
 private fun BrowseHistoryEntity.toEntry() = HistoryEntry(
     id = id,
@@ -127,6 +160,7 @@ private fun BrowseHistoryEntity.toEntry() = HistoryEntry(
     name = name,
     refStopId = refStopId?.let(::StopId),
     refDirectionId = refDirectionId?.let(::DirectionId),
+    site = SiteId.of(backendId, cityId),
 )
 
 /** 收藏(线路/站点)。 */
@@ -141,11 +175,20 @@ class FavoriteRepository(private val dao: FavoriteDao, private val clock: () -> 
 
     suspend fun isFavorite(key: String): Boolean = dao.exists(key)
 
-    /** 收藏线路;[refStopId]/[refDirectionId] 记录收藏时页面所在站点/方向,供主页实时到站参照。 */
-    suspend fun toggleRoute(route: RouteSummary, refStopId: StopId? = null, refDirectionId: DirectionId? = null) {
-        val key = routeFavoriteKey(route.id)
+    /**
+     * 收藏线路;[refStopId]/[refDirectionId] 记录收藏时页面所在站点/方向,供主页实时到站参照。
+     * [site] 是收藏**身份的一部分**(docs/multi-backend.md §10.1):同一后端不同城市的同名线路
+     * 是两条收藏,key 必须含站点,否则后收藏的会覆盖前一条。
+     */
+    suspend fun toggleRoute(
+        route: RouteSummary,
+        refStopId: StopId? = null,
+        refDirectionId: DirectionId? = null,
+        site: SiteId? = null,
+    ) {
+        val key = routeFavoriteKey(route.id, site)
         if (dao.exists(key)) {
-            dao.delete(FavoriteEntity(key = key, type = FavoriteKind.ROUTE.raw, refId = route.id.raw, name = route.name, ts = 0))
+            dao.delete(stub(key, FavoriteKind.ROUTE, route.id.raw, route.name))
         } else {
             dao.upsert(
                 FavoriteEntity(
@@ -156,19 +199,35 @@ class FavoriteRepository(private val dao: FavoriteDao, private val clock: () -> 
                     ts = clock(),
                     refStopId = refStopId?.raw,
                     refDirectionId = refDirectionId?.raw,
+                    backendId = site?.backendId?.raw,
+                    cityId = site?.cityId,
                 ),
             )
         }
     }
 
-    suspend fun toggleStop(stop: StopSummary) {
-        val key = stopFavoriteKey(stop.id)
+    suspend fun toggleStop(stop: StopSummary, site: SiteId? = null) {
+        val key = stopFavoriteKey(stop.id, site)
         if (dao.exists(key)) {
-            dao.delete(FavoriteEntity(key = key, type = FavoriteKind.STOP.raw, refId = stop.id.raw, name = stop.name, ts = 0))
+            dao.delete(stub(key, FavoriteKind.STOP, stop.id.raw, stop.name))
         } else {
-            dao.upsert(FavoriteEntity(key = key, type = FavoriteKind.STOP.raw, refId = stop.id.raw, name = stop.name, ts = clock()))
+            dao.upsert(
+                FavoriteEntity(
+                    key = key,
+                    type = FavoriteKind.STOP.raw,
+                    refId = stop.id.raw,
+                    name = stop.name,
+                    ts = clock(),
+                    backendId = site?.backendId?.raw,
+                    cityId = site?.cityId,
+                ),
+            )
         }
     }
+
+    /** 删除的最小实体:`@Delete` 只按主键匹配,其余列无意义。 */
+    private fun stub(key: String, type: FavoriteKind, refId: String, name: String) =
+        FavoriteEntity(key = key, type = type.raw, refId = refId, name = name, ts = 0)
 }
 
 enum class FavoriteKind(val raw: String) {
@@ -189,6 +248,8 @@ data class FavoriteEntry(
     val name: String,
     val refStopId: StopId? = null,
     val refDirectionId: DirectionId? = null,
+    /** 来源站点;null = 旧行,读取时解析到主站点(docs §10.1)。 */
+    val site: SiteId? = null,
 )
 
 private fun FavoriteEntity.toEntry() = FavoriteEntry(
@@ -197,8 +258,22 @@ private fun FavoriteEntity.toEntry() = FavoriteEntry(
     name = name,
     refStopId = refStopId?.let(::StopId),
     refDirectionId = refDirectionId?.let(::DirectionId),
+    site = SiteId.of(backendId, cityId),
 )
 
-fun routeFavoriteKey(id: RouteId) = "${FavoriteKind.ROUTE.raw}:${id.raw}"
+/**
+ * 收藏主键(docs/multi-backend.md §10.1):`<type>:<siteToken>:<refId>`,
+ * siteToken = `<backendId>/<cityId?>`;无站点时为空段(旧行/未指定)。
+ *
+ * **只有这一个生成函数**:主键相等性是收藏判定的唯一依据,多写一处就会让
+ * "同一个收藏"在不同路径下算出不同 key,表现为收藏状态漂移。
+ */
+fun favoriteKey(type: FavoriteKind, refId: String, site: SiteId? = null): String =
+    "${type.raw}:${siteToken(site)}:$refId"
 
-fun stopFavoriteKey(id: StopId) = "${FavoriteKind.STOP.raw}:${id.raw}"
+fun routeFavoriteKey(id: RouteId, site: SiteId? = null) = favoriteKey(FavoriteKind.ROUTE, id.raw, site)
+
+fun stopFavoriteKey(id: StopId, site: SiteId? = null) = favoriteKey(FavoriteKind.STOP, id.raw, site)
+
+private fun siteToken(site: SiteId?): String =
+    site?.let { "${it.backendId.raw}/${it.cityId.orEmpty()}" }.orEmpty()

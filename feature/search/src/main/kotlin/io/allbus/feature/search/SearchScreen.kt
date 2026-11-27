@@ -20,6 +20,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -32,9 +33,11 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEach
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.allbus.core.backend.BackendId
 import io.allbus.core.component.layout.AppScaffold
 import io.allbus.core.data.HistoryEntry
 import io.allbus.core.data.HistoryKind
+import io.allbus.core.data.SiteId
 import io.allbus.core.designsystem.R as DesignsystemR
 import io.allbus.core.designsystem.theme.AllBusTheme
 import io.allbus.core.model.RouteId
@@ -67,10 +70,10 @@ private val ResultItemSpacing = 12.dp
 @Suppress("LongMethod") // 屏级组合:顶部搜索框 + 历史区 + 结果列表,拆分反而割裂状态
 @Composable
 fun SearchScreen(
-    onNavigateRoute: (RouteSummary) -> Unit,
+    onNavigateRoute: (SiteId, RouteSummary) -> Unit,
     viewModel: SearchViewModel,
     modifier: Modifier = Modifier,
-    onNavigateStop: (String) -> Unit = {},
+    onNavigateStop: (SiteId, String) -> Unit = { _, _ -> },
 ) {
     // 事件流只启动一次;回调经 rememberUpdatedState 取最新版本,避免重启收集
     val currentOnNavigateRoute by rememberUpdatedState(onNavigateRoute)
@@ -78,8 +81,8 @@ fun SearchScreen(
     LaunchedEffect(Unit) {
         viewModel.events.collect { e ->
             when (e) {
-                is SearchEvent.NavigateRoute -> currentOnNavigateRoute(e.route)
-                is SearchEvent.NavigateStop -> currentOnNavigateStop(e.stop.id.raw)
+                is SearchEvent.NavigateRoute -> currentOnNavigateRoute(e.site, e.route)
+                is SearchEvent.NavigateStop -> currentOnNavigateStop(e.site, e.stop.id.raw)
             }
         }
     }
@@ -118,6 +121,9 @@ fun SearchScreen(
             // mochiListSection 非组合上下文,header 字符串先在外面解析
             val routesHeader = stringResource(DesignsystemR.string.search_kind_route)
             val stopsHeader = stringResource(DesignsystemR.string.search_kind_stop)
+            // 结果分组(线路/站点):SearchViewModel 本就先线路后站点地发,分组不改变顺序语义
+            val routes = remember(state.results) { state.results.filterIsInstance<SearchResultItem.Route>() }
+            val stops = remember(state.results) { state.results.filterIsInstance<SearchResultItem.Stop>() }
             CompositionLocalProvider(LocalMochiListItemSpacing provides ResultItemSpacing) {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
@@ -186,10 +192,20 @@ fun SearchScreen(
                                             onClick = {
                                                 when (entry.kind) {
                                                     HistoryKind.ROUTE -> entry.refId?.let { id ->
-                                                        viewModel.onRouteSelected(RouteSummary(RouteId(id), entry.name))
+                                                        // 条目自带 site(P3);旧行 site=null → 主站点兜底
+                                                        viewModel.onHistoryRouteSelected(
+                                                            RouteSummary(RouteId(id), entry.name),
+                                                            entry.site,
+                                                        )
                                                     }
 
-                                                    HistoryKind.STOP -> entry.refId?.let(onNavigateStop)
+                                                    HistoryKind.STOP -> entry.refId?.let { id ->
+                                                        viewModel.onHistoryStopSelected(
+                                                            StopSummary(StopId(id), entry.name),
+                                                            entry.site,
+                                                        )
+                                                    }
+
                                                     HistoryKind.QUERY -> viewModel.onQueryChange(entry.name)
                                                 }
                                             },
@@ -201,9 +217,7 @@ fun SearchScreen(
                             }
                         }
                     }
-                    // 结果分组(线路/站点):SearchViewModel 本就先线路后站点地发,分组不改变顺序语义
-                    val routes = state.results.filterIsInstance<SearchResultItem.Route>()
-                    val stops = state.results.filterIsInstance<SearchResultItem.Stop>()
+                    // 结果分组:上面已按 results 记忆,避免每次重组两次 filterIsInstance
                     if (routes.isNotEmpty()) {
                         mochiListSection(
                             key = "routes",
@@ -211,11 +225,13 @@ fun SearchScreen(
                         ) {
                             rows(
                                 routes,
-                                key = { "route:${it.summary.id.raw}" },
+                                // key 含 site:不同后端的同 id 线路是不同结果,不可撞 key(docs §10.2)
+                                key = { "route:${it.site}/:${it.summary.id.raw}" },
                                 contentType = { "route" },
                             ) { item ->
                                 SearchListItem(
                                     item = item,
+                                    showSource = state.multiSource,
                                     onNavigateRoute = viewModel::onRouteSelected,
                                     onNavigateStop = viewModel::onStopSelected,
                                 )
@@ -229,11 +245,12 @@ fun SearchScreen(
                         ) {
                             rows(
                                 stops,
-                                key = { "stop:${it.summary.id.raw}" },
+                                key = { "stop:${it.site}/:${it.summary.id.raw}" },
                                 contentType = { "stop" },
                             ) { item ->
                                 SearchListItem(
                                     item = item,
+                                    showSource = state.multiSource,
                                     onNavigateRoute = viewModel::onRouteSelected,
                                     onNavigateStop = viewModel::onStopSelected,
                                 )
@@ -249,24 +266,33 @@ fun SearchScreen(
 @Composable
 internal fun SearchListItem(
     item: SearchResultItem,
-    onNavigateRoute: (RouteSummary) -> Unit,
-    onNavigateStop: (StopSummary) -> Unit,
+    onNavigateRoute: (composedSite: io.allbus.core.data.SiteId, summary: RouteSummary) -> Unit,
+    onNavigateStop: (composedSite: io.allbus.core.data.SiteId, summary: StopSummary) -> Unit,
     modifier: Modifier = Modifier,
+    showSource: Boolean = false,
 ) {
+    // 来源标签只在多来源时出现(单后端装载下是纯噪声):「上海 · 线路」的姿态
+    val sourceSuffix = item.sourceLabel?.takeIf { showSource }
     when (item) {
         is SearchResultItem.Route -> SearchResultRow(
             title = item.summary.name,
-            subtitle = item.summary.longName ?: stringResource(DesignsystemR.string.search_kind_route),
+            subtitle = listOfNotNull(
+                item.summary.longName,
+                sourceSuffix,
+            ).ifEmpty { listOf(stringResource(DesignsystemR.string.search_kind_route)) }.joinToString(" · "),
             leading = { MochiIonicon(name = "trail-sign") },
-            onClick = { onNavigateRoute(item.summary) },
+            onClick = { onNavigateRoute(item.site, item.summary) },
             modifier = modifier,
         )
 
         is SearchResultItem.Stop -> SearchResultRow(
             title = item.summary.name,
-            subtitle = stringResource(DesignsystemR.string.search_kind_stop),
+            subtitle = listOfNotNull(
+                stringResource(DesignsystemR.string.search_kind_stop),
+                sourceSuffix,
+            ).joinToString(" · "),
             leading = { MochiIonicon(name = "location") },
-            onClick = { onNavigateStop(item.summary) },
+            onClick = { onNavigateStop(item.site, item.summary) },
             modifier = modifier,
         )
     }
@@ -300,24 +326,30 @@ private fun SearchListItemPreview() {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SearchListItem(
                     item = SearchResultItem.Route(
-                        RouteSummary(
+                        site = SiteId(BackendId("io.allbus.demo"), "034"),
+                        summary = RouteSummary(
                             id = RouteId("mock-route"),
                             name = "1路",
                             longName = "火车站—科技园",
                         ),
+                        sourceLabel = "上海",
                     ),
-                    onNavigateRoute = {},
-                    onNavigateStop = {},
+                    showSource = true,
+                    onNavigateRoute = { _, _ -> },
+                    onNavigateStop = { _, _ -> },
                 )
                 SearchListItem(
                     item = SearchResultItem.Stop(
-                        StopSummary(
+                        site = SiteId(BackendId("io.allbus.demo"), "010"),
+                        summary = StopSummary(
                             id = StopId("mock-stop"),
                             name = "人民广场",
                         ),
+                        sourceLabel = "北京",
                     ),
-                    onNavigateRoute = {},
-                    onNavigateStop = {},
+                    showSource = true,
+                    onNavigateRoute = { _, _ -> },
+                    onNavigateStop = { _, _ -> },
                 )
             }
         }

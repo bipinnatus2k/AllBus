@@ -53,21 +53,29 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.allbus.core.alerting.AlertMonitorWorker
 import io.allbus.core.alerting.startArrivalAlertService
 import io.allbus.core.alerting.stopArrivalAlertService
+import io.allbus.core.backend.BackendCoverage
 import io.allbus.core.backend.BackendManifest
 import io.allbus.core.backend.BackendPreparation
 import io.allbus.core.backend.BackendState
+import io.allbus.core.backend.CITY_AUTO
+import io.allbus.core.backend.CoverageSource
 import io.allbus.core.backend.SettingKind
 import io.allbus.core.backend.SettingSpec
 import io.allbus.core.component.layout.AppScaffold
+import io.allbus.core.data.CityDirectory
 import io.allbus.core.database.AlertRuleEntity
+import io.allbus.core.model.CityInfo
 import ui.feice.mochi.basic.MochiBarIconButton
 import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiChip
 import ui.feice.mochi.basic.MochiListTextFieldRow
+import ui.feice.mochi.basic.MochiSheet
+import ui.feice.mochi.basic.MochiSheetContent
 import ui.feice.mochi.basic.MochiSwitch
 import ui.feice.mochi.basic.MochiToastHost
 import ui.feice.mochi.basic.Text
+import ui.feice.mochi.basic.rememberMochiSheetState
 import ui.feice.mochi.basic.rememberMochiToastState
 import ui.feice.mochi.icons.MochiIonicon
 import ui.feice.mochi.list.LocalMochiListItemSpacing
@@ -248,6 +256,8 @@ fun SettingsScreen(
                                         backends = state.backends,
                                         activeId = state.activeId,
                                         configs = state.configs,
+                                        cityDirectories = state.cityDirectories,
+                                        autoCities = state.autoCities,
                                         onActivate = viewModel::activate,
                                         onSaveConfig = viewModel::saveConfig,
                                         onRetry = viewModel::reloadBackends,
@@ -347,6 +357,8 @@ private fun BackendsPane(
     backends: List<BackendState>,
     activeId: String?,
     configs: Map<String, Map<String, String>>,
+    cityDirectories: Map<String, CityDirectory>,
+    autoCities: Map<String, String>,
     onActivate: (String) -> Unit,
     onSaveConfig: (BackendManifest, Map<String, String>) -> Unit,
     onRetry: () -> Unit,
@@ -379,6 +391,8 @@ private fun BackendsPane(
                         is BackendState.Disabled -> false
                     },
                     configValues = values,
+                    cityDirectory = backendId?.let { cityDirectories[it] },
+                    autoCityId = backendId?.let { autoCities[it] },
                     onConfigValueChange = { key, value ->
                         if (backendId != null) drafts[backendId] = values + (key to value)
                     },
@@ -525,6 +539,8 @@ private fun BackendCard(
     item: BackendState,
     active: Boolean,
     configValues: Map<String, String>,
+    cityDirectory: CityDirectory?,
+    autoCityId: String?,
     onConfigValueChange: (String, String) -> Unit,
     onActivate: () -> Unit,
     onSaveConfig: (BackendManifest, Map<String, String>) -> Unit,
@@ -551,6 +567,12 @@ private fun BackendCard(
                 MochiListRow(
                     title = stringResource(R.string.settings_capabilities),
                     subtitle = item.granted.joinToString(", ") { it.wireName },
+                )
+                // 覆盖范围(docs/multi-backend.md §8):来源标记区分"作者声明/数据派生/城市中心/探测",
+                // 让"为什么自动选到这座城"可解释;未知则明说它不参与自动选城。
+                MochiListRow(
+                    title = stringResource(R.string.settings_coverage),
+                    subtitle = coverageText(item.coverage),
                 )
                 if (item.manifest.netAllowlist.isNotEmpty()) {
                     MochiListRow(
@@ -602,6 +624,13 @@ private fun BackendCard(
                         SettingField(
                             spec = spec,
                             value = configValues[spec.key] ?: spec.default.orEmpty(),
+                            // 后端声明了 city 块且这个键就是城市参数 → 渲染城市选择器(§6.1/§7.2);
+                            // 目录不可用(Unavailable/NotApplicable)时自动退回普通文本框。
+                            cityDirectory = cityDirectory
+                                ?.takeIf { spec.key == item.manifest.cityParam },
+                            // 「自动」解析出的具体城市:只在城市参数这一项上显示
+                            autoCityId = autoCityId
+                                ?.takeIf { spec.key == item.manifest.cityParam },
                             onValueChange = { value -> onConfigValueChange(spec.key, value) },
                         )
                     }
@@ -629,7 +658,25 @@ private fun BackendCard(
 }
 
 @Composable
-private fun SettingField(spec: SettingSpec, value: String, onValueChange: (String) -> Unit) {
+private fun SettingField(
+    spec: SettingSpec,
+    value: String,
+    cityDirectory: CityDirectory? = null,
+    autoCityId: String? = null,
+    onValueChange: (String) -> Unit,
+) {
+    // 城市选择器可用(目录 Ready)时优先于普通文本框:用户不需要知道城市 id 长什么样
+    if (cityDirectory is CityDirectory.Ready && cityDirectory.cities.isNotEmpty()) {
+        CitySelector(
+            title = spec.title,
+            cities = cityDirectory.cities,
+            selected = value,
+            stale = cityDirectory.stale,
+            autoCityId = autoCityId,
+            onSelect = onValueChange,
+        )
+        return
+    }
     when (spec.kind) {
         SettingKind.TOGGLE -> MochiListRow(
             title = spec.title,
@@ -664,4 +711,127 @@ private fun formatBytes(bytes: Long): String = when {
     bytes >= 1_000_000 -> "%.1f MB".format(bytes / 1_000_000.0)
     bytes >= 1_000 -> "%.0f KB".format(bytes / 1_000.0)
     else -> "$bytes B"
+}
+
+/**
+ * 城市选择器(docs/multi-backend.md §6.1/§7.2):可搜索的弹层列表 + 「自动」项。
+ *
+ * 为什么不是下拉框:目录可能数百项且带同名城市,必须能按名字/区划搜索。
+ * 存值仍是该后端自己的城市 id —— 用户看不到也不需要理解这个 id;
+ * 「自动」写入 [CITY_AUTO] 哨兵,由宿主在物化 site 时解析(插件永远见不到哨兵)。
+ * [stale] = 目录是上次快照(本次拉取失败),给一条轻提示但**不停用**选择器。
+ * [autoCityId] 非空时把「自动」显示成具体城市——自动不该是黑盒。
+ */
+@Composable
+private fun CitySelector(
+    title: String,
+    cities: List<CityInfo>,
+    selected: String,
+    stale: Boolean,
+    autoCityId: String?,
+    onSelect: (String) -> Unit,
+) {
+    val sheetState = rememberMochiSheetState()
+    var open by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    val selectedCity = cities.firstOrNull { it.id == selected }
+    val isAuto = selected.isBlank() || selected == CITY_AUTO
+    val autoCity = autoCityId?.let { id -> cities.firstOrNull { it.id == id } }
+    val label = when {
+        isAuto -> autoCity?.let { stringResource(R.string.settings_city_auto_resolved, cityLabel(it)) }
+            ?: stringResource(R.string.settings_city_auto)
+        selectedCity != null -> cityLabel(selectedCity)
+        // 目录里没有的已存值:原样显示,并允许用户改选(常见于目录更新后城市下线)
+        else -> selected
+    }
+
+    MochiListRow(
+        title = title,
+        subtitle = stringResource(if (stale) R.string.settings_city_stale else R.string.settings_city_subtitle, label),
+        trailing = {
+            MochiChip(
+                label = stringResource(R.string.settings_city_change),
+                selected = false,
+                onClick = {
+                    query = ""
+                    open = true
+                },
+            )
+        },
+    )
+
+    if (!open) return
+    val filtered = remember(query, cities) {
+        val q = query.trim()
+        if (q.isEmpty()) {
+            cities
+        } else {
+            cities.filter { it.name.contains(q, ignoreCase = true) || it.region?.contains(q, ignoreCase = true) == true }
+        }
+    }
+    MochiSheet(state = sheetState, onDismiss = { open = false }) {
+        MochiSheetContent {
+            MochiListTextFieldRow(
+                value = query,
+                onValueChange = { query = it },
+                label = stringResource(R.string.settings_city_search),
+            )
+            MochiListRow(
+                title = stringResource(R.string.settings_city_auto),
+                subtitle = stringResource(R.string.settings_city_auto_hint),
+                checked = selected.isBlank() || selected == CITY_AUTO,
+                onClick = {
+                    onSelect(CITY_AUTO)
+                    open = false
+                },
+            )
+            LazyColumn(Modifier.fillMaxWidth()) {
+                items(filtered, key = { it.id }) { city ->
+                    MochiListRow(
+                        title = cityLabel(city),
+                        subtitle = if (city.center == null) {
+                            stringResource(R.string.settings_city_no_center)
+                        } else {
+                            null
+                        },
+                        // 选中态走行组件自带 checked(带无障碍语义与主题色勾标),不自造 trailing 图标
+                        checked = city.id == selected,
+                        onClick = {
+                            onSelect(city.id)
+                            open = false
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 「上海 · 上海市」;区划与名字重复(直辖市的 name==region)时不重复显示。 */
+@Composable
+private fun cityLabel(city: CityInfo): String =
+    city.region?.takeIf { it.isNotBlank() && it != city.name }?.let { "${city.name} · $it" } ?: city.name
+
+/**
+ * 覆盖范围文案(docs/multi-backend.md §8):范围 + 来源,让"为什么自动选到这座城"可解释。
+ * 无 bounds 时明说"不参与自动选城",而不是留空让用户以为是 bug。
+ */
+@Composable
+private fun coverageText(coverage: BackendCoverage?): String {
+    val bounds = coverage?.bounds
+        ?: return stringResource(R.string.settings_coverage_unknown)
+    val area = stringResource(
+        R.string.settings_coverage_area,
+        "%.2f".format(bounds.minLon),
+        "%.2f".format(bounds.minLat),
+        "%.2f".format(bounds.maxLon),
+        "%.2f".format(bounds.maxLat),
+    )
+    return when (coverage.source) {
+        CoverageSource.DECLARED -> stringResource(R.string.settings_coverage_declared, area)
+        CoverageSource.DERIVED -> stringResource(R.string.settings_coverage_derived, area)
+        CoverageSource.CITY_CENTER -> stringResource(R.string.settings_coverage_city_center, area)
+        CoverageSource.PROBED -> stringResource(R.string.settings_coverage_probed, area)
+        CoverageSource.UNKNOWN -> stringResource(R.string.settings_coverage_unknown)
+    }
 }

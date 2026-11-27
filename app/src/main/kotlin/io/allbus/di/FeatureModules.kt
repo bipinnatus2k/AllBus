@@ -1,5 +1,8 @@
 package io.allbus.di
 
+import io.allbus.core.data.SiteId
+import io.allbus.core.model.RouteId
+import io.allbus.core.model.StopId
 import io.allbus.feature.home.FavoriteDetailViewModel
 import io.allbus.feature.home.HistoryDetailViewModel
 import io.allbus.feature.home.HomePanelPreview
@@ -13,7 +16,7 @@ import io.allbus.feature.stationdetail.StationDetailViewModel
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 
-/** feature ViewModels(koinViewModel 在 NavBackStackEntry 作用域注入 SavedStateHandle)。 */
+/** feature ViewModels(MochiNavHost 每页提供独立 ViewModelStore;详情页路由参数经 parametersOf 注入)。 */
 val featureModules = module {
     // 主页预览快照(跨目的地的过渡首帧种子):主页 VM 记录,三张详情页 VM 读取
     single { HomePanelPreview() }
@@ -22,8 +25,18 @@ val featureModules = module {
     viewModel { HistoryDetailViewModel(get(), get(), get()) }
     viewModel { NearbyStopDetailViewModel(get(), get(), get(), get()) }
     viewModel { SearchViewModel(get(), get()) }
-    viewModel { RouteDetailViewModel(get(), get(), get(), get()) }
-    viewModel { StationDetailViewModel(get(), get(), get()) }
+    viewModel { (routeId: String, backendId: String?, cityId: String?) ->
+        RouteDetailViewModel(get(), get(), get(), RouteId(routeId), SiteId.of(backendId, cityId))
+    }
+    viewModel { (stopId: String, routeId: String?, backendId: String?, cityId: String?) ->
+        StationDetailViewModel(
+            transit = get(),
+            favorites = get(),
+            stopId = StopId(stopId),
+            routeId = routeId?.takeIf(String::isNotBlank)?.let(::RouteId),
+            site = SiteId.of(backendId, cityId),
+        )
+    }
     viewModel { NoticesViewModel(get()) }
     viewModel {
         SettingsViewModel(

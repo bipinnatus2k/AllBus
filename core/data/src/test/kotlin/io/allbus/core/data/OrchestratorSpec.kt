@@ -1,6 +1,7 @@
 package io.allbus.core.data
 
 import app.cash.turbine.test
+import io.allbus.core.backend.BackendId
 import io.allbus.core.backend.CapabilityResolver
 import io.allbus.core.backend.RouteDetailCache
 import io.allbus.core.model.Capability
@@ -36,6 +37,9 @@ class OrchestratorSpec {
     )
     private val policy = RefreshPolicy(intervalMs = 10_000, jitterMs = 0)
 
+    /** 单城市测试站点(P1:轮询键含 site,形式与生产一致)。 */
+    private val site = SiteId(BackendId("orchestrator.test"))
+
     private fun okArrivals(stopId: String) = TransitOutcome.Ok(
         StopArrivals(StopSummary(StopId(stopId), "站"), emptyList()),
     )
@@ -44,7 +48,7 @@ class OrchestratorSpec {
     fun `拉模式_经轮询引擎驱动`() = runTest {
         val backend = FakeBackend(fakeManifest(capabilities = setOf(Capability.STOP_ARRIVALS)))
         backend.arrivalsHandler = { stopId, _, _ -> okArrivals(stopId.raw) }
-        orchestrator.stopArrivals(backend, StopArrivalsQuery(StopId("s-1")), policy).test {
+        orchestrator.stopArrivals(backend, site, StopArrivalsQuery(StopId("s-1")), policy).test {
             assertEquals(Realtime.Loading, awaitItem())
             val ready = awaitItem() as Realtime.Ready<StopArrivals>
             assertEquals(1, backend.arrivalsCalls)
@@ -58,7 +62,7 @@ class OrchestratorSpec {
     @Test
     fun `推模式_优先订阅流_不触发轮询回退`() = runTest {
         val backend = FakeStreamingArrivalsBackend(fakeManifest(capabilities = setOf(Capability.STOP_ARRIVALS)))
-        orchestrator.stopArrivals(backend, StopArrivalsQuery(StopId("s-1")), policy).test {
+        orchestrator.stopArrivals(backend, site, StopArrivalsQuery(StopId("s-1")), policy).test {
             backend.emitArrivals(okArrivals("s-1"))
             val ready = awaitItem() as Realtime.Ready<StopArrivals>
             assertEquals("s-1", ready.data.stop.id.raw)
@@ -70,10 +74,10 @@ class OrchestratorSpec {
     @Test
     fun `推模式_手动刷新触发重新订阅`() = runTest {
         val backend = FakeStreamingArrivalsBackend(fakeManifest(capabilities = setOf(Capability.STOP_ARRIVALS)))
-        orchestrator.stopArrivals(backend, StopArrivalsQuery(StopId("s-1")), policy).test {
+        orchestrator.stopArrivals(backend, site, StopArrivalsQuery(StopId("s-1")), policy).test {
             runCurrent()
             assertEquals(1, backend.observations)
-            orchestrator.refresh(PollKey.Arrivals(StopId("s-1")))
+            orchestrator.refresh(PollKey.Arrivals(site, StopId("s-1")))
             runCurrent()
             assertEquals(2, backend.observations)
             cancelAndIgnoreRemainingEvents()
@@ -83,7 +87,7 @@ class OrchestratorSpec {
     @Test
     fun `推模式_推送Empty映射为RealtimeEmpty`() = runTest {
         val backend = FakeStreamingArrivalsBackend(fakeManifest(capabilities = setOf(Capability.STOP_ARRIVALS)))
-        orchestrator.stopArrivals(backend, StopArrivalsQuery(StopId("s-1")), policy).test {
+        orchestrator.stopArrivals(backend, site, StopArrivalsQuery(StopId("s-1")), policy).test {
             backend.emitArrivals(TransitOutcome.Err(TransitError.Empty))
             assertEquals(Realtime.Empty, awaitItem())
             cancelAndIgnoreRemainingEvents()
@@ -93,7 +97,7 @@ class OrchestratorSpec {
     @Test
     fun `推模式_推送错误映射为Error`() = runTest {
         val backend = FakeStreamingArrivalsBackend(fakeManifest(capabilities = setOf(Capability.STOP_ARRIVALS)))
-        orchestrator.stopArrivals(backend, StopArrivalsQuery(StopId("s-1")), policy).test {
+        orchestrator.stopArrivals(backend, site, StopArrivalsQuery(StopId("s-1")), policy).test {
             backend.emitArrivals(TransitOutcome.Err(TransitError.Network()))
             val err = awaitItem() as Realtime.Error<StopArrivals>
             assertTrue(err.error is TransitError.Network)
@@ -104,7 +108,7 @@ class OrchestratorSpec {
     @Test
     fun `routeRealtime_无能力_Unsupported透传`() = runTest {
         val backend = FakeBackend(fakeManifest(capabilities = setOf(Capability.STOP_ARRIVALS)))
-        orchestrator.routeRealtime(backend, RouteId("r-1"), io.allbus.core.model.DirectionId("d1"), policy).test {
+        orchestrator.routeRealtime(backend, site, RouteId("r-1"), io.allbus.core.model.DirectionId("d1"), policy).test {
             assertEquals(Realtime.Loading, awaitItem()) // 轮询先发 Loading
             val err = awaitItem() as Realtime.Error<RouteRealtime>
             assertTrue(err.error is TransitError.Unsupported)

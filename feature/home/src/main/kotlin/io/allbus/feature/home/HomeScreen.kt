@@ -30,12 +30,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mohamedrejeb.calf.permissions.CoarseLocation
 import com.mohamedrejeb.calf.permissions.ExperimentalPermissionsApi
+import com.mohamedrejeb.calf.permissions.Permission
 import com.mohamedrejeb.calf.permissions.isGranted
 import com.mohamedrejeb.calf.permissions.rememberPermissionState
 import io.allbus.core.data.FavoriteEntry
 import io.allbus.core.data.HistoryEntry
 import io.allbus.core.data.RouteRowState
 import io.allbus.core.data.RowRealtime
+import io.allbus.core.data.SiteId
 import io.allbus.core.designsystem.theme.AllBusTheme
 import io.allbus.core.model.Arrival
 import io.allbus.core.model.Eta
@@ -61,9 +63,6 @@ private val listBottomSpacing = 80.dp
 /** 附近面板内站点卡间距(§五.2 间距刻度)。 */
 private val nearbyCardSpacing = 12.dp
 
-/** QUERY 等无行条目的静态占位(实际渲染前已被 refId 检查跳过,仅为类型兜底)。 */
-private val emptyHomeRowFlow = flowOf<HomeRow?>(null)
-
 /** 无行条目的实时占位(静默)。 */
 private val emptyRowRealtimeFlow = flowOf(RowRealtime.Loading)
 
@@ -81,15 +80,19 @@ fun HomeScreen(
     onNavigateRoute: (String, String) -> Unit,
     onNavigateStop: (String) -> Unit,
     onOpenPanel: (HomePanel) -> Unit,
-    onSaveAlertRule: suspend (StopId, RouteId, Int) -> Unit,
+    onSaveAlertRule: suspend (StopId, RouteId, Int, SiteId?) -> Unit,
     viewModel: HomeViewModel,
     modifier: Modifier = Modifier,
+    /**
+     * 附近站点跳详情(docs/multi-backend.md §9.1):附近是**唯一**在 P2 就跨后端的路径
+     * (扇出多个 site),因此单独给一个带 site 的回调;历史/收藏仍走主站点,等 P3 持久化。
+     */
+    onNavigateNearbyStop: (SiteId, String) -> Unit = { _, stopId -> onNavigateStop(stopId) },
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
 
     // 附近面板定位授权:授权后重取最后已知位置(nearbyMode LOCATION ↔ FALLBACK)
-    val context = LocalContext.current
-    var locationGrantedState = rememberPermissionState(com.mohamedrejeb.calf.permissions.Permission.CoarseLocation)
+    var locationGrantedState = rememberPermissionState(Permission.CoarseLocation)
 
     SideEffect(locationGrantedState.status.isGranted) {
         viewModel.refreshLocation()
@@ -109,6 +112,7 @@ fun HomeScreen(
                 onGrantClick = { locationGrantedState.launchPermissionRequest() },
                 onOpenPanel = { onOpenPanel(HomePanel.NEARBY) },
                 onNavigateStop = onNavigateStop,
+                onNavigateNearbyStop = onNavigateNearbyStop,
                 modifier = Modifier.testTag("home/panel-nearby"),
             )
         }
@@ -167,8 +171,9 @@ private fun HistorySection(
                 entries.take(HOME_PREVIEW_LIMIT).forEach { entry ->
                     val refId = entry.refId ?: return@forEach
                     // 静态流首帧由条目信息打底;realtimeFlow 不在列表作用域收集(槽内收集,刷新只重组徽标)
-                    val staticFlow = remember(entry) { observeRowStatic(entry) } ?: emptyHomeRowFlow
-                    val rowState = staticFlow.collectAsStateWithLifecycle(initialValue = entry.staticRow())
+                    val staticFlow = remember(entry) { observeRowStatic(entry) } ?: return@forEach
+                    val initial = remember(entry) { entry.staticRow() } ?: return@forEach
+                    val rowState = staticFlow.collectAsStateWithLifecycle(initialValue = initial)
                     HomeRowListItem(
                         row = rowState.value,
                         realtimeFlow = remember(entry) { observeRowRealtime(entry) } ?: emptyRowRealtimeFlow,
@@ -206,8 +211,9 @@ private fun FavoriteSection(
             MochiListCard {
                 entries.take(HOME_PREVIEW_LIMIT).forEach { entry ->
                     // 静态流首帧由条目信息打底;realtimeFlow 不在列表作用域收集(槽内收集,刷新只重组徽标)
+                    val initial = remember(entry) { entry.staticRow() }
                     val rowState = remember(entry) { observeRowStatic(entry) }
-                        .collectAsStateWithLifecycle(initialValue = entry.staticRow())
+                        .collectAsStateWithLifecycle(initialValue = initial)
                     HomeRowListItem(
                         row = rowState.value,
                         realtimeFlow = remember(entry) { observeRowRealtime(entry) },
@@ -231,6 +237,7 @@ private fun NearbySection(
     onGrantClick: () -> Unit,
     onOpenPanel: () -> Unit,
     onNavigateStop: (String) -> Unit,
+    onNavigateNearbyStop: (SiteId, String) -> Unit = { _, id -> onNavigateStop(id) },
     modifier: Modifier = Modifier,
 ) {
     PanelSection(
@@ -270,7 +277,11 @@ private fun NearbySection(
                         routes = stop.routes,
                         showClockButton = false,
                         modifier = Modifier.testTag("home/nearby-card"),
-                        onOpenStop = { onNavigateStop(stop.stopId.raw) },
+                        onOpenStop = {
+                            // 带 site:扇出结果可能来自任意后端/城市,不能落到主站点
+                            val site = stop.site
+                            if (site != null) onNavigateNearbyStop(site, stop.stopId.raw) else onNavigateStop(stop.stopId.raw)
+                        },
                     )
                 }
             }

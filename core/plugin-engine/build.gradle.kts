@@ -23,6 +23,8 @@ val copyPluginTestResources = tasks.register<Copy>("copyPluginTestResources") {
     from(project(":plugins:demo").fileTree("src/main/resources/plugin"))
     from(project(":plugins:reference").fileTree("src/main/resources/plugin"))
     from(project(":plugins:gtfs-elk").fileTree("src/main/resources/plugin"))
+    // 本地测试插件(不入库)
+    from(project(":plugins:chelaile").fileTree("src/main/resources/plugin"))
     into(pluginTestResourcesDir)
 }
 

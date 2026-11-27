@@ -1,6 +1,7 @@
 package io.allbus.core.backend
 
 import io.allbus.core.model.Capability
+import io.allbus.core.model.GeoBounds
 import io.allbus.core.model.TransitError
 import io.allbus.core.model.TransitOutcome
 import kotlinx.serialization.json.JsonArray
@@ -83,6 +84,13 @@ class PluginManifestParser {
             EngineKind.NATIVE -> raw.str("entry")?.also { requireEntryRelativeJs(it) }
         }
 
+        // 聚合型后端的城市参数(docs/multi-backend.md §6.2):必须指向本 manifest 的 settings 键,
+        // 否则宿主无从注入——作者打错键名会静默失效,故在解析期拒绝。
+        val cityParam = raw.obj("city")?.str("param")?.takeIf { it.isNotBlank() }
+        if (cityParam != null && settings.none { it.key == cityParam }) {
+            throw IllegalArgumentException("city.param 必须指向本 manifest 的 settings 键: $cityParam")
+        }
+
         BackendManifest(
             id = BackendId(id),
             name = name,
@@ -93,9 +101,11 @@ class PluginManifestParser {
             pollHintSeconds = pollHints,
             netAllowlist = net,
             settings = settings,
+            scope = parseScope(raw.obj("scope")),
             minHostApi = raw.int("minHostApi") ?: 1,
             entry = entry,
             declaration = if (engine == EngineKind.NATIVE) raw else null,
+            cityParam = cityParam,
         )
     }.fold(
         onSuccess = { TransitOutcome.Ok(it) },
@@ -106,6 +116,38 @@ class PluginManifestParser {
         if (entry.startsWith("/") || entry.split('/').any { it == ".." } || !entry.endsWith(".js")) {
             throw IllegalArgumentException("entry 必须是包内相对 .js 路径: $entry")
         }
+    }
+
+    /**
+     * `scope` 块(docs/multi-backend.md §6.3):`bounds` 接受数组 `[minLon,minLat,maxLon,maxLat]`
+     * (GeoJSON 顺序)或同名对象两种写法;范围/顺序校验交 [GeoBounds] 的 init。
+     * `bounds` 畸形 → Parse(覆盖是路由输入,静默丢弃会让自动选城悄悄失效)。
+     */
+    private fun parseScope(raw: JsonObject?): Scope {
+        if (raw == null) return Scope()
+        return Scope(
+            city = raw.str("city")?.takeIf { it.isNotBlank() },
+            region = raw.str("region")?.takeIf { it.isNotBlank() },
+            bounds = raw["bounds"]?.let { parseBounds(it) },
+        )
+    }
+
+    private fun parseBounds(el: JsonElement): GeoBounds {
+        val obj = el as? JsonObject
+        if (obj != null) {
+            val nums = listOf("minLon", "minLat", "maxLon", "maxLat").map { key ->
+                obj[key]?.let { (it as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull() }
+                    ?: throw IllegalArgumentException("scope.bounds.$key 缺失或非数字")
+            }
+            return GeoBounds(nums[0], nums[1], nums[2], nums[3])
+        }
+        val arr = el as? JsonArray ?: throw IllegalArgumentException("scope.bounds 必须是数组或对象")
+        if (arr.size != 4) throw IllegalArgumentException("scope.bounds 数组必须是 [minLon,minLat,maxLon,maxLat] 四元")
+        val nums = arr.map { element ->
+            (element as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()
+                ?: throw IllegalArgumentException("scope.bounds 数组必须全部是数字")
+        }
+        return GeoBounds(nums[0], nums[1], nums[2], nums[3])
     }
 }
 

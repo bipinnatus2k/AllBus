@@ -3,8 +3,9 @@
 > **2026-11-23 后续清理（现状优先）**：M3 依赖与最后一批残留组件（Surface/Text/Icon/IconButton/Button/
 > TabRow/Progress/Snackbar 及 Material icons）已全部移除；`AllBusTheme` 只叠 `MochiTheme`
 > （动态色取系统 Monet 主色当种子），`AppScaffold` 改为非滚动 `MochiTitleBar` + 内容层且不再传
-> `PaddingValues`。本文 §2.1、§四 #2/#3 中"保留 MaterialTheme / M3 Scaffold 骨架"等过渡期描述
-> 仅作历史记录，以代码与本节为准。
+> `PaddingValues`。**2026-11-24 导航改用 `MochiNavHost` + `MochiNavigator`**（androidx.navigation 已移除，
+> 路由见 `AppRoute.kt`，Tab 在根路由内保存状态，详情页走 Mochi 转场）。本文 §2.1、§四 #2/#3/#4 中
+> "保留 MaterialTheme / M3 Scaffold / androidx NavHost" 等过渡期描述仅作历史记录，以代码与本节为准。
 
 > 本文是决策与契约，不含实现代码。所有 mochi API 名称均已对照
 > `D:/Project/kotlin/mochi-compose/mochi-compose/api/mochi-compose.api`（0.3.0 权威公开 API 清单）与
@@ -224,10 +225,10 @@ M3 层继续无 Shapes 定制（现状即如此，Theme.kt:92-96 未传 shape）
 2. **MainActivity**（app 模块，A 包）：`mochiEnableEdgeToEdge()` +
    `AllBusTheme { AllBusGlassBackdrop { AllBusNavHost() } }`
    （MainActivity.kt:15-19 现结构只加一层）。
-3. **AllBusNavHost**（A 包）：根 `Box`（AllBusNavHost.kt:90）内，
-   `NavHost(...)` 外层包 `Modifier.mochiBackdropSource(backdrop)` 并在最底部放
+3. **AllBusNavHost**（A 包）：根 `Box`（AllBusNavHost.kt）内，
+   `MochiNavHost(...)` 外层包 `Modifier.mochiBackdropSource(backdrop)` 并在最底部放
    `AllBusLightField()`（§二.7）——光场必须在来源层内，玻璃才取样得到；
-   底部 `MochiTabBar`（替代 FloatingTabBar，AllBusNavHost.kt:207-282）保持现有
+   底部 `MochiTabBar`（替代 FloatingTabBar，AllBusDockBar 包装）保持现有
    "NavHost 之后绘制"的兄弟顺序，从 `LocalMochiBackdrop.current` 取 backdrop
    （MochiTabBar 的 backdrop 参数默认值即 `LocalMochiBackdrop.current`，MochiTabBar.kt:131）。
 4. **屏幕内容全透明化**（布线成立的前提）：来源层里任何不透明底色都会挡住光场。
@@ -270,8 +271,8 @@ A 包在 AppScaffold 内部化改造时把这条接好；B/C/D 迁移顶栏时**
 |---|---|---|---|
 | 1 | `FloatingTabBar`（core/component/floatingtabbar/FloatingTabBar.kt，vendored 上游 io.github.elyesmasour:floatingTabBar）+ `rememberFloatingTabBarScrollConnection`（AllBusNavHost.kt:33-34/:91/:208-282） | `MochiTabBar`（api:1141；签名 selectedIndex/onSelect/items:ImmutableList<MochiTabItem>/scrollBehavior/onReselect/search/accessory/material=MochiTheme.materials.bar/backdrop=LocalMochiBackdrop.current，MochiTabBar.kt:117-132） | iOS 26 浮起胶囊玻璃 dock；`MochiTabItem(label, icon, selectedIcon, badge)`（MochiTabBarDefaults.kt:43-48）。4 个 Tab 全部作为普通 item（含 search），**不用** search/accessory 槽位改导航语义。滚动隐藏由 `rememberMochiTabBarScrollBehavior()`（api:1137）下滚收成小胶囊替代 rememberFloatingTabBarScrollConnection。`onReselect = null`（保持现行为，不加回顶）。material 参数默认取主题 bar 材质，勿写死。vendored FloatingTabBar 与其豁免目录 **保留不删**（detekt 排除 `**/floatingtabbar/**`，QualityConventionPlugin.kt:56），新代码全量过 detekt/ktlint |
 | 2 | `AppScaffold`（core/component/layout/AppScaffold.kt:83-114，签名保持） | 内部换骨：`M3 Scaffold` 保留骨架（现有调用点 20+ 处不动），`ContextualTopAppBar` 分支换玻璃顶栏；containerColor 默认透明（§3.2.4） | 公开签名逐参数不变（title/navigationIcon/actions/topBar/bottomBar/snackBarHost/floatingActionButton/…）；FAB 保留 M3（RouteDetailScreen.kt 刷新 FAB 等），玻璃化属于后续，不在本期 |
-| 3 | `ContextualTopAppBar`（AppScaffold.kt:38-79；`containerColor = surface.copy(alpha=0.98f)` :49；large=true 走 LargeTopAppBar） | compact → `MochiTitleBar`（api:2279；title/subtitle/navigationIcon/actions/background/barHeight/titleProgress/backgroundProgress/backdrop，MochiTitleBar.kt 源码 ：17-60）；large → `MochiLargeTitleScaffold` 族（api:2045-2048 有 Large/LazyLarge/Compact/LazyCompact 四件） | 顶栏玻璃 + 滚动边缘模糊（§2.4 第 4 行）；`backgroundProgress` 接列表滚动（`MochiScrollEdgeDefaults.progress`，api:2164-2166，ScrollState/LazyListState/LazyGridState 三重载）；返回钮用 `MochiBackButton`（api:2037）时它自动登记 navId——但 AllBus 保留 androidx.navigation（见 #4），MochiBackButton 在 MochiNavHost 外的行为是转发系统返回（application-integration.md:18），可直接用于无 Mochi 导航的顶栏 |
-| 4 | androidx.navigation `NavHost`（AllBusNavHost.kt:92-100，转场全 None） | **不换** MochiNavHost。保留 androidx NavHost + type-safe routes + restoreState（AllBusNavHost.kt:69-75） | 理由：Mochi 导航（rememberMochiNavigator/MochiNavHost，api:2063/2133）会整体改变导航架构并自带页面转场，违反"不重新加转场动画"约束（178b7a4 性能基线）。Mochi 组件在 androidx 导航下按"无导航上下文"使用（navId 不登记），共享顶栏变形等 Mochi 导航专属能力明确**放弃** |
+| 3 | `ContextualTopAppBar`（AppScaffold.kt:38-79；`containerColor = surface.copy(alpha=0.98f)` :49；large=true 走 LargeTopAppBar） | compact → `MochiTitleBar`（api:2279；title/subtitle/navigationIcon/actions/background/barHeight/titleProgress/backgroundProgress/backdrop，MochiTitleBar.kt 源码 ：17-60）；large → `MochiLargeTitleScaffold` 族（api:2045-2048 有 Large/LazyLarge/Compact/LazyCompact 四件） | 顶栏玻璃 + 滚动边缘模糊（§2.4 第 4 行）；`backgroundProgress` 接列表滚动（`MochiScrollEdgeDefaults.progress`，api:2164-2166，ScrollState/LazyListState/LazyGridState 三重载）；返回钮用 `MochiBackButton`（api:2037）时它自动登记 navId,在 MochiNavHost 内直接 pop;AllBus 已改用 MochiNavHost（见 #4） |
+| 4 | androidx.navigation `NavHost`（原 AllBusNavHost.kt，已删除依赖） | **改用 MochiNavHost + MochiNavigator**（2026-11-24 用户指令）：根路由 `AppRoute.Main` 承载 4 Tab（不压栈，SaveableStateHolder 保存各 Tab 状态），详情页以 `AppRoute` JSON 字符串路由 push/pop；每路由值一份 ViewModelStore，线路/站点详情参数经 Koin `parametersOf` 注入；`allbus://station/{stopId}` 由 MainActivity 解析并在 `onNewIntent` 续接 | Mochi 导航自带 iOS 侧推/预测性返回转场，替代原 `Enter/ExitTransition.None` 基线与 type-safe androidx routes；返回栈由 `rememberMochiNavigator` 跨重建保存；androidx.navigation-compose 依赖已移除 |
 | 5 | `AppListItem`（core/component/list/AppListItem.kt:48-59，ConstraintLayout，8 槽位） | 内部玻璃化 + 双轨：**AppListItem 保留自研容器、只做玻璃语境适配（改读主题槽位/透明底，不换库组件）**——它独有的 overlineContent/secondTrailingContent/thirdTrailingContent/endContent 槽位在 `MochiListRow`（api:1980；全参 title/subtitle/value/leading/trailing/chevron/checked/loading/enabled/destructive/colors/titleTrailing/status/leadingStyle/leadingSize，MochiListRow.kt:105-126 源码已核实）**没有对应槽位，特别是没有 overline**；不使用这些独有槽位的调用点才可换 `MochiListRow` 坐进 `MochiListCard`（api:1962）/`MochiListSection`（api:1963）。AppListItem 公开签名保持 | 行高与内边距跟 iOS 26 度量（application-integration.md:27 "MochiListRow for settings and key/value rows (iOS 26 metrics)"）；哪些调用点换行按 §四 #9 的 overline 判定执行 |
 | 6 | `SearchTextField`/`QuarkTextField`（core/component/text/SearchTextField.kt:27） | `MochiSearchBar`（api:874；query/onQueryChange/placeholder="搜索"/cancelText/onSearch/onCancel，源码已核实） | 在 core/component 提供 AllBus 搜索壳（保持 QuarkTextField 签名兼容或新增并行组件，由 A 定），placeholder/cancel 文案走资源；样式为 iOS 搜索胶囊玻璃关时实心 |
 | 7 | `AppIcon`（core/component/image/AppIcon.kt）/各处 Material Icons | `MochiIonicon(name, …)`（mochi-icons.api:38）+ `rememberMochiIonicon`（:40）；名称检索用 `MochiIonicons.search`（application-integration.md:92） | 新组件（dock/顶栏）一律 MochiIonicon；存量屏迁移时各包在自有文件内顺手替换。**具体 Ionicons 名称串不在此表臆造**：以 `MochiIonicons.search` 实测为准（home/notifications/settings/search/back/heart/refresh 七个语义各选 outline/filled 成对），核对结果记录在各包 PR |
@@ -308,8 +309,8 @@ A 包在 AppScaffold 内部化改造时把这条接好；B/C/D 迁移顶栏时**
 ### 跨包禁改清单（B/C/D 共同）
 
 - 不改任何 ViewModel/数据语义（HomeViewModel.kt、SearchViewModel.kt、NoticesViewModel.kt、各 detail VM 原样）。
-- 不重新加转场动画：AllBusNavHost.kt:96-99 的四个 `None` 保持；Mochi 组件**内部**的按压/选中微交互随组件自带，
-  不属于"转场动画"范畴，但发现卡顿即按 §七.2 降级路径关玻璃验证。
+- 转场：2026-11-24 起导航改用 MochiNavHost，页面转场由库的 iOS 侧推/预测性返回接管；原 `Enter/ExitTransition.None` 基线仅作历史。Mochi 组件**内部**的按压/选中微交互随组件自带，
+  发现卡顿即按 §七.2 降级路径关玻璃验证。
 - 不改 build 文件：mochi 依赖经 designsystem `api` 传递（§1.2）；**catalog/designsystem/component 的 build 改动全部归 A**。
 - 不自建 backdrop、不写 `if (glass)` 页面分支、不引 mochi-ios/mochi-nothing（§2.6/§3.3）。
 - feature/alert 的 `AlertConfigBottomDialogContent` 签名、designsystem 的
@@ -356,7 +357,7 @@ SettingsStore 玻璃键位与 app DI 接线）**先行合入**；B/C/D 在地基
 
 ### A = 组件库 + 导航
 
-- **所有权**：`gradle/libs.versions.toml`（mochi 三条目）、`core/designsystem/**`（含 build.gradle.kts：api 引入 mochi-compose/mochi-icons，主题栈、AllBusGlassBackdrop/AllBusGlassSurface/AllBusLightField；**含 semantic/ 四件 StopTimeline/ArrivalBadge/StopRealtimeView/Components 的玻璃语境适配——它们被 home(B) 与 routedetail/stationdetail(C) 双向消费（import 实测），必须单点在地基完成，见 §四 #14**）、`core/component/**`（含 build.gradle.kts：FloatingTabBar→MochiTabBar、AppScaffold/ContextualTopAppBar 内部玻璃化、AppListItem/QuarkTextField 壳）、`core/datastore/**`（SettingsStore 新增液态玻璃键位与 Flow 访问器，SettingsStore.kt:26/:111-116）、`app` 的 MainActivity.kt / AllBusNavHost.kt / Routes.kt / di/AppModule.kt（玻璃状态流接线；该文件含用户本地在途改动，遵守 §六开头保护条款）。
+- **所有权**：`gradle/libs.versions.toml`（mochi 三条目）、`core/designsystem/**`（含 build.gradle.kts：api 引入 mochi-compose/mochi-icons，主题栈、AllBusGlassBackdrop/AllBusGlassSurface/AllBusLightField；**含 semantic/ 四件 StopTimeline/ArrivalBadge/StopRealtimeView/Components 的玻璃语境适配——它们被 home(B) 与 routedetail/stationdetail(C) 双向消费（import 实测），必须单点在地基完成，见 §四 #14**）、`core/component/**`（含 build.gradle.kts：FloatingTabBar→MochiTabBar、AppScaffold/ContextualTopAppBar 内部玻璃化、AppListItem/QuarkTextField 壳）、`core/datastore/**`（SettingsStore 新增液态玻璃键位与 Flow 访问器，SettingsStore.kt:26/:111-116）、`app` 的 MainActivity.kt / AllBusNavHost.kt / AppRoute.kt / di/AppModule.kt（玻璃状态流接线；该文件含用户本地在途改动，遵守 §六开头保护条款）。
 - **任务要点**：§一（依赖）、§二（主题栈全节）、§三（backdrop 契约 + 布线 + ProvideMochiOverscroll 根级 +
   mochiEnableEdgeToEdge）、§四 #1-#7 与 #14；玻璃开关数据层：SettingsStore 键位 + Flow、
   app 接线 = MainActivity 经 Koin 既有 `single { SettingsStore(androidContext()) }`（AppModule.kt:74）collect
@@ -364,7 +365,7 @@ SettingsStore 玻璃键位与 app DI 接线）**先行合入**；B/C/D 在地基
   开关渲染）归 D，两包以"键名 + Flow 签名"为接口契约。
 - **兼容性红线**：`AllBusTheme`、`AppScaffold`、`ContextualTopAppBar`、`AppListItem`、`QuarkTextField`
   公开签名不动（8 个 feature 并行在调它们）；vendored FloatingTabBar 目录保留（detekt 豁免依赖它存在，
-  QualityConventionPlugin.kt:55-56）；Routes.kt 只增不改（深链 `allbus://station` 于 AllBusNavHost.kt:185-187 保持）。
+  QualityConventionPlugin.kt:55-56）；AppRoute.kt 只增不改（深链 `allbus://station/{stopId}` 解析在 AllBusNavHost.kt）。
 
 ### B = 主页
 

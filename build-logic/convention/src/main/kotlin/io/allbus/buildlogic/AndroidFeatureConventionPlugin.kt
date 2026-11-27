@@ -38,7 +38,6 @@ internal class AndroidFeatureConventionPlugin : Plugin<Project> {
             addDep("implementation", "ui-tooling-preview", catalog)
             addDep("debugImplementation", "ui-tooling", catalog)
 
-            addDep("implementation", "androidx-navigation-compose", catalog)
             addDep("implementation", "androidx-lifecycle-viewmodel-compose", catalog)
             addDep("implementation", "androidx-lifecycle-runtime-compose", catalog)
 

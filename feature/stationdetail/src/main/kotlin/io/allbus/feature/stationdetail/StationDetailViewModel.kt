@@ -1,11 +1,14 @@
 package io.allbus.feature.stationdetail
 
-import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.allbus.core.data.FavoriteRepository
 import io.allbus.core.data.PollKey
+import io.allbus.core.data.SiteId
+import io.allbus.core.data.StopRef
 import io.allbus.core.data.TransitClient
+import io.allbus.core.data.observeStopArrivals
+import io.allbus.core.data.stopFavoriteKey
 import io.allbus.core.model.Realtime
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.StopArrivals
@@ -21,35 +24,50 @@ data class StationDetailUiState(
     val favorite: Boolean = false,
 )
 
-/** 站点到站屏(推拉统一入口的第二个实时消费者)。 */
+/**
+ * 站点到站屏(推拉统一入口的第二个实时消费者)。
+ *
+ * [site] 指明该站属于哪个后端/城市(docs/multi-backend.md §7/§9.2);null = 主站点
+ * (旧路由/旧深链的兼容路径,与 P1 之前行为一致)。
+ */
 class StationDetailViewModel(
     private val transit: TransitClient,
     private val favorites: FavoriteRepository,
-    savedStateHandle: SavedStateHandle,
+    val stopId: StopId,
+    routeId: RouteId?,
+    private val site: SiteId? = null,
 ) : ViewModel() {
 
-    val stopId = StopId(savedStateHandle.get<String>("stopId") ?: "")
-    val routeId: String? = savedStateHandle.get<String>("routeId")?.takeIf { it.isNotBlank() }
-    private val routeIdValue: RouteId? = routeId?.let(::RouteId)
+    /** 收藏线路参照(可为 null);界面/WidgetPinner 使用的原始字符串。 */
+    val routeId: String? = routeId?.raw
+    private val routeIdValue: RouteId? = routeId
 
     private val favorite = MutableStateFlow(false)
 
     // 不要把「每秒时钟」并进 UI state —— 那会让整屏到站列表每秒重组;
     // 「N 秒前更新」由 UpdatedCaption 叶子自己 tick。
     val state: StateFlow<StationDetailUiState> = kotlinx.coroutines.flow.combine(
-        transit.observeStopArrivals(stopId, routeId = routeIdValue),
+        // 带 site 时走显式引用(直达该后端/城市);否则主站点
+        site?.let { transit.observeStopArrivals(StopRef(it, stopId), routeId = routeIdValue) }
+            ?: transit.observeStopArrivals(stopId, routeId = routeIdValue),
         favorite,
     ) { arrivals, fav -> StationDetailUiState(arrivals = arrivals, favorite = fav) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), StationDetailUiState())
 
+    private val favoriteKey = stopFavoriteKey(stopId, site)
+
     init {
         viewModelScope.launch {
-            favorite.value = favorites.isFavorite("stop:${stopId.raw}")
+            favorite.value = favorites.isFavorite(favoriteKey)
         }
     }
 
     fun refresh() {
-        transit.refresh(PollKey.Arrivals(stopId, routeId = routeIdValue))
+        // 轮询键含 site(P1):优先用本屏的 site,未指定时回退主站点
+        viewModelScope.launch {
+            val resolved = site ?: transit.primarySite()?.site ?: return@launch
+            transit.refresh(PollKey.Arrivals(resolved, stopId, routeId = routeIdValue))
+        }
     }
 
     fun toggleFavorite() {
@@ -57,8 +75,8 @@ class StationDetailViewModel(
             // 需要 StopSummary 名称:从最近一次 Ready 数据取
             val stop = (state.value.arrivals as? Realtime.Ready)?.data?.stop
             val summary = stop ?: io.allbus.core.model.StopSummary(stopId, "")
-            favorites.toggleStop(summary)
-            favorite.value = favorites.isFavorite("stop:${stopId.raw}")
+            favorites.toggleStop(summary, site = site)
+            favorite.value = favorites.isFavorite(favoriteKey)
         }
     }
 }

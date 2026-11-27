@@ -86,7 +86,7 @@ class GtfsIngestor(private val limits: IngestLimits = IngestLimits()) {
         CsvReader().rows(stream) { row ->
             if (header == null) {
                 header = row
-            } else if (row.size == header!!.size) {
+            } else if (row.size == header.size) {
                 rows.add(row)
             } else {
                 bad++
@@ -245,30 +245,53 @@ class GtfsIngestor(private val limits: IngestLimits = IngestLimits()) {
         }
 
         // ── stop_times → CSR(按 trip 分段);未知 trip/未收录 stop 的行跳过计数 ──
+        // 全表最大的一张:流式消费,不落 List<List<String>>(大 feed 可省数百 MB 峰值)
         val rowTrip = IntList()
         val rowStop = IntList()
         val rowSeq = IntList()
         val rowArr = IntList()
         val rowDep = IntList()
-        parseTable(zip, files, "stop_times.txt")?.let { t ->
-            val tripC = t.col("trip_id")
-            val stopC = t.col("stop_id")
-            val seqC = t.col("stop_sequence")
-            val arrC = t.col("arrival_time")
-            val depC = t.col("departure_time")
-            t.rows.forEach { r ->
-                val tripIdx = r.getOrNull(tripC)?.let { tripIdxByIdRef[dict.intern(it)] } ?: return@forEach
-                val stopId = r.getOrNull(stopC) ?: return@forEach
-                val stopIdx = stopIdxByIdRef[dict.intern(stopId)] ?: return@forEach // location_type 过滤/未知站
-                val arr = r.getOrNull(arrC)?.let { GtfsTime.seconds(it) } ?: -1
-                val dep = r.getOrNull(depC)?.let { GtfsTime.seconds(it) } ?: -1
-                if (arr < 0 && dep < 0) return@forEach // 无时刻行(GTFS 允许中间站缺时刻)仅当两侧都缺才丢
-                rowTrip.add(tripIdx)
-                rowStop.add(stopIdx)
-                rowSeq.add(r.getOrNull(seqC)?.toIntOrNull() ?: -1)
-                rowArr.add(arr)
-                rowDep.add(dep)
+        open(zip, files, "stop_times.txt")?.let { stream ->
+            var header: List<String>? = null
+            var headerSize = 0
+            var tripC = -1
+            var stopC = -1
+            var seqC = -1
+            var arrC = -1
+            var depC = -1
+            var good = 0
+            var bad = 0
+            CsvReader().rows(stream) { r ->
+                if (header == null) {
+                    header = r
+                    headerSize = r.size
+                    tripC = r.indexOf("trip_id")
+                    stopC = r.indexOf("stop_id")
+                    seqC = r.indexOf("stop_sequence")
+                    arrC = r.indexOf("arrival_time")
+                    depC = r.indexOf("departure_time")
+                } else if (r.size != headerSize) {
+                    bad++
+                } else {
+                    good++
+                    val tripIdx = r.getOrNull(tripC)?.let { tripIdxByIdRef[dict.intern(it)] }
+                    val stopId = r.getOrNull(stopC)
+                    val stopIdx = stopId?.let { stopIdxByIdRef[dict.intern(it)] }
+                    if (tripIdx != null && stopIdx != null) {
+                        val arr = r.getOrNull(arrC)?.let { GtfsTime.seconds(it) } ?: -1
+                        val dep = r.getOrNull(depC)?.let { GtfsTime.seconds(it) } ?: -1
+                        // 无时刻行(GTFS 允许中间站缺时刻)仅当两侧都缺才丢
+                        if (arr >= 0 || dep >= 0) {
+                            rowTrip.add(tripIdx)
+                            rowStop.add(stopIdx)
+                            rowSeq.add(r.getOrNull(seqC)?.toIntOrNull() ?: -1)
+                            rowArr.add(arr)
+                            rowDep.add(dep)
+                        }
+                    }
+                }
             }
+            if (good > 0 && bad > good) fail("stop_times.txt 坏行 $bad/$good 超过阈值,数据不可信")
         }
         val rowCount = rowTrip.size
         // 计数排序 → CSR(桶计数 O(n))
@@ -290,21 +313,29 @@ class GtfsIngestor(private val limits: IngestLimits = IngestLimits()) {
         }
 
         // ── pattern 指纹:先于方向派生,便于无 direction_id/headsign 的 feed 按走向推断方向 ──
-        class PatternAcc(val stops: MutableList<Int>, var count: Int = 0, var trips: MutableList<Int> = mutableListOf())
+        class PatternAcc(val stops: IntArray, var count: Int = 0, val trips: IntList = IntList())
         val patternByTrip = IntArray(trips.size) { -1 } // tripIdx → patternIdx
-        val patternKeyToIdx = HashMap<List<Int>, Int>()
+        // 哈希桶 → patternIdx:命中时逐元素比较 IntArray,避免每 trip 构造 List<Int>(Integer 装箱)
+        val patternByHash = HashMap<Int, MutableList<Int>>()
         val patternAccs = ArrayList<PatternAcc>()
         for (t in trips.indices) {
             val from = tripStart[t]
             val to = tripStart[t + 1]
             if (to - from == 0) continue
-            val key = (from until to).map { rowStopF[it] }
-            val idx = patternKeyToIdx.getOrPut(key) { patternAccs.size }.also {
-                if (it ==
-                    patternAccs.size
-                ) {
-                    patternAccs.add(PatternAcc(key.toMutableList()))
+            val hash = patternHash(rowStopF, from, to)
+            val bucket = patternByHash.getOrPut(hash) { mutableListOf() }
+            var idx = -1
+            for (p in bucket) {
+                val stops = patternAccs[p].stops
+                if (stops.size == to - from && patternEquals(stops, rowStopF, from)) {
+                    idx = p
+                    break
                 }
+            }
+            if (idx < 0) {
+                idx = patternAccs.size
+                bucket.add(idx)
+                patternAccs.add(PatternAcc(rowStopF.copyOfRange(from, to)))
             }
             patternAccs[idx].count++
             patternAccs[idx].trips.add(t)
@@ -366,19 +397,23 @@ class GtfsIngestor(private val limits: IngestLimits = IngestLimits()) {
         }
 
         // (routeIdx, dirLabel) → 众数 patternAcc
-        val modal = HashMap<Pair<Int, String>, PatternAcc>()
-        val dirHDC = HashMap<Pair<Int, String>, HashMap<Int, Int>>() // headsign 计数
+        // (routeIdx, dirLabel) 二级表:避免每 trip 构造 Pair 键
+        val modalByRoute = HashMap<Int, HashMap<String, PatternAcc>>()
+        val dirHDCByRoute = HashMap<Int, HashMap<String, HashMap<Int, Int>>>()
         for (t in trips.indices) {
             val p = patternByTrip[t]
             if (p < 0) continue
-            val key = trips[t].routeIdx to dirLabelOf[t]!!
+            val routeIdx = trips[t].routeIdx
+            val label = dirLabelOf[t]!!
             val acc = patternAccs[p]
-            val cur = modal[key]
-            if (cur == null || acc.count > cur.count) modal[key] = acc
+            val byLabel = modalByRoute.getOrPut(routeIdx) { HashMap() }
+            val cur = byLabel[label]
+            if (cur == null || acc.count > cur.count) byLabel[label] = acc
             val h = headsigns[t]
             if (h >= 0) {
-                val m = dirHDC.getOrPut(key) { HashMap() }
-                m[h] = (m[h] ?: 0) + 1
+                val counts = dirHDCByRoute.getOrPut(routeIdx) { HashMap() }
+                    .getOrPut(label) { HashMap() }
+                counts[h] = (counts[h] ?: 0) + 1
             }
         }
 
@@ -390,16 +425,17 @@ class GtfsIngestor(private val limits: IngestLimits = IngestLimits()) {
             val routeRec = routes[routeIdx]
             val orderedLabels = labels.sortedBy { it } // "0","1",其他按字典序
             for ((di, label) in orderedLabels.withIndex()) {
-                val acc = modal[routeIdx to label]
-                val stopsArr = acc?.stops?.toIntArray() ?: IntArray(0)
+                val acc = modalByRoute[routeIdx]?.get(label)
+                val stopsArr = acc?.stops ?: IntArray(0)
                 // 方向名:方向内最常见非空 headsign;缺 → 方向 N
-                val hd = dirHDC[routeIdx to label]?.maxByOrNull { it.value }?.let { dict[it.key] }
+                val hd = dirHDCByRoute[routeIdx]?.get(label)?.maxByOrNull { it.value }?.let { dict[it.key] }
                 val dirName = hd ?: "方向 ${di + 1}"
                 // first/last:众数 pattern 各 trip 首站出发秒 min/max
                 var firstSec = Int.MAX_VALUE
                 var lastSec = Int.MIN_VALUE
                 if (acc != null) {
-                    for (t in acc.trips) {
+                    for (ti in 0 until acc.trips.size) {
+                        val t = acc.trips.get(ti)
                         val from = tripStart[t]
                         val dep = rowDepF[from].takeIf { it >= 0 } ?: rowArrF[from]
                         if (dep >= 0) {
@@ -502,4 +538,23 @@ class GtfsIngestor(private val limits: IngestLimits = IngestLimits()) {
             LocalDate.of(raw.substring(0, 4).toInt(), raw.substring(4, 6).toInt(), raw.substring(6, 8).toInt())
         }.getOrNull()
     }
+}
+
+private const val FNV_OFFSET = -0x61c88647
+private const val FNV_PRIME = 16777619
+
+/** FNV-1a 风格哈希(rowStopF[from until to]);碰撞由 [patternEquals] 兜底。 */
+private fun patternHash(values: IntArray, from: Int, to: Int): Int {
+    var h = FNV_OFFSET
+    for (i in from until to) {
+        h = h xor values[i]
+        h *= FNV_PRIME
+    }
+    return h
+}
+
+/** 与 [patternHash] 配套的逐元素比较(仅哈希碰撞时执行)。 */
+private fun patternEquals(pattern: IntArray, values: IntArray, from: Int): Boolean {
+    for (i in pattern.indices) if (pattern[i] != values[from + i]) return false
+    return true
 }

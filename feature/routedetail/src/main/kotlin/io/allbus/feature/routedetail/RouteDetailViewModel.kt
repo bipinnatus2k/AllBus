@@ -1,12 +1,17 @@
 package io.allbus.feature.routedetail
 
-import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.allbus.core.data.FavoriteRepository
 import io.allbus.core.data.HistoryRepository
 import io.allbus.core.data.PollKey
+import io.allbus.core.data.RouteRef
+import io.allbus.core.data.SiteId
+import io.allbus.core.data.StopRef
 import io.allbus.core.data.TransitClient
+import io.allbus.core.data.observeRouteRealtime
+import io.allbus.core.data.observeStopArrivals
+import io.allbus.core.data.route
 import io.allbus.core.data.routeFavoriteKey
 import io.allbus.core.model.DirectionId
 import io.allbus.core.model.Realtime
@@ -36,16 +41,21 @@ data class RouteDetailUiState(
     val selectedStopId: StopId? = null,
 )
 
-/** 线路详情 + 方向切换(flatMapLatest 免费取消旧轮询)+ 每站实时角标。 */
+/**
+ * 线路详情 + 方向切换(flatMapLatest 免费取消旧轮询)+ 每站实时角标。
+ *
+ * [site] 指明该线路属于哪个后端/城市(docs/multi-backend.md §7);null = 主站点
+ * (旧路由/旧深链的兼容路径,与 P1 之前行为一致)。
+ */
 @OptIn(ExperimentalCoroutinesApi::class)
 class RouteDetailViewModel(
     private val transit: TransitClient,
     private val history: HistoryRepository,
     private val favorites: FavoriteRepository,
-    savedStateHandle: SavedStateHandle,
+    val routeId: RouteId,
+    /** 本屏线路所属站点;null = 主站点(docs multi-backend.md §7)。 */
+    val site: SiteId? = null,
 ) : ViewModel() {
-
-    val routeId = RouteId(savedStateHandle.get<String>("routeId") ?: "")
 
     private val detail = MutableStateFlow<TransitOutcome<RouteDetail>?>(null)
     private val direction = MutableStateFlow<DirectionId?>(null)
@@ -56,14 +66,24 @@ class RouteDetailViewModel(
 
     private val realtime: StateFlow<Realtime<RouteRealtime>> = direction
         .flatMapLatest { d ->
-            if (d == null) flowOf(Realtime.Loading) else transit.observeRouteRealtime(routeId, d)
+            if (d == null) {
+                flowOf(Realtime.Loading)
+            } else {
+                site?.let { transit.observeRouteRealtime(RouteRef(it, routeId), d) }
+                    ?: transit.observeRouteRealtime(routeId, d)
+            }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Realtime.Loading)
 
     /** 选中站的到站预报(FocusCard 数据源);未选中站时为 null。 */
     val arrivalsForSelected: StateFlow<Realtime<StopArrivals>?> = selectedStop
         .flatMapLatest { stopId ->
-            if (stopId == null) flowOf(null) else transit.observeStopArrivals(stopId, routeId)
+            if (stopId == null) {
+                flowOf(null)
+            } else {
+                site?.let { transit.observeStopArrivals(StopRef(it, stopId), routeId) }
+                    ?: transit.observeStopArrivals(stopId, routeId)
+            }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
@@ -92,11 +112,11 @@ class RouteDetailViewModel(
     private fun loadDetail() {
         detailJob?.cancel()
         detailJob = viewModelScope.launch {
-            when (val outcome = transit.route(routeId)) {
+            when (val outcome = site?.let { transit.route(RouteRef(it, routeId)) } ?: transit.route(routeId)) {
                 is TransitOutcome.Ok -> {
                     detail.value = outcome
                     direction.value = outcome.value.directions.firstOrNull()?.id
-                    favorite.value = favorites.isFavorite(routeFavoriteKey(outcome.value.route.id))
+                    favorite.value = favorites.isFavorite(routeFavoriteKey(outcome.value.route.id, site))
                 }
                 is TransitOutcome.Err -> detail.value = outcome
             }
@@ -113,7 +133,7 @@ class RouteDetailViewModel(
         val stops = detail.value?.getOrNull()?.direction(dir ?: return)?.stops.orEmpty()
         val refStop = selectedStop.value?.takeIf { sel -> stops.any { it.stopId == sel } }
         viewModelScope.launch(NonCancellable) {
-            history.recordBrowseRoute(route, refStopId = refStop, refDirectionId = dir)
+            history.recordBrowseRoute(route, refStopId = refStop, refDirectionId = dir, site = site)
         }
     }
 
@@ -127,7 +147,12 @@ class RouteDetailViewModel(
     }
 
     fun refresh() {
-        direction.value?.let { transit.refresh(PollKey.Realtime(routeId, it)) }
+        val d = direction.value ?: return
+        // 轮询键含 site(P1):优先本屏 site,未指定时回退主站点
+        viewModelScope.launch {
+            val resolved = site ?: transit.primarySite()?.site ?: return@launch
+            transit.refresh(PollKey.Realtime(resolved, routeId, d))
+        }
     }
 
     /** 收藏线路:记录当前方向与页面所在站点(选中站,未选中回退首站),供主页实时到站尾部参照。 */
@@ -138,8 +163,8 @@ class RouteDetailViewModel(
         val refStop = selectedStop.value?.takeIf { sel -> stops.any { it.stopId == sel } }
             ?: stops.firstOrNull()?.stopId
         viewModelScope.launch {
-            favorites.toggleRoute(d.route, refStopId = refStop, refDirectionId = dir)
-            favorite.value = favorites.isFavorite(routeFavoriteKey(d.route.id))
+            favorites.toggleRoute(d.route, refStopId = refStop, refDirectionId = dir, site = site)
+            favorite.value = favorites.isFavorite(routeFavoriteKey(d.route.id, site))
         }
     }
 }

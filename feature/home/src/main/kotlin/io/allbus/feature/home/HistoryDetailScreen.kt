@@ -20,14 +20,13 @@ import androidx.paging.compose.collectAsLazyPagingItems
 import io.allbus.core.data.HistoryEntry
 import io.allbus.core.data.HistoryRepository
 import io.allbus.core.data.RowRealtime
+import io.allbus.core.data.SiteId
 import io.allbus.core.data.TransitRowRepository
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.StopId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
-
-private val emptyHistoryRowFlow = flowOf<HomeRow?>(null)
 
 /**
  * 浏览历史详情:线路+站点混排分页(与主页历史面板同源)。
@@ -38,13 +37,14 @@ private val emptyHistoryRowFlow = flowOf<HomeRow?>(null)
 fun HistoryDetailScreen(
     onNavigateRoute: (String, String) -> Unit,
     onNavigateStop: (String) -> Unit,
-    onSaveAlertRule: suspend (StopId, RouteId, Int) -> Unit,
+    onSaveAlertRule: suspend (StopId, RouteId, Int, SiteId?) -> Unit,
     onNavigateUp: () -> Unit,
     viewModel: HistoryDetailViewModel,
     modifier: Modifier = Modifier,
 ) {
     val pagingItems = viewModel.data.collectAsLazyPagingItems()
     val refreshStarted = rememberPagingRefreshStarted(pagingItems)
+    val skeletonVisible = rememberPagedSkeletonVisible(pagingItems, viewModel.seedHistory, refreshStarted)
     var alertTarget by remember { mutableStateOf<AlertTarget?>(null) }
     val emptyText = stringResource(HomePanel.HISTORY.emptyRes)
     HomeDetailScaffold(
@@ -56,14 +56,16 @@ fun HistoryDetailScreen(
             items = pagingItems,
             seed = viewModel.seedHistory,
             refreshStarted = refreshStarted,
+            skeletonVisible = skeletonVisible,
             emptyText = emptyText,
             key = { it.id },
             contentType = { it.kind.raw },
         ) { entry ->
             val refId = entry.refId ?: return@pagedRows
             // 静态首帧由条目信息打底(QUERY 无 refId 已在上方跳过);realtimeFlow 槽内收集
-            val staticFlow = remember(entry) { viewModel.observeRowStatic(entry) } ?: emptyHistoryRowFlow
-            val rowState = staticFlow.collectAsStateWithLifecycle(initialValue = entry.staticRow())
+            val staticFlow = remember(entry) { viewModel.observeRowStatic(entry) } ?: return@pagedRows
+            val initial = remember(entry) { entry.staticRow() } ?: return@pagedRows
+            val rowState = staticFlow.collectAsStateWithLifecycle(initialValue = initial)
             HomeRowListItem(
                 row = rowState.value,
                 realtimeFlow = remember(entry) { viewModel.observeRowRealtime(entry) } ?: flowOf(RowRealtime.Loading),
@@ -116,8 +118,8 @@ class HistoryDetailViewModel(
     preview: HomePanelPreview,
 ) : ViewModel() {
 
-    /** 过渡种子:主页预览快照(VM 构造时定型)。 */
-    val seedHistory: List<HistoryEntry> = preview.history
+    /** 过渡种子:主页预览快照(VM 构造时定型);QUERY 无 refId 不可渲染,先剔除(否则会占空槽并抑制骨架)。 */
+    val seedHistory: List<HistoryEntry> = preview.history.filter { it.refId != null }
 
     /**
      * 浏览历史分页(线路+站点混排,与主页预览同 ts 顺序)。

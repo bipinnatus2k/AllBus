@@ -34,6 +34,20 @@ internal class HookedFetcher(
         return resp
     }
 
+    override suspend fun fetchToFile(
+        request: FeedRequest,
+        file: java.io.File,
+        onProgress: ((bytesSoFar: Long, bytesTotal: Long?) -> Unit)?,
+    ): FeedResponse {
+        var req = applyHook(request, authFailed = false)
+        var resp = inner.fetchToFile(req, file, onProgress)
+        if ((resp.status == 401 || resp.status == 403) && hook != null) {
+            req = applyHook(request, authFailed = true)
+            resp = inner.fetchToFile(req, file, onProgress)
+        }
+        return resp
+    }
+
     private suspend fun applyHook(request: FeedRequest, authFailed: Boolean): FeedRequest {
         val h = hook ?: return request
         val reqJson = buildJsonObject {

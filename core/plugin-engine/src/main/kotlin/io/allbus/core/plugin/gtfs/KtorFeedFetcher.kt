@@ -1,28 +1,37 @@
 package io.allbus.core.plugin.gtfs
 
 import io.ktor.client.HttpClient
-import io.ktor.client.plugins.timeout
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.HttpHeaders
 import io.ktor.http.URLBuilder
-import io.ktor.http.isSuccess
-import io.ktor.http.takeFrom
-import io.ktor.utils.io.core.isEmpty
-import io.ktor.utils.io.core.readBytes
-import io.ktor.utils.io.readRemaining
+import io.ktor.utils.io.readAvailable
 
 /**
  * Ktor 实现(docs/gtfs-native.md §8.1):复用宿主 HttpClient(不跟随重定向);
  * 重定向策略 = 同 origin 重发 auth、跨 origin 剥离 auth(凭据化重定向同一条浏览器规则)、上限 3 跳;
  * 条件请求 If-None-Match;进度按块回调;key 一律掩码。
+ *
+ * 静态大文件走 [fetchToFile] 直接流式落盘;RT 小文件走 [fetch] 缓冲区。
  */
 class KtorFeedFetcher(private val client: HttpClient) : GtfsFeedFetcher {
 
     override suspend fun fetch(
         request: FeedRequest,
         onProgress: ((bytesSoFar: Long, bytesTotal: Long?) -> Unit)?,
+    ): FeedResponse = execute(request, onProgress, file = null)
+
+    override suspend fun fetchToFile(
+        request: FeedRequest,
+        file: java.io.File,
+        onProgress: ((bytesSoFar: Long, bytesTotal: Long?) -> Unit)?,
+    ): FeedResponse = execute(request, onProgress, file)
+
+    private suspend fun execute(
+        request: FeedRequest,
+        onProgress: ((bytesSoFar: Long, bytesTotal: Long?) -> Unit)?,
+        file: java.io.File?,
     ): FeedResponse {
         var url = buildUrl(request.url, request.authQuery)
         var authHeader = request.authHeader
@@ -55,25 +64,31 @@ class KtorFeedFetcher(private val client: HttpClient) : GtfsFeedFetcher {
             }
             val channel = response.bodyAsChannel()
             val contentLength = response.headers[HttpHeaders.ContentLength]?.toLongOrNull()
-            val out = java.io.ByteArrayOutputStream()
+            val bufferOut = if (file == null) java.io.ByteArrayOutputStream() else null
+            val fileOut = file?.outputStream()?.buffered()
             var soFar = 0L
-            while (!channel.isClosedForRead) {
-                val chunk = channel.readRemaining(64 * 1024L)
-                val bytes = chunk.readBytes()
-                if (bytes.isEmpty()) break
-                out.write(bytes)
-                soFar += bytes.size
-                // 静态下载守卫:超过上限即中止(不必等摄入期才发现,docs §8.1)
-                if (request.maxBytes != null && soFar > request.maxBytes) {
-                    throw IllegalStateException("下载体积超出上限(${request.maxBytes}): ${maskUrl(url)}")
+            try {
+                // 复用同一块缓冲:避免每 64KB 一次 ByteArray 分配(大 zip 曾经每块一块)
+                val buffer = ByteArray(READ_BUFFER_BYTES)
+                while (!channel.isClosedForRead) {
+                    val n = channel.readAvailable(buffer, 0, buffer.size)
+                    if (n <= 0) break
+                    if (bufferOut != null) bufferOut.write(buffer, 0, n) else fileOut?.write(buffer, 0, n)
+                    soFar += n
+                    // 静态下载守卫:超过上限即中止(不必等摄入期才发现,docs §8.1)
+                    if (request.maxBytes != null && soFar > request.maxBytes) {
+                        throw IllegalStateException("下载体积超出上限(${request.maxBytes}): ${maskUrl(url)}")
+                    }
+                    onProgress?.invoke(soFar, contentLength)
                 }
-                onProgress?.invoke(soFar, contentLength)
+            } finally {
+                fileOut?.close()
             }
             return FeedResponse(
                 status = response.status.value,
                 etag = lastHeaders[HttpHeaders.ETag.lowercase()] ?: lastHeaders[HttpHeaders.ETag],
                 lastModified = lastHeaders[HttpHeaders.LastModified.lowercase()],
-                bytes = out.toByteArray(),
+                bytes = bufferOut?.toByteArray() ?: ByteArray(0),
                 headers = lastHeaders,
             )
         }
@@ -101,11 +116,16 @@ class KtorFeedFetcher(private val client: HttpClient) : GtfsFeedFetcher {
     }
 
     companion object {
+        private const val READ_BUFFER_BYTES = 64 * 1024
+
         // 机构礼貌 UA(docs §8.1)
         const val USER_AGENT = "AllBus-Android/1.0 (+GTFS; +local testing)"
 
+        /** query 掩码逻辑预编译(每次请求每跳都会调用)。 */
+        private val QUERY_MASK_RE = Regex("([?&][^=&]+)=([^&]+)")
+
         /** 日志/诊断用:query 参数值一律掩码(docs/gtfs-native.md §9)。 */
-        fun maskUrl(url: String): String = url.replace(Regex("([?&][^=&]+)=([^&]+)")) { m ->
+        fun maskUrl(url: String): String = url.replace(QUERY_MASK_RE) { m ->
             "${m.groupValues[1]}=***"
         }
     }

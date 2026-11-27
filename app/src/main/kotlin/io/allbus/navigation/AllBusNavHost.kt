@@ -1,15 +1,24 @@
 package io.allbus.navigation
 
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
+import android.content.Context
+import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -17,13 +26,13 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.navigation.NavHostController
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.rememberNavController
-import androidx.navigation.navDeepLink
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import io.allbus.R
 import io.allbus.core.component.tabbar.AllBusDockBar
+import io.allbus.core.component.tabbar.AllBusDockDefaults
+import io.allbus.core.data.SiteId
 import io.allbus.core.database.AlertRuleDao
 import io.allbus.core.database.AlertRuleEntity
 import io.allbus.core.designsystem.theme.AllBusLightField
@@ -41,9 +50,11 @@ import io.allbus.feature.search.SearchScreen
 import io.allbus.feature.settings.SettingsScreen
 import io.allbus.feature.stationdetail.StationDetailScreen
 import io.allbus.widget.glance.details.WidgetPinner
+import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.context.GlobalContext
+import org.koin.core.parameter.parametersOf
 import ui.feice.mochi.basic.MochiTabItem
 import ui.feice.mochi.basic.rememberMochiTabBarScrollBehavior
 import ui.feice.mochi.effect.glass.LocalMochiBackdrop
@@ -51,60 +62,341 @@ import ui.feice.mochi.effect.glass.mochiBackdropSource
 import ui.feice.mochi.icons.MochiIconStyle
 import ui.feice.mochi.icons.MochiIonicon
 import ui.feice.mochi.navigation.LocalMochiBottomBarInset
+import ui.feice.mochi.navigation.MochiNavHost
+import ui.feice.mochi.navigation.MochiNavigator
+import ui.feice.mochi.navigation.rememberMochiNavigator
 
-/** dock 项键名与顺序(首页/公告/设置/搜索;原 3 常规 Tab + standalone 搜索全部作为普通项,§四 #1)。 */
+/** dock 项键名与顺序(首页/公告/设置/搜索;全部作为普通 Tab,§四 #1)。 */
 private val DockTabKeys = listOf("home", "notification", "setting", "search")
 
+/** MochiNavigator 的根路由:4 个 Tab 由根页内部承载,详情页压在它上面。 */
+private val RootRoute = AppRoute.Main.encode()
+
 /**
- * 主导航入口:type-safe routes + 玻璃 dock;宿主不包 Scaffold,各屏自持顶栏/Scaffold
- * (统一 ContextualTopAppBar 仅用于首页/公告/设置/搜索四个 Tab,其余页面用自己的)。
+ * 主导航入口(MochiNavHost):根路由承载 4 Tab,详情页以字符串路由压栈/出栈;
+ * 宿主不包 Scaffold,各屏自持顶栏/Scaffold。
  *
- * 性能排查:所有目的地转场关闭(Enter/ExitTransition.None,无共享元素/滑动/淡入淡出),
- * 恢复动画前先在此基线上定位卡顿来源(docs/architecture.md §12)。
- *
- * 液态玻璃布线(docs/liquid-glass-migration.md §3.2.3,backdrop 由 MainActivity 的
- * AllBusGlassBackdrop 提供,dock 经 LocalMochiBackdrop.current 取样,禁止自建):
- * - 根 Box 内 NavHost 外层包 mochiBackdropSource(取样来源层),光场 AllBusLightField 画在来源层最底部;
- * - dock 是画在来源之外的兄弟(MochiBackdrop.kt:42「玻璃不能画在来源里面」),MochiTabBar 玻璃胶囊;
- * - dock 滚动收起用 rememberMochiTabBarScrollBehavior,连接挂到 NavHost 的 nestedScroll
- *   (替换原 rememberFloatingTabBarScrollConnection + vendored FloatingTabBar,该目录保留不删);
- * - dock 全高经 LocalMochiBottomBarInset 提供给各屏,统一内容避让(§5.1,mochi 标题骨架自动消费)。
+ * - 路由:见 [AppRoute] 的 JSON 序列化编解码;MochiNavigator 负责返回栈/预测性返回/转场。
+ * - 每个路由值一份 ViewModelStore:被盖住/滑出屏幕的页保留 VM(等同 NavBackStackEntry 作用域),
+ *   路由离开返回栈时清空;RouteDetail/StationDetail 的路由参数经 Koin `parametersOf` 注入构造器。
+ * - Tab 切换不压栈:根页内用 SaveableStateHolder 保存各 Tab 状态,切回时恢复(替代原
+ *   androidx Navigation 的 `saveState/restoreState`);返回键在非首页 Tab 上先回首页。
+ * - 液态玻璃布线(docs/liquid-glass-migration.md §3.2):根级 AllBusGlassBackdrop 提供 backdrop,
+ *   光场画在来源层最底部,NavHost 外层包 mochiBackdropSource;dock 是来源层之外的兄弟。
+ * - 深链 `allbus://station?stopId=…&routeId=…` 由 MainActivity 传入 [deepLink],消费后回调清空。
  */
-// 路由 DSL:所有目的地集中声明,便于一览导航结构(超长用 @Suppress 精确豁免,惯例同 HomeScreen)
-@Suppress("LongMethod")
 @Composable
 fun AllBusNavHost(
     modifier: Modifier = Modifier,
-    nav: NavHostController = rememberNavController(),
+    deepLink: Uri? = null,
+    onConsumeDeepLink: () -> Unit = {},
 ) {
-    // 底栏切 Tab:保留/恢复各 Tab 状态,返回键先回 Home 而不是上一个 Tab
-    val navigateTab: (Any) -> Unit = { route ->
-        nav.navigate(route) {
-            launchSingleTop = true
-            restoreState = true
-            popUpTo(HomeRoute) { saveState = true }
-        }
-    }
-
+    val navigator = rememberMochiNavigator(root = RootRoute)
+    val context = LocalContext.current
     val alertRuleDao = remember { GlobalContext.get().get<AlertRuleDao>() }
-    val saveAlertRule: suspend (StopId, RouteId, Int) -> Unit = remember(alertRuleDao) {
-        { stopId, routeId, leadMinutes ->
+    val saveAlertRule: suspend (StopId, RouteId, Int, SiteId?) -> Unit = remember(alertRuleDao) {
+        { stopId, routeId, leadMinutes, site ->
             alertRuleDao.upsert(
                 AlertRuleEntity(
                     stopId = stopId.raw,
                     routeId = routeId.raw,
                     leadMinutes = leadMinutes,
+                    backendId = site?.backendId?.raw,
+                    cityId = site?.cityId,
                 ),
             )
         }
     }
 
-    // dock 项:标签走资源,图标 MochiIonicon 描边/实心成对(Ionicons 名经 ionicons-index.txt 实测:四者三画法齐备,§四 #7)
+    // 根页选中的 Tab:跨重建保存,与 MochiNavigator 的返回栈独立(切 Tab 不压栈)。
+    var selectedTabKey by rememberSaveable { mutableStateOf(DockTabKeys.first()) }
+    val selectedIndex = DockTabKeys.indexOf(selectedTabKey).coerceAtLeast(0)
+    val onSelectTab: (String) -> Unit = { key ->
+        selectedTabKey = key
+        // 从详情页点 dock:先清掉详情栈再回到 Tab(与原 popUpTo(Home) 语义一致)
+        navigator.popTo(0)
+    }
+    val pushRoute: (AppRoute) -> Unit = remember(navigator) {
+        { route -> navigator.pushOnce(route) }
+    }
+    val onNavigateUp: () -> Unit = remember(navigator) { { navigator.pop() } }
+
+    // 每个路由值一份 ViewModelStore:被盖住的页保留 VM,路由离开返回栈时清空。
+    // 清理等转场结束再做:退场动画期间页面仍在组合,提前清会导致它重建一份 VM。
+    val viewModelStores = remember { mutableMapOf<String, RouteViewModelStoreOwner>() }
+    LaunchedEffect(navigator) {
+        snapshotFlow { navigator.backStack to navigator.isTransitioning }.collect { (stack, transitioning) ->
+            if (transitioning) return@collect
+            val alive = stack.toSet()
+            viewModelStores.keys.filterNot { it in alive }.forEach { key ->
+                viewModelStores.remove(key)?.viewModelStore?.clear()
+            }
+        }
+    }
+
+    // 深链:冷启动 intent / onNewIntent 由 MainActivity 写入;消费一次后清空,避免重组重复 push。
+    val currentOnConsumeDeepLink by rememberUpdatedState(onConsumeDeepLink)
+    LaunchedEffect(deepLink) {
+        val uri = deepLink ?: return@LaunchedEffect
+        if (uri.scheme == "allbus" && uri.host == "station") {
+            // 兼容两种写法:path 段(allbus://station/{stopId})与 query(stopId=…)
+            val stopId = uri.getQueryParameter("stopId") ?: uri.pathSegments.firstOrNull()
+            stopId?.takeIf { it.isNotBlank() }?.let {
+                navigator.pushOnce(
+                    AppRoute.StationDetail(
+                        stopId = it,
+                        routeId = uri.getQueryParameter("routeId")?.takeIf { q -> q.isNotBlank() },
+                        // 站点归属(docs §10.2);缺省 = 旧通知,落到主站点
+                        backendId = uri.getQueryParameter("backendId")?.takeIf { q -> q.isNotBlank() },
+                        cityId = uri.getQueryParameter("cityId")?.takeIf { q -> q.isNotBlank() },
+                    ),
+                )
+            }
+        }
+        currentOnConsumeDeepLink()
+    }
+
+    val dockItems = rememberDockItems()
+    ScreenChrome(
+        modifier = modifier,
+        navigator = navigator,
+        selectedIndex = selectedIndex,
+        onSelectTab = onSelectTab,
+        dockItems = dockItems,
+    ) { raw ->
+        AppNavContent(
+            route = AppRoute.decode(raw) ?: AppRoute.Main,
+            selectedTabKey = selectedTabKey,
+            onSelectTab = onSelectTab,
+            navigator = navigator,
+            pushRoute = pushRoute,
+            onNavigateUp = onNavigateUp,
+            saveAlertRule = saveAlertRule,
+            context = context,
+            viewModelStore = { key -> viewModelStores.getOrPut(key) { RouteViewModelStoreOwner() } },
+        )
+    }
+}
+
+/**
+ * 屏幕外壳:玻璃取样来源层(光场 + MochiNavHost)与来源层之外的同级 dock。
+ * dock 与旧 NavHost 行为一致:所有页面都可见(画在来源层之外、盖在页面上),
+ * 底部留白经 [LocalMochiBottomBarInset] 交给各屏。
+ */
+@Composable
+private fun ScreenChrome(
+    navigator: MochiNavigator,
+    selectedIndex: Int,
+    onSelectTab: (String) -> Unit,
+    dockItems: ImmutableList<MochiTabItem>,
+    modifier: Modifier = Modifier,
+    content: @Composable (route: String) -> Unit,
+) {
+    Box(modifier = modifier) {
+        val tabScrollBehavior = rememberMochiTabBarScrollBehavior()
+        // dock 全高(dock 胶囊 + 底部留白 + 导航栏 inset):mochi 标题骨架经
+        // MochiTabScaffoldDefaults.contentBottomPadding() 自动消费,各屏不再手写避让魔法数(§5.1)
+        var dockHeightPx by remember { mutableIntStateOf(0) }
+        val density = LocalDensity.current
+        // 首帧先用常量估算(dock 高度固定 + 底部留白 + 导航栏 inset),避免 0 → 实测值造成的
+        // 「首帧留白偏小、第二帧跳变」(组合期读 / Layout 写的典型反向写);
+        // onSizeChanged 实测值一致时写入同值不触发重组,仅在环境差异时校正一次。
+        val navigationBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val estimatedDockInset = AllBusDockDefaults.Height + AllBusDockDefaults.BottomMargin + navigationBarBottom
+        val dockInset = if (dockHeightPx > 0) with(density) { dockHeightPx.toDp() } else estimatedDockInset
+        val backdrop = LocalMochiBackdrop.current
+        CompositionLocalProvider(LocalMochiBottomBarInset provides dockInset) {
+            // 玻璃取样来源层:光场在最底部(玻璃才有可折射的背景)+ MochiNavHost;backdrop 为 null 时是 no-op
+            Box(modifier = Modifier.mochiBackdropSource(backdrop)) {
+                AllBusLightField()
+                MochiNavHost(
+                    navigator = navigator,
+                    modifier = remember(tabScrollBehavior) {
+                        Modifier.nestedScroll(tabScrollBehavior.nestedScrollConnection)
+                    },
+                ) { raw -> content(raw) }
+            }
+        }
+
+        // dock 画在来源层之外的兄弟(玻璃不能画在来源里面,MochiBackdrop.kt:42);玻璃开关随主题 bar 材质
+        AllBusDockBar(
+            selectedIndex = selectedIndex,
+            onSelect = { index -> onSelectTab(DockTabKeys[index]) },
+            items = dockItems,
+            scrollBehavior = tabScrollBehavior,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .onSizeChanged { dockHeightPx = it.height },
+        )
+    }
+}
+
+/** 路由内容:按 [AppRoute] 分派;ViewModelStore 按路由值取,同路由重复压栈共享一份。 */
+@Composable
+private fun AppNavContent(
+    route: AppRoute,
+    selectedTabKey: String,
+    onSelectTab: (String) -> Unit,
+    navigator: MochiNavigator,
+    pushRoute: (AppRoute) -> Unit,
+    onNavigateUp: () -> Unit,
+    saveAlertRule: suspend (StopId, RouteId, Int, SiteId?) -> Unit,
+    context: Context,
+    viewModelStore: (String) -> RouteViewModelStoreOwner,
+) {
+    CompositionLocalProvider(LocalViewModelStoreOwner provides viewModelStore(route.encode())) {
+        when (route) {
+            AppRoute.Main -> MainTabs(
+                selectedTabKey = selectedTabKey,
+                onSelectTab = onSelectTab,
+                navigator = navigator,
+                pushRoute = pushRoute,
+                saveAlertRule = saveAlertRule,
+            )
+
+            is AppRoute.RouteDetail -> RouteDetailScreen(
+                onNavigateStop = { stopId, routeId ->
+                    pushRoute(
+                        AppRoute.StationDetail(
+                            stopId = stopId.raw,
+                            routeId = routeId.raw,
+                            backendId = route.backendId,
+                            cityId = route.cityId,
+                        ),
+                    )
+                },
+                onPinToWidget = { stop, routeId ->
+                    WidgetPinner.pin(context, stop, routeId, SiteId.of(route.backendId, route.cityId))
+                },
+                onSaveAlertRule = saveAlertRule,
+                onNavigateUp = onNavigateUp,
+                viewModel = koinViewModel { parametersOf(route.routeId, route.backendId, route.cityId) },
+            )
+
+            is AppRoute.StationDetail -> StationDetailScreen(
+                viewModel = koinViewModel {
+                    parametersOf(route.stopId, route.routeId, route.backendId, route.cityId)
+                },
+                onPinToWidget = { stop, routeId ->
+                    WidgetPinner.pin(context, stop, routeId, SiteId.of(route.backendId, route.cityId))
+                },
+                onNavigateUp = onNavigateUp,
+            )
+
+            AppRoute.FavoriteDetail -> FavoriteDetailScreen(
+                onNavigateRoute = { id, _ -> pushRoute(AppRoute.RouteDetail(id)) },
+                onNavigateStop = { id -> pushRoute(AppRoute.StationDetail(id)) },
+                onSaveAlertRule = saveAlertRule,
+                onNavigateUp = onNavigateUp,
+                viewModel = koinViewModel(),
+            )
+
+            AppRoute.HistoryDetail -> HistoryDetailScreen(
+                onNavigateRoute = { id, _ -> pushRoute(AppRoute.RouteDetail(id)) },
+                onNavigateStop = { id -> pushRoute(AppRoute.StationDetail(id)) },
+                onSaveAlertRule = saveAlertRule,
+                onNavigateUp = onNavigateUp,
+                viewModel = koinViewModel(),
+            )
+
+            AppRoute.NearbyDetail -> NearbyStopDetailScreen(
+                onNavigateRoute = { id -> pushRoute(AppRoute.RouteDetail(id)) },
+                onNavigateStop = { id -> pushRoute(AppRoute.StationDetail(id)) },
+                onSaveAlertRule = saveAlertRule,
+                onNavigateUp = onNavigateUp,
+                viewModel = koinViewModel(),
+            )
+
+            AppRoute.About -> AboutScreen(onNavigateUp = onNavigateUp)
+        }
+    }
+}
+
+/**
+ * 根页内 4 个 Tab:不压 MochiNavigator 栈,用 [rememberSaveableStateHolder] 分别保存各 Tab
+ * 的 rememberSaveable/滚动状态;切回时恢复。返回键在非首页 Tab 上先回首页
+ * (详情页打开时由 MochiNavHost 接管,本处理器禁用)。
+ */
+@Composable
+private fun MainTabs(
+    selectedTabKey: String,
+    onSelectTab: (String) -> Unit,
+    navigator: MochiNavigator,
+    pushRoute: (AppRoute) -> Unit,
+    saveAlertRule: suspend (StopId, RouteId, Int, SiteId?) -> Unit,
+) {
+    val tabStateHolder = rememberSaveableStateHolder()
+    BackHandler(enabled = !navigator.canPop && selectedTabKey != DockTabKeys.first()) {
+        onSelectTab(DockTabKeys.first())
+    }
+    tabStateHolder.SaveableStateProvider(selectedTabKey) {
+        when (selectedTabKey) {
+            "notification" -> NoticesScreen(viewModel = koinViewModel())
+            "setting" -> SettingsScreen(
+                viewModel = koinViewModel(),
+                onNavigateToAbout = { pushRoute(AppRoute.About) },
+            )
+
+            "search" -> SearchScreen(
+                // 搜索结果带 site:跳到该后端/城市的详情,而不是主站点(docs §9.1)
+                onNavigateRoute = { site, route ->
+                    pushRoute(
+                        AppRoute.RouteDetail(
+                            routeId = route.id.raw,
+                            backendId = site.backendId.raw,
+                            cityId = site.cityId,
+                        ),
+                    )
+                },
+                onNavigateStop = { site, stopId ->
+                    pushRoute(
+                        AppRoute.StationDetail(
+                            stopId = stopId,
+                            backendId = site.backendId.raw,
+                            cityId = site.cityId,
+                        ),
+                    )
+                },
+                viewModel = koinViewModel(),
+            )
+
+            else -> HomeScreen(
+                onNavigateRoute = { id, _ -> pushRoute(AppRoute.RouteDetail(id)) },
+                onNavigateStop = { id -> pushRoute(AppRoute.StationDetail(id)) },
+                // 附近扇出带 site:跳到该后端/城市的站点详情(docs multi-backend.md §9.1)
+                onNavigateNearbyStop = { site, id ->
+                    pushRoute(
+                        AppRoute.StationDetail(
+                            stopId = id,
+                            backendId = site.backendId.raw,
+                            cityId = site.cityId,
+                        ),
+                    )
+                },
+                onOpenPanel = { panel ->
+                    pushRoute(
+                        when (panel) {
+                            HomePanel.NEARBY -> AppRoute.NearbyDetail
+                            HomePanel.FAVORITES -> AppRoute.FavoriteDetail
+                            HomePanel.HISTORY -> AppRoute.HistoryDetail
+                        },
+                    )
+                },
+                onSaveAlertRule = saveAlertRule,
+                viewModel = koinViewModel(),
+            )
+        }
+    }
+}
+
+/** dock 项:标签走资源,图标 MochiIonicon 描边/实心成对(§四 #7)。 */
+@Composable
+private fun rememberDockItems(): ImmutableList<MochiTabItem> {
     val homeLabel = stringResource(R.string.nav_home)
     val noticesLabel = stringResource(R.string.nav_notices)
     val settingsLabel = stringResource(R.string.nav_settings)
     val searchLabel = stringResource(R.string.nav_search)
-    val dockItems = remember(homeLabel, noticesLabel, settingsLabel, searchLabel) {
+    return remember(homeLabel, noticesLabel, settingsLabel, searchLabel) {
         listOf(
             MochiTabItem(
                 label = homeLabel,
@@ -114,7 +406,9 @@ fun AllBusNavHost(
             MochiTabItem(
                 label = noticesLabel,
                 icon = { tint -> MochiIonicon(name = "notifications", tint = tint) },
-                selectedIcon = { tint -> MochiIonicon(name = "notifications", style = MochiIconStyle.Filled, tint = tint) },
+                selectedIcon = { tint ->
+                    MochiIonicon(name = "notifications", style = MochiIconStyle.Filled, tint = tint)
+                },
             ),
             MochiTabItem(
                 label = settingsLabel,
@@ -128,158 +422,15 @@ fun AllBusNavHost(
             ),
         ).toImmutableList()
     }
+}
 
-    var selectedTabKey by remember { mutableStateOf("home") }
-    val selectedIndex = DockTabKeys.indexOf(selectedTabKey).coerceAtLeast(0)
-    val selectTab: (Int) -> Unit = { index ->
-        selectedTabKey = DockTabKeys[index]
-        when (index) {
-            0 -> navigateTab(HomeRoute)
-            1 -> navigateTab(NoticesRoute)
-            2 -> navigateTab(SettingsRoute)
-            else -> navigateTab(SearchRoute)
-        }
-    }
+/** 一个路由值的 ViewModelStore 持有者(替代 NavBackStackEntry)。 */
+private class RouteViewModelStoreOwner : ViewModelStoreOwner {
+    override val viewModelStore: ViewModelStore = ViewModelStore()
+}
 
-    Box(modifier = modifier) {
-        val tabScrollBehavior = rememberMochiTabBarScrollBehavior()
-        // dock 全高(dock 胶囊 + 底部留白 + 导航栏 inset):mochi 标题骨架经
-        // MochiTabScaffoldDefaults.contentBottomPadding() 自动消费,各屏不再手写避让魔法数(§5.1)
-        var dockHeightPx by remember { mutableIntStateOf(0) }
-        val dockInset = with(LocalDensity.current) { dockHeightPx.toDp() }
-        val backdrop = LocalMochiBackdrop.current
-        CompositionLocalProvider(LocalMochiBottomBarInset provides dockInset) {
-            // 玻璃取样来源层:光场在最底部(玻璃才有可折射的背景)+ NavHost;backdrop 为 null 时是 no-op
-            Box(modifier = Modifier.mochiBackdropSource(backdrop)) {
-                AllBusLightField()
-                NavHost(
-                    navController = nav,
-                    startDestination = HomeRoute,
-                    modifier = remember(tabScrollBehavior) {
-                        Modifier.nestedScroll(tabScrollBehavior.nestedScrollConnection)
-                    },
-                    enterTransition = { EnterTransition.None },
-                    exitTransition = { ExitTransition.None },
-                    popEnterTransition = { EnterTransition.None },
-                    popExitTransition = { ExitTransition.None },
-                ) {
-                    composable<HomeRoute> {
-                        HomeScreen(
-                            onNavigateRoute = { id, _ ->
-                                nav.navigate(RouteDetailRoute(id)) { launchSingleTop = true }
-                            },
-                            onNavigateStop = { id ->
-                                nav.navigate(StationDetailRoute(stopId = id)) { launchSingleTop = true }
-                            },
-                            onOpenPanel = { panel ->
-                                val route = when (panel) {
-                                    HomePanel.NEARBY -> NearbyStopDetailRoute
-                                    HomePanel.FAVORITES -> FavoriteDetailRoute
-                                    HomePanel.HISTORY -> HistoryDetailRoute
-                                }
-                                nav.navigate(route) { launchSingleTop = true }
-                            },
-                            onSaveAlertRule = saveAlertRule,
-                            viewModel = koinViewModel(),
-                        )
-                    }
-                    composable<FavoriteDetailRoute> {
-                        FavoriteDetailScreen(
-                            onNavigateRoute = { id, _ ->
-                                nav.navigate(RouteDetailRoute(id)) { launchSingleTop = true }
-                            },
-                            onNavigateStop = { id ->
-                                nav.navigate(StationDetailRoute(stopId = id)) { launchSingleTop = true }
-                            },
-                            onSaveAlertRule = saveAlertRule,
-                            onNavigateUp = nav::navigateUp,
-                            viewModel = koinViewModel(),
-                        )
-                    }
-                    composable<HistoryDetailRoute> {
-                        HistoryDetailScreen(
-                            onNavigateRoute = { id, _ ->
-                                nav.navigate(RouteDetailRoute(id)) { launchSingleTop = true }
-                            },
-                            onNavigateStop = { id ->
-                                nav.navigate(StationDetailRoute(stopId = id)) { launchSingleTop = true }
-                            },
-                            onSaveAlertRule = saveAlertRule,
-                            onNavigateUp = nav::navigateUp,
-                            viewModel = koinViewModel(),
-                        )
-                    }
-                    composable<NearbyStopDetailRoute> {
-                        NearbyStopDetailScreen(
-                            onNavigateRoute = { id ->
-                                nav.navigate(RouteDetailRoute(id)) { launchSingleTop = true }
-                            },
-                            onNavigateStop = { id ->
-                                nav.navigate(StationDetailRoute(stopId = id)) { launchSingleTop = true }
-                            },
-                            onSaveAlertRule = saveAlertRule,
-                            onNavigateUp = nav::navigateUp,
-                            viewModel = koinViewModel(),
-                        )
-                    }
-                    composable<SearchRoute> {
-                        SearchScreen(
-                            onNavigateRoute = { route ->
-                                nav.navigate(RouteDetailRoute(route.id.raw)) { launchSingleTop = true }
-                            },
-                            onNavigateStop = { stopId ->
-                                nav.navigate(StationDetailRoute(stopId = stopId)) { launchSingleTop = true }
-                            },
-                            viewModel = koinViewModel(),
-                        )
-                    }
-                    composable<RouteDetailRoute> {
-                        val context = LocalContext.current
-                        RouteDetailScreen(
-                            onNavigateStop = { stopId, routeId ->
-                                nav.navigate(
-                                    StationDetailRoute(stopId = stopId.raw, routeId = routeId.raw),
-                                ) { launchSingleTop = true }
-                            },
-                            onPinToWidget = { stop, routeId -> WidgetPinner.pin(context, stop, routeId) },
-                            onSaveAlertRule = saveAlertRule,
-                            onNavigateUp = nav::navigateUp,
-                            viewModel = koinViewModel(),
-                        )
-                    }
-                    composable<StationDetailRoute>(
-                        deepLinks = listOf(navDeepLink<StationDetailRoute>(basePath = "allbus://station")),
-                    ) {
-                        val context = LocalContext.current
-                        StationDetailScreen(
-                            viewModel = koinViewModel(),
-                            onPinToWidget = { stop, routeId -> WidgetPinner.pin(context, stop, routeId) },
-                            onNavigateUp = nav::navigateUp,
-                        )
-                    }
-                    composable<NoticesRoute> { NoticesScreen(viewModel = koinViewModel()) }
-                    composable<SettingsRoute> {
-                        SettingsScreen(
-                            viewModel = koinViewModel(),
-                            onNavigateToAbout = {
-                                nav.navigate(AboutRoute) { launchSingleTop = true }
-                            },
-                        )
-                    }
-                    composable<AboutRoute> { AboutScreen(onNavigateUp = nav::navigateUp) }
-                }
-            }
-        }
-
-        // dock 画在来源层之外的兄弟(玻璃不能画在来源里面,MochiBackdrop.kt:42);玻璃开关随主题 bar 材质
-        AllBusDockBar(
-            selectedIndex = selectedIndex,
-            onSelect = selectTab,
-            items = dockItems,
-            scrollBehavior = tabScrollBehavior,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .onSizeChanged { dockHeightPx = it.height },
-        )
-    }
+/** 同路由不重复压栈(替代 launchSingleTop)。 */
+private fun MochiNavigator.pushOnce(route: AppRoute) {
+    val encoded = route.encode()
+    if (current != encoded) push(encoded)
 }

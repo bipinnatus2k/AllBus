@@ -12,6 +12,13 @@ enum class Capability(val wireName: String) {
     STOP_SEARCH("stop_search"),
     STOP_NEARBY("stop_nearby"),
     NOTICES("notices"),
+
+    /**
+     * 城市目录(docs/multi-backend.md §6.1):聚合型后端列出其服务的全部城市。
+     * op 请求**不带 cityId**(用户正因为不知道它才需要目录)。仅 QUICKJS 族可用;
+     * GTFS 一个 feed 即一个城市,不派生此项。
+     */
+    CITY_DIRECTORY("city_directory"),
     ;
 
     companion object {

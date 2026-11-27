@@ -57,8 +57,10 @@ class GtfsSpec private constructor(
         @Suppress("CyclomaticComplexMethod") // 声明式字段白名单校验
         private fun ofInner(m: BackendManifest): GtfsSpec {
             val raw = m.declaration ?: fail("gtfs 声明块缺失")
-            // 未知字段忽略(前向兼容);这些字段在 gtfs 族不生效 → Parse
-            for (f in listOf("capabilities", "pollHintSeconds", "minHostApi", "scope")) {
+            // 未知字段忽略(前向兼容);这些字段在 gtfs 族不生效 → Parse。
+            // scope 例外(docs/multi-backend.md §6.3):由 PluginManifestParser 解析进 manifest.scope
+            // (作者显式声明覆盖);未声明时宿主从静态索引派生 bbox。city 恒不生效——一个 feed 就是一个城市。
+            for (f in listOf("capabilities", "pollHintSeconds", "minHostApi", "city")) {
                 if (raw.containsKey(f)) fail("$f 此字段不生效(gtfs 包由宿主派生)")
             }
             val entry = raw.str("entry")

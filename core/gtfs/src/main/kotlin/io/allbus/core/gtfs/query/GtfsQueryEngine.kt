@@ -42,7 +42,16 @@ class GtfsRtSnapshot(
     val alerts: List<RtAlert>,
     val fetchedAtMs: Long,
     val stale: Boolean,
-)
+) {
+    /** SEVERE(severity_raw=4)置顶、发布时间降序、id 升序;排序只随快照做一次(分页复用)。 */
+    val sortedAlerts: List<RtAlert> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        alerts.sortedWith(
+            compareByDescending<RtAlert> { it.severityRaw == 4 }
+                .thenByDescending { it.activeStartMs ?: Long.MIN_VALUE }
+                .thenBy { it.id },
+        )
+    }
+}
 
 /**
  * 六 op GTFS 语义的唯一所在(docs/gtfs-native.md §7):全部映射决策与错误矩阵集中于此;
@@ -170,10 +179,13 @@ class GtfsQueryEngine(
         class Group(val route: RouteSummary, val directionId: DirectionId) {
             val arrivals = LinkedHashMap<String, Arrival>() // tripId → 最早
         }
-        val groups = LinkedHashMap<String, Group>()
+        // 分组数 = 该站线路数(通常 < 20):线性查表,避免每个 TU 拼字符串键。
+        val groups = ArrayList<Group>()
 
-        fun groupFor(route: RouteSummary, dir: DirectionId): Group =
-            groups.getOrPut("${route.id.raw}|${dir.raw}") { Group(route, dir) }
+        fun groupFor(route: RouteSummary, dir: DirectionId): Group {
+            groups.firstOrNull { it.route.id == route.id && it.directionId == dir }?.let { return it }
+            return Group(route, dir).also { groups.add(it) }
+        }
 
         val snap = rt.snapshot(setOf(RtNeed.TRIP_UPDATES))
         if (snap != null && !snap.stale) {
@@ -214,7 +226,6 @@ class GtfsQueryEngine(
                 val route = index.routeSummary(routeIdx)
                 val dir = DirectionId(index.routes[routeIdx].directions[dirIdx].label)
                 val g = groupFor(route, dir)
-                val stopPatternPos = stopPatternPos(routeIdx, dirIdx, stopIdx)
                 for (st in tu.stopTimes) {
                     if (st.scheduleRelationshipRaw == 1) continue // SKIPPED 跳过
                     // 站点匹配:stop_id 优先;仅给 stop_sequence 的 feed(Ełk)按行程行映射
@@ -227,8 +238,10 @@ class GtfsQueryEngine(
                         else -> false
                     }
                     if (!matches) continue
-                    val eta = etaOf(st, trip, nowMs, now)
-                    if (eta == null) continue
+                    val eta = etaOf(st, trip, nowMs, now) ?: continue
+                    // 命中后才查 pattern 位置(方向内 O(1) 预计算表),不匹配的 TU 零成本
+                    val stopPatternPos = index.routes[routeIdx].directions[dirIdx].positionOf(stopIdx)
+                        .takeIf { it >= 0 }
                     val key = tripId ?: "unknown"
                     val existing = g.arrivals[key]
                     if (existing == null || etaOrder(eta) < etaOrder(existing.eta)) {
@@ -253,12 +266,12 @@ class GtfsQueryEngine(
         }
         // 空/收班裁定:当日仍有班次(窗外) → Ok 空(此刻暂无);全天无 → Empty(已收班)
         if (groups.isEmpty()) {
-            val anyToday = index.scheduledDepartures(stopId, now, Duration.ofHours(23), 1).isNotEmpty()
+            val anyToday = index.hasDeparture(stopId, now, Duration.ofHours(23))
             if (anyToday) return TransitOutcome.Ok(StopArrivals(stop, emptyList()))
             return TransitOutcome.Err(TransitError.Empty)
         }
         val cap = limit ?: 6
-        val routeArrivals = groups.values
+        val routeArrivals = groups
             .filter { it.arrivals.isNotEmpty() } // 预测全部落空的分组(仅匹配到站但 eta 不可算)不展示空卡
             .map { g ->
                 RouteArrivals(
@@ -305,9 +318,6 @@ class GtfsQueryEngine(
         else -> Int.MAX_VALUE
     }
 
-    private fun stopPatternPos(routeIdx: Int, dirIdx: Int, stopIdx: Int): Int? =
-        index.routes[routeIdx].directions[dirIdx].modalStops.indexOf(stopIdx).takeIf { it >= 0 }
-
     /** stopsAway = 站在众数 pattern 的位置 − 车当前投影位置(VP join 可得时)。 */
     private fun stopsAway(tripId: String?, stopPatternPos: Int?, vPosByTrip: Map<String, Int>): Int? {
         if (tripId == null || stopPatternPos == null) return null
@@ -319,40 +329,35 @@ class GtfsQueryEngine(
 
     suspend fun notices(cursor: Int, pageSize: Int): TransitOutcome<Page<Notice>> {
         val snap = rt.snapshot(setOf(RtNeed.ALERTS))
-        val alerts = snap?.alerts ?: emptyList()
         val nowMs = clock.millis()
-        val active = alerts.filter { a -> a.activeEndMs == null || a.activeEndMs >= nowMs }
-        val sorted = active
-            .map { a ->
-                val pinned = a.severityRaw == 4
-                Triple(
-                    Notice(
-                        id = a.id,
-                        title = cleanAlertText(a.title) ?: "",
-                        body = cleanAlertText(a.body) ?: "",
-                        publishedAt = a.activeStartMs?.let { Instant.ofEpochMilli(it) },
-                        pinned = pinned,
-                    ),
-                    pinned,
-                    a.id,
-                )
-            }
-            .sortedWith(
-                compareByDescending<Triple<Notice, Boolean, String>> { it.second }
-                    .thenByDescending { it.first.publishedAt?.toEpochMilli() ?: Long.MIN_VALUE }
-                    .thenBy { it.third },
-            )
-            .map { it.first }
+        val active = snap?.sortedAlerts.orEmpty().filter { a -> a.activeEndMs == null || a.activeEndMs >= nowMs }
+        val pageSizeSafe = pageSize.coerceAtLeast(1)
         val from = cursor.coerceAtLeast(0)
-        val items = sorted.drop(from).take(pageSize.coerceAtLeast(1))
-        val next = from + pageSize.coerceAtLeast(1)
-        return TransitOutcome.Ok(Page(items, if (next < sorted.size) next else null))
+        val items = ArrayList<Notice>(minOf(pageSizeSafe, active.size))
+        var i = from
+        while (i < active.size && items.size < pageSizeSafe) {
+            val a = active[i++]
+            items.add(
+                Notice(
+                    id = a.id,
+                    title = cleanAlertText(a.title) ?: "",
+                    body = cleanAlertText(a.body) ?: "",
+                    publishedAt = a.activeStartMs?.let { Instant.ofEpochMilli(it) },
+                    pinned = a.severityRaw == 4,
+                ),
+            )
+        }
+        val next = from + pageSizeSafe
+        return TransitOutcome.Ok(Page(items, if (next < active.size) next else null))
     }
 }
 
-/** Alert 文案净化(§7.2):去 HTML 标签、压缩空白。 */
+/** Alert 文案净化(§7.2):去 HTML 标签、压缩空白。正则预编译,避免每个告警每次分页重复编译。 */
+private val ALERT_TAG_RE = Regex("<[^>]*>")
+private val ALERT_WS_RE = Regex("\\s+")
+
 private fun cleanAlertText(raw: String?): String? = raw
-    ?.replace(Regex("<[^>]*>"), " ")
-    ?.replace(Regex("\\s+"), " ")
+    ?.replace(ALERT_TAG_RE, " ")
+    ?.replace(ALERT_WS_RE, " ")
     ?.trim()
     ?.takeIf { it.isNotEmpty() }

@@ -78,7 +78,8 @@ class ClientSpec {
         assertEquals(2, states.size)
         assertTrue(states[0] is BackendState.Active)
         assertTrue(states[1] is BackendState.Disabled)
-        assertTrue(c.supports(Capability.ROUTE_CATALOG))
+        // 能力可用性经主站点判定(与查询路径同源)
+        assertTrue(Capability.ROUTE_CATALOG in c.primarySite()!!.backend.manifest.capabilities)
     }
 
     @Test
@@ -88,7 +89,7 @@ class ClientSpec {
         )
         val c = client(broken)
         assertTrue(c.routeCatalog().errorOrNull() is TransitError.Unsupported)
-        assertNull(c.activeBackendId())
+        assertNull(c.primarySite())
     }
 
     @Test
@@ -114,7 +115,7 @@ class ClientSpec {
                 states.filterIsInstance<BackendState.Active>().firstOrNull { it.manifest.id.raw == "b" }?.manifest?.id
             },
         )
-        assertEquals(BackendId("b"), c.activeBackendId())
+        assertEquals(BackendId("b"), c.primarySite()!!.site.backendId)
     }
 
     @Test
@@ -163,7 +164,7 @@ class ClientSpec {
             fakeManifest(id = "disabled", capabilities = setOf(Capability.NOTICES), protocol = "allbus.transit/2"),
         )
         val c = client(good, disabled, selector = BackendSelector { BackendId("disabled") })
-        assertEquals(BackendId("good"), c.activeBackendId())
+        assertEquals(BackendId("good"), c.primarySite()!!.site.backendId)
     }
 
     @Test
@@ -241,7 +242,7 @@ class ClientSpec {
         c.observeStopArrivals(StopId("s-1"), policy = policy).test {
             awaitItem()
             awaitItem() // Loading, Ready
-            c.refresh(PollKey.Arrivals(StopId("s-1")))
+            c.refresh(PollKey.Arrivals(SiteId(BackendId("only")), StopId("s-1")))
             val overlay = awaitItem() as Realtime.Ready<StopArrivals>
             assertTrue(overlay.refreshing)
             awaitItem() // Ready(重拉)

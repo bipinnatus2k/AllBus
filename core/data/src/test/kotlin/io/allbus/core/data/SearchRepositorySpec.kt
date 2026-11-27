@@ -36,10 +36,10 @@ class SearchRepositorySpec {
         )
         val repo = SearchRepository(client)
 
-        assertEquals(2, repo.searchRoutes("").getOrNull()!!.size) // 空 = 全量
-        assertEquals(1, repo.searchRoutes("1路").getOrNull()!!.size)
-        assertEquals(1, repo.searchRoutes("brt").getOrNull()!!.size) // 大小写不敏感
-        assertEquals(1, repo.searchRoutes("机场路口").getOrNull()!!.size) // longName 命中
-        assertTrue(repo.searchRoutes("不存在").getOrNull()!!.isEmpty())
+        assertEquals(2, repo.searchRoutes("").items.size) // 空 = 全量
+        assertEquals(1, repo.searchRoutes("1路").items.size)
+        assertEquals(1, repo.searchRoutes("brt").items.size) // 大小写不敏感
+        assertEquals(1, repo.searchRoutes("机场路口").items.size) // longName 命中
+        assertTrue(repo.searchRoutes("不存在").items.isEmpty())
     }
 }

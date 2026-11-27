@@ -14,6 +14,8 @@ import io.allbus.core.backend.PluginEngine
 import io.allbus.core.backend.PluginSource
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -61,17 +63,20 @@ class QuickJsLoadedPlugin private constructor(
     private val dispatcher: CoroutineDispatcher,
     private val executor: ExecutorService,
     private val manifest: BackendManifest,
+    private val requestSlot: RequestSlot,
 ) : LoadedPlugin {
+
+    /** 待派发请求(插件单线程内串行读写):宿主绑定直传,避免每调用拼 JS 字符串字面量。 */
+    private class RequestSlot {
+        var pending: String? = null
+    }
 
     private val json = Json { ignoreUnknownKeys = true }
 
     override suspend fun call(op: String, params: JsonObject): JsonObject = try {
         withContext(dispatcher) {
-            // 请求 JSON 经 JSON 字符串字面量传入(转义由 kotlinx 保证);补尾 undefined 避免 eval 结果转 Unit 失败
-            quickjs.evaluate<Unit>(
-                "globalThis.__allbus_result = null; globalThis.__request = ${jsStringLiteral(params.toString())};\n;undefined;\n",
-                filename = "dispatch.js",
-            )
+            // 请求 JSON 直接交给宿主绑定(__allbus_host.take_request),不再转义进 JS 源码
+            requestSlot.pending = params.toString()
             val envelope: JsonObject = try {
                 quickjs.evaluate<String>("await __allbus_call();", filename = "dispatch.js")
                     .let { json.parseToJsonElement(it) as JsonObject }
@@ -122,22 +127,33 @@ class QuickJsLoadedPlugin private constructor(
             closed = true
         }
         try {
-            // 不无限等待:插件若卡在原生执行中,超时后放弃并中断 dispatcher
-            executor.submit {
+            // 关闭任务排队到插件线程后立即返回:调用方可能是 Main(设置页 reloadBackends),
+            // 在此等待会把插件卡死放大成 ANR。
+            executor.execute {
                 try {
                     if (!quickjs.isClosed) quickjs.close()
                 } catch (_: Throwable) {
                     // 关闭失败不传播(幂等)
                 }
-            }.get(5, TimeUnit.SECONDS)
-        } catch (_: Throwable) {
-            // 超时/拒绝执行:继续 shutdownNow,避免泄漏线程
+            }
+        } catch (_: RejectedExecutionException) {
+            // executor 已关闭:无事可做
         } finally {
-            executor.shutdownNow()
+            executor.shutdown()
         }
+        // 兜底:插件卡在原生执行时 5s 后强制中断线程,避免线程泄漏(不阻塞调用方)
+        closeWatchdog.schedule({ executor.shutdownNow() }, CLOSE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
     }
 
     companion object {
+        private const val CLOSE_TIMEOUT_SECONDS = 5L
+
+        /** 关闭兜底调度:daemon 单线程,只在插件卡死时触发 shutdownNow。 */
+        private val closeWatchdog: ScheduledExecutorService =
+            Executors.newSingleThreadScheduledExecutor { r ->
+                Thread(r, "quickjs-close-watchdog").apply { isDaemon = true }
+            }
+
         /**
          * 创建 runtime 并完成三步初始化:绑定宿主函数 → 注入引擎引导脚本 → 执行插件代码(allbus.plugin 注册)。
          * 全程在插件专属单线程上。
@@ -152,6 +168,7 @@ class QuickJsLoadedPlugin private constructor(
             val entry = requireNotNull(manifest.entry) { "QUICKJS manifest 缺少 entry: ${manifest.id.raw}" }
             val executor = Executors.newSingleThreadExecutor { r -> Thread(r, "quickjs-${manifest.id.raw}") }
             val dispatcher = executor.asCoroutineDispatcher()
+            val requestSlot = RequestSlot()
             var runtime: QuickJs? = null
             try {
                 val plugin = withContext(dispatcher) {
@@ -161,13 +178,19 @@ class QuickJsLoadedPlugin private constructor(
                     quickjs.memoryLimit = 64L * 1024 * 1024
                     quickjs.maxStackSize = 1024L * 1024
                     quickjs.bindHostFunctions(host)
+                    // 请求直传:JS 侧取走即清空,避免大对象经 JS 源码转义二次拷贝
+                    quickjs.define("__allbus_host") {
+                        function("take_request") {
+                            requestSlot.pending.also { requestSlot.pending = null } ?: "{}"
+                        }
+                    }
                     quickjs.evaluate<Unit>(
                         "globalThis.__allbus_manifest_json = ${jsStringLiteral(manifestJson)};\n;undefined;\n",
                         filename = "manifest.js",
                     )
                     quickjs.evaluate<Unit>(ENGINE_BOOTSTRAP_JS + "\n;undefined;\n", filename = "engine-bootstrap.js")
                     quickjs.evaluate<Unit>(code + "\n;undefined;\n", filename = entry)
-                    QuickJsLoadedPlugin(quickjs, dispatcher, executor, manifest)
+                    QuickJsLoadedPlugin(quickjs, dispatcher, executor, manifest, requestSlot)
                 }
                 return plugin
             } catch (e: Throwable) {
@@ -290,7 +313,8 @@ globalThis.__allbus_result = null;
 globalThis.__allbus_call = async function () {
   // 每个出口都把信封写入 __allbus_result:宿主在 quickjs-kt 的 unhandled-rejection
   // 保护(插件 throw 会先于 catch 触发宿主钩子)打断 evaluate 时,仍能回读结果。
-  var req = JSON.parse(globalThis.__request);
+  globalThis.__allbus_result = null;
+  var req = JSON.parse(__allbus_host.take_request());
   // gtfs 请求修饰钩子的内部 op(宿主专用,插件作者不可见;docs/gtfs-native.md §10)
   if (req.op === "gtfs_request_hook") {
     if (!globalThis.__gtfs_hook || !globalThis.__gtfs_hook.request) {

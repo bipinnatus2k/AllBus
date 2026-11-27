@@ -1,6 +1,5 @@
 package io.allbus.feature.routedetail
 
-import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import app.cash.turbine.ReceiveTurbine
 import app.cash.turbine.test
@@ -87,7 +86,7 @@ class RouteDetailViewModelSpec {
             transit = client(fake),
             history = HistoryRepository(FakeSearchHistoryDao(), FakeBrowseHistoryDao()),
             favorites = FavoriteRepository(FakeFavoriteDao()),
-            savedStateHandle = SavedStateHandle(mapOf("routeId" to "1")),
+            routeId = RouteId("1"),
         )
 
         try {
@@ -126,7 +125,7 @@ class RouteDetailViewModelSpec {
             transit = client(fake),
             history = HistoryRepository(FakeSearchHistoryDao(), FakeBrowseHistoryDao()),
             favorites = FavoriteRepository(favorites, clock = { 7L }),
-            savedStateHandle = SavedStateHandle(mapOf("routeId" to "1")),
+            routeId = RouteId("1"),
         )
 
         try {
@@ -134,7 +133,7 @@ class RouteDetailViewModelSpec {
                 awaitUntil { it.detail is TransitOutcome.Ok<*> }
                 vm.toggleFavorite()
                 awaitUntil { it.favorite }
-                assertNotNull(favorites.items["route:1"])
+                assertNotNull(favorites.items["route::1"])
                 cancelAndIgnoreRemainingEvents()
             }
         } finally {
@@ -151,7 +150,7 @@ class RouteDetailViewModelSpec {
             transit = client(fake),
             history = HistoryRepository(FakeSearchHistoryDao(), FakeBrowseHistoryDao()),
             favorites = FavoriteRepository(favorites, clock = { 7L }),
-            savedStateHandle = SavedStateHandle(mapOf("routeId" to "1")),
+            routeId = RouteId("1"),
         )
 
         try {
@@ -161,7 +160,7 @@ class RouteDetailViewModelSpec {
                 vm.selectStop(StopId("s1"))
                 vm.toggleFavorite()
                 awaitUntil { it.favorite }
-                val entity = favorites.items["route:1"]!!
+                val entity = favorites.items["route::1"]!!
                 assertEquals("s1", entity.refStopId)
                 assertEquals("1", entity.refDirectionId)
                 cancelAndIgnoreRemainingEvents()
@@ -180,7 +179,7 @@ class RouteDetailViewModelSpec {
             transit = client(fake),
             history = HistoryRepository(FakeSearchHistoryDao(), FakeBrowseHistoryDao()),
             favorites = FavoriteRepository(favorites, clock = { 7L }),
-            savedStateHandle = SavedStateHandle(mapOf("routeId" to "1")),
+            routeId = RouteId("1"),
         )
 
         try {
@@ -189,7 +188,7 @@ class RouteDetailViewModelSpec {
                 vm.switchDirection(DirectionId("1"))
                 vm.toggleFavorite()
                 awaitUntil { it.favorite }
-                val entity = favorites.items["route:1"]!!
+                val entity = favorites.items["route::1"]!!
                 assertEquals("s2", entity.refStopId)
                 assertEquals("1", entity.refDirectionId)
                 cancelAndIgnoreRemainingEvents()
@@ -207,7 +206,7 @@ class RouteDetailViewModelSpec {
             transit = client(fake),
             history = HistoryRepository(FakeSearchHistoryDao(), FakeBrowseHistoryDao()),
             favorites = FavoriteRepository(FakeFavoriteDao()),
-            savedStateHandle = SavedStateHandle(mapOf("routeId" to "1")),
+            routeId = RouteId("1"),
         )
 
         try {
@@ -233,7 +232,7 @@ class RouteDetailViewModelSpec {
             transit = client(fake),
             history = HistoryRepository(FakeSearchHistoryDao(), browseDao),
             favorites = FavoriteRepository(FakeFavoriteDao()),
-            savedStateHandle = SavedStateHandle(mapOf("routeId" to "1")),
+            routeId = RouteId("1"),
         )
 
         try {
@@ -281,7 +280,7 @@ class RouteDetailViewModelSpec {
             transit = client(fake),
             history = HistoryRepository(FakeSearchHistoryDao(), FakeBrowseHistoryDao()),
             favorites = FavoriteRepository(FakeFavoriteDao()),
-            savedStateHandle = SavedStateHandle(mapOf("routeId" to "1")),
+            routeId = RouteId("1"),
         )
 
         try {

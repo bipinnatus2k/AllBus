@@ -59,6 +59,8 @@ val syncPluginAssets = tasks.register<SyncPluginAssetsTask>("syncPluginAssets") 
         project(":plugins:demo").layout.projectDirectory.dir("src/main/resources/plugin/demo"),
         project(":plugins:reference").layout.projectDirectory.dir("src/main/resources/plugin/reference"),
         project(":plugins:gtfs-elk").layout.projectDirectory.dir("src/main/resources/plugin/gtfs-elk"),
+        // 本地测试插件(目录不入库)
+        project(":plugins:chelaile").layout.projectDirectory.dir("src/main/resources/plugin/chelaile"),
     )
     outputDir.set(layout.buildDirectory.dir("generated/pluginAssets"))
 }
@@ -112,7 +114,6 @@ android {
     }
     defaultConfig {
         applicationId = "io.allbus"
-        // navigation 2.10.2 要求 minSdk >= 24(参照工程 Messaging 用 26)
         minSdk = 24
         versionCode = 1
         versionName = "1.0"
@@ -209,8 +210,8 @@ dependencies {
     implementation(libs.ui)
     implementation(libs.activity.compose)
 
-    implementation(libs.androidx.navigation.compose)
     implementation(libs.lifecycle.runtime.ktx)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
 
     // Core (required — provides the base API)
     implementation("com.mohamedrejeb.calf:calf-permissions-core:0.14.0")

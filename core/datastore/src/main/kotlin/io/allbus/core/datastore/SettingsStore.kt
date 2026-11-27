@@ -108,10 +108,29 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         }
     }
 
+    // ── 城市目录快照(docs/multi-backend.md §6.1)─────────────────────────────────
+    // 每后端一份 JSON + 取回时刻。只被成功结果写入;读失败/损坏 → null(仓库按"无缓存"处理,
+    // 等价于首次拉取),不让坏快照阻断选城。
+
+    suspend fun cityDirectorySnapshot(backendId: String): Pair<String, Long>? {
+        val prefs = safeData.first()
+        val json = prefs[key("$KEY_CITY_DIR.$backendId")] ?: return null
+        return Pair(json, prefs[key("$KEY_CITY_DIR_AT.$backendId")]?.toLongOrNull() ?: 0L)
+    }
+
+    suspend fun setCityDirectorySnapshot(backendId: String, json: String, fetchedAtMs: Long) {
+        dataStore.edit {
+            it[key("$KEY_CITY_DIR.$backendId")] = json
+            it[key("$KEY_CITY_DIR_AT.$backendId")] = fetchedAtMs.toString()
+        }
+    }
+
     private companion object {
         const val KEY_ACTIVE_BACKEND = "active_backend"
         const val KEY_PLUGIN_ENABLED = "plugin_enabled"
         const val KEY_CONFIG_PREFIX = "backend_config."
         const val KEY_REFRESH_OVERRIDE = "refresh_interval_override"
+        const val KEY_CITY_DIR = "city_directory."
+        const val KEY_CITY_DIR_AT = "city_directory_at."
     }
 }

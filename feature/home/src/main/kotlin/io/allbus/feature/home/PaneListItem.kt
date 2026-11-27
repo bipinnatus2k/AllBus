@@ -43,6 +43,7 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import ui.feice.mochi.basic.MochiChip
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.icons.MochiIconStyle
 import ui.feice.mochi.icons.MochiIonicon
@@ -125,31 +126,21 @@ internal fun ClockChip(hasClock: Boolean, onClick: () -> Unit) {
     val cs = MochiTheme.colorScheme
     val fill = if (hasClock) cs.primary else cs.surfaceContainerHigh
     val ink = if (hasClock) cs.onPrimary else cs.onSurfaceVariant
-    Row(
+    MochiChip(
         modifier = Modifier
-            .clip(MochiTheme.shapes.full)
-            .styleable {
-                border(1.dp, if (hasClock) Color.Transparent else cs.outlineVariant)
-                background(fill)
-                hovered {
-                    background(if (hasClock) fill else cs.surfaceContainerHighest)
-                }
-                contentPadding(horizontal = 12.dp, vertical = 4.dp)
-            }
             .clickable(onClick = onClick),
-    ) {
-        MochiIonicon(
-            name = "time",
-            modifier = Modifier.size(12.dp),
-            style = if (hasClock) MochiIconStyle.Filled else MochiIconStyle.Outline,
-            tint = ink,
-        )
-        Text(
-            text = stringResource(if (hasClock) R.string.home_row_clock_on else R.string.home_row_clock_set),
-            style = MochiTheme.textStyles.footnote,
-            color = ink,
-        )
-    }
+        leadingIcon = {
+            MochiIonicon(
+                name = "time",
+//                modifier = Modifier.size(12.dp),
+                style = if (hasClock) MochiIconStyle.Filled else MochiIconStyle.Outline,
+                tint = ink,
+            )
+        },
+        label = stringResource(if (hasClock) R.string.home_row_clock_on else R.string.home_row_clock_set),
+        selected = hasClock,
+        onClick = onClick,
+    )
 }
 
 /** 站点行:站名 + 类型(历史/收藏里的站点条目);实时尾槽由列表注入。 */
