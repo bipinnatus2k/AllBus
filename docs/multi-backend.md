@@ -2,6 +2,8 @@
 
 > 状态：2026-11-27 设计（经一轮用户纠正：**聚合型后端必须有城市目录接口，不能只给裸 cityId 输入框**）。
 > 实施进度：**P0 / P0.5 / P1 / P2 / P3 / P4 全部完成**。
+>
+> 2026-12 架构改进轮（docs/architecture-improvement.md）对本篇的修订：§7.3（主站点扩展收回类本体,重开原裁定）、§8（UNKNOWN 覆盖附近默认不查,工单 06）、§10.4 第 4 条（空站点升级为 SiteResolution.Primary,工单 01）、§13（导航带 site 全量完成）。
 > P1 实施中修正了两处本设计的判断，见 §7.3「实施修正」——其中 `RouteDetailCache` 必须按城市分桶这一条是**跨城市串数据的真实缺陷**。
 > P2 见 §9.4、P3 见 §10.4、P4 见 §8.1（含一处**接口层面的修正**：不做并行路由层）。
 > 配套：[architecture.md](architecture.md)、[gtfs-native.md](gtfs-native.md)、[plugin-authoring.md](plugin-authoring.md)、[transit-api-v1.md](transit-api-v1.md)。
@@ -152,7 +154,7 @@ data class CityInfo(
 - `city.param` = 该后端用来选城市的**配置键名**（必须同时出现在 `settings` 里，否则 Parse）。
 - 有 `city` 块 ⇒ 该后端的站点/线路 id 理解为"在 `param` 取值下才有意义"。
 - **`BackendManifest` 增字段**：`val cityParam: String? = null`。
-- **GTFS 族显式拒绝**：`GtfsSpec` 把 `city` 加入禁止字段表（与 `capabilities`/`scope` 同处），报"此字段不生效（一个 feed 即一个城市）"。
+- **GTFS 族显式拒绝**：`GtfsSpec` 把 `city` 加入禁止字段表（与 `capabilities`/`pollHintSeconds`/`minHostApi` 同处），报"此字段不生效（一个 feed 即一个城市）"。`scope` **合法**（§6.3:作者声明覆盖优先）。
 - **缺省语义**：manifest 的 `settings[].default` 对 city param **被宿主忽略**（视为"自动"）。新装即用不依赖作者填对默认城市。
 
 ### 6.3 `Scope` 复活
@@ -319,7 +321,7 @@ interface CoverageResolver {
 **匹配策略**（全在接口后面，可单测）：
 
 - 包含该点的后端里，**面积最小者胜**（市政 feed 压过全国 feed）；
-- `UNKNOWN` 覆盖不参与自动选择，但仍参与扇出（用户可能就想查它）；
+- `UNKNOWN` 覆盖不参与自动选择；**附近查询默认也不查**（2026-12 工单 06 修改本条原「仍参与扇出」:性能优先——无覆盖信息的后端只有用户在设置里手动打开才参与,且界面上标注"未声明覆盖"）。
 - 用户手选优先：`@auto` 之外的值直接决定 site，绕过 `Routing`；
 - 城市名 = `scope.city ?: DERIVED 的 agencyName ?: manifest.name`——**不引入 Geocoder**，诚实的答案是"当前城市 = 被命中的后端自称的城市"。
 
@@ -423,11 +425,9 @@ fun observeRouteRealtime(ref: RouteRef, directionId: DirectionId, policy: Refres
    部分失败给轻提示（`partialFailure`）而不是整屏错误。
    搜索结果的 LazyColumn key 必须含 site，否则不同后端的同 id 会撞 key。
 
-7. **导航带 site**：`AppRoute.RouteDetail/StationDetail` 增可选 `backendId`/`cityId`
-   （null = 主站点，兼容旧深链）。P2 只把**附近**与**搜索结果**接上 site；
-   历史/收藏仍走主站点，等 P3 持久化（`SiteId.of(backendId, cityId)` 是唯一的字符串→站点还原点）。
+7. **导航带 site（全量完成,2026-12 工单 02）**：`AppRoute.RouteDetail/StationDetail` 的`backendId`/`cityId` 由屏回调按**条目自带站点**填入（主页/收藏/历史/附近四条路径 + 搜索）；null = 旧深链 → `SiteResolution.Primary`（按主站点解析,显式状态而非漏参）。
 
-8. **仍待 P3**：行池对历史/收藏行仍按 `site=null`（主站点）建池；发布 site 需 DB 列。
+8. **行池带 site（已完成,2026-12）**：行池键类型升级为 `SiteResolution`（Primary/Resolved 两个池不共享——旧行为保持）；主页/收藏/历史/附近都按条目站点建池（工单 14:附近详情与主页共用 `stopNearbyFanout` 后同一站同池）。
 
 ## 10. 持久化与导航（DB v5）
 
@@ -487,9 +487,9 @@ data class StationDetail(
 3. **`arrival_cache` 迁移时清空**：站点段进入 stopKey 后旧键无法映射到具体站点；
    它是纯缓存且无用户数据，清空让下次刷新重建，比伪造归属诚实。
 
-4. **旧行（两列 NULL）不做一次性回填**：读路径 `SiteId.of(...)` → null → 主站点兜底，
-   写路径带 site。回填需要在读时解析主站点（依赖运行时选择），迁移 SQL 里做不到，
-   懒回填的收益不抵复杂度。
+4. **旧行（两列 NULL）不做一次性回填，读路径表达为显式状态**（2026-12 工单 01 重开本条:
+   "null→主站点兜底"升级为 `SiteResolution.Primary`——「按主站点解析」是数据模型里的明确状态,
+   不再是空值;旧行/旧深链/旧通知统一经它,行池 Primary/Resolved 两池不共享,行为与回填后一致。
 
 5. **提醒规则与小组件钉选同样带 site**：`ArrivalAlertController` 用规则的 site 观测
    （旧规则回退主站点）；通知深链 `allbus://station/{stopId}?routeId=&backendId=&cityId=`
@@ -515,11 +515,11 @@ data class StationDetail(
 
 - `GeoBoundsSpec`：contains 边界、经纬颠倒 → 构造失败、areaDeg2 单调性。
 - `PluginManifestParserSpec`：`scope` 解析（city/region/bounds 两种形式）；`city.param` 必须存在于 settings，否则 Parse。
-- `GtfsSpecSpec`：`city`/`scope` 字段在 GTFS 族被拒；`CITY_DIRECTORY` 不派生。
+- `GtfsSpecSpec`：`city` 字段在 GTFS 族被拒（`scope` 合法）; `CITY_DIRECTORY` 不派生。
 - `CityDirectoryRepositorySpec`：op 无参数调用；解析 name/region/center；无坐标项 center=null；**失败保留上次快照**；`Unsupported` → 单城市模式；>5000 项 → Parse。
 - `SiteHandleSpec`：单城市后端 `backendView === backend`；聚合型 `withConfig` 只覆盖指定键、其它配置与 SECRET 行为不变；**同 raw id 跨城市隔离**（`(chelaile,"034")` 与 `(chelaile,"010")` 的 `routeId="71"` → 两个独立池、两个 PollKey、收藏并存且各显示各的）。
   → 已落地为 `SiteIdentitySpec`（11 例）：跨城市详情各归各城、缓存不串、实时各归各城、`activeSites()` 物化、行 key/PollKey 含 site、无城市时不产出 site。
-- `CoverageResolverSpec`：声明 bbox 命中；面积最小优先；城市目录 center 参与（最近 + 阈值）；无声明 → 探测；**探测网格缓存不重复请求**；**GTFS 准备态抵达后自动补 bbox 并重发**；全不覆盖 → `Uncovered`；手选优先于自动；`@auto` 解析失败 → 不产出 site。
+- `CoverageResolverSpec`：**未建**——§8.1 修正后没有并行路由层,覆盖判定分散在 `BackendRegistry.coverageOf`/`MultiBackendFanoutSpec.rankByCoverage`;后者已覆盖「声明 bbox 命中排序」语义。
 - `MultiBackendClientSpec`：扇出部分失败仍出 Ok；`Unsupported` 静默跳过；每 site 目录缓存隔离；显式 ref 直达指定 site。
 - **不变量 A 守护**：后端无覆盖/无定位时，收藏行实时流仍正常出数。
 - `TransitRowRepositorySpec`：两后端同 raw id → 两独立池不串流；行键含 site。
@@ -529,7 +529,7 @@ data class StationDetail(
 - Widget：钉选站带 site 时命中正确后端（含 GTFS 工厂装配）。
 
 `FakeBackend` 需要新增：`scope`/`CoverageReporter`/`CityDirectoryProvider` 三个可编程能力 + 可编程探测延迟。
-`FakeCityDirectory`（新）供目录与路由测试共用。
+（`FakeCityDirectory` 未建:`FakeBackend.cityDirectoryHandler` 已覆盖目录测试。）
 
 ## 13. 分期
 

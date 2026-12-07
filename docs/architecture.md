@@ -1,6 +1,6 @@
 # AllBus Android 架构设计说明
 
-> 状态：权威设计文档（2026-11-16 计划批准）。配套文档：[transit-api-v1.md](transit-api-v1.md)、[plugin-authoring.md](plugin-authoring.md)、[manual-e2e-checklist.md](manual-e2e-checklist.md)、[gtfs-native.md](gtfs-native.md)（原生协议族 allbus.gtfs/1）、[quality.md](quality.md)（Detekt/ktlint 质量门禁）。
+> 状态：权威设计文档（2026-11-16 计划批准；2026-12-08 对账修订:能力 8 个/op 8 个/TransitBackend 7 方法/SettingKind 增 PASSWORD/ProviderConfig 增 configSecrets/FILE 源为 zip/依赖图补 :core:backend-runtime 与 :core:gtfs/持久化键名以代码为准/删 alertArmed 键与 DirectionSwitcher/arrival_cache 归小组件专用——修订以代码为准,正文直改不留「已改」双写）。配套文档：[transit-api-v1.md](transit-api-v1.md)、[plugin-authoring.md](plugin-authoring.md)、[manual-e2e-checklist.md](manual-e2e-checklist.md)、[gtfs-native.md](gtfs-native.md)（原生协议族 allbus.gtfs/1）、[quality.md](quality.md)（Detekt/ktlint 质量门禁）。
 > 设计语言沿用 codebase-design 术语：module（模块）/ interface（接口=调用者必须知道的一切）/ seam（接缝）/ adapter（适配器）/ depth（接口处的杠杆）/ locality（变更局部性）。
 
 ## 0. 背景与目标
@@ -24,17 +24,19 @@
 ```
 UI 层: :feature:* + :widget + :app(装配/导航)   ← 只见 core:model + core:data 的 Flow/Outcome
         │                    ▲
-:core:data (TransitClient/PollEngine/Orchestrator) ← :core:alerting(消费者: WorkManager/前台Service)
+:core:data (TransitClient/PollEngine/Orchestrator) ← :core:backend-runtime(装配:插件发现/协商/装载/选城) ← :app 与 :widget 组合根
+        │                                    ← :core:alerting(消费者: WorkManager/前台Service)
         │
 :core:backend(接缝: SPI+协商+ProtocolCodec+CapabilityResolver+TokenSession+DirectionAssembler)
-        ├─ :core:plugin-engine(QuickJS) ← :plugins:reference / :plugins:demo
+        ├─ :core:gtfs(纯核心: 解析/索引/RT) ← :core:plugin-engine(GTFS 壳)
+        ├─ :core:plugin-engine(QuickJS) ← :plugins:reference / :plugins:demo / :plugins:gtfs-elk
         └─ 未来原生内置后端（FakeBackend 同形）
 :core:model(纯Kotlin,零依赖) ← 被所有层依赖
 横切: :core:database / :core:datastore / :core:designsystem / :core:testing
 :fixtures(纯资源) ← mockserver/插件直测/codec测试/预览 共用
 ```
 
-依赖规则：feature → data/model/designsystem；alerting → data/database；plugin-engine → backend/model；data → backend/model；**model 零依赖**；:app 只做 Koin 装配与导航。
+依赖规则：feature → data/model/designsystem(设置页例外:还依赖 database 的 DAO,经 ViewModel 注入);alerting → data/database/datastore；plugin-engine → backend/gtfs/model；backend-runtime → data/plugin-engine/datastore；data → backend/model；**model 零依赖**；:app 只做 Koin 装配与导航。
 
 ## 3. 领域模型 `:core:model`（纯 Kotlin，零序列化注解）
 
@@ -98,7 +100,7 @@ sealed interface Realtime<out T> {               // 只由 PollEngine/Orchestrat
     data object Empty                            // error code = empty →「已收班」
     data class Error<T>(val error: TransitError, val last: T?)   // last = 最近一次 Ready 数据
 }
-enum class Capability { ROUTE_CATALOG, ROUTE_DETAIL, ROUTE_REALTIME, STOP_ARRIVALS, STOP_SEARCH, NOTICES }
+enum class Capability { ROUTE_CATALOG, ROUTE_DETAIL, ROUTE_REALTIME, STOP_ARRIVALS, STOP_SEARCH, STOP_NEARBY, NOTICES, CITY_DIRECTORY }
 data class RefreshPolicy(val intervalMs: Long = 15_000, val initialBackoffMs: Long = 30_000,
     val maxBackoffMs: Long = 300_000, val timeoutMs: Long = 10_000, val jitterMs: Long = 1_500)
 ```
@@ -118,7 +120,7 @@ interface TransitBackend {
     suspend fun notices(cursor: Int, pageSize: Int): TransitOutcome<Page<Notice>>
 }
 abstract class AbstractBackend(manifest) : TransitBackend
-// 6 方法默认 Err(Unsupported(cap))；fake / 插件包装只覆写已声明能力
+// 7 方法默认 Err(Unsupported(cap))；fake / 插件包装只覆写已声明能力
 
 // 推送升级（第一天就在缝上；Orchestrator 优先用，缺失则回退宿主轮询）
 interface StopArrivalsStreaming  { fun observeStopArrivals(q: StopArrivalsQuery): Flow<TransitOutcome<StopArrivals>> }
@@ -132,13 +134,14 @@ data class BackendManifest(val id: BackendId, val name: String, val version: Str
     val netAllowlist: List<String> = emptyList(),// NATIVE 后端不经 allowlist（自管）
     val settings: List<SettingSpec> = emptyList(),
     val scope: Scope = Scope(null), val minHostApi: Int = 1)
-enum class SettingKind { TEXT, SECRET, ENDPOINT, TOGGLE }
+enum class SettingKind { TEXT, SECRET, PASSWORD, ENDPOINT, TOGGLE }
 data class SettingSpec(val key: String, val title: String, val kind: SettingKind,
     val required: Boolean = false, val default: String? = null)
-data class ProviderConfig(val values: Map<String, String>, val secrets: Map<String, String>)
+data class ProviderConfig(val values: Map<String, String>, val secrets: Map<String, String>,
+    val configSecrets: Map<String, String> = emptyMap())
 ```
 
-- **协商**（manifest 即协商，无握手）：`BackendRegistry.negotiate(manifest)` = manifest ∩ host 能力集；协议族 + major 双匹配（`allbus.transit`/`allbus.gtfs` 族表，未知族 → Disabled，**永不执行**）。UI 经 `client.supports(cap)` 感知。
+- **协商**（manifest 即协商，无握手）：`BackendRegistry.negotiate(manifest)` = manifest ∩ host 能力集；协议族 + major 双匹配（`allbus.transit`/`allbus.gtfs` 族表，未知族 → Disabled，**永不执行**）。UI 经 `client.backendStates()` 感知（协商状态带 granted 能力集）。
 - **原生协议族（allbus.gtfs/1）**：GTFS/GTFS-RT 作为宿主原生支持的类型——插件包 = 仅 manifest 的 zip（零 JS 或仅请求修饰钩子），解析/映射由 `:core:gtfs` 纯核心完成，经 `NativeBackendFactory` SPI 装配为普通 `TransitBackend`（今天两个适配器：GTFS 工厂 + 测试 Fake）。完整设计见 [gtfs-native.md](gtfs-native.md)。
 - **CapabilityResolver（异构实时形态的宿主侧推导）**：`stopArrivals` = 直接 op → 推导（`routeRealtime` + routeDetail 缓存：该方向内 `atStopSeq > stop.seq` 且 MOVING 的车按序 → `Arrival(eta = vehicle.eta ?: Unknown, stopsAway = atStopSeq − stop.seq)`）→ Unsupported；`routeRealtime` = 直接 op → Unsupported（stop_arrivals 不可反推）。
 - **TokenSession（自愈式会话）**：`withToken(block)`：有效 token 直用；无/失效 → 互斥重取一次 → 重试 block 一次；再失败 → `Auth`（不循环自愈）。插件侧等价模式见 plugin-authoring.md。
@@ -165,7 +168,7 @@ interface HostFunctions {                                          // 插件唯�
 }
 ```
 
-QuickJsEngine 要点：quickjs-kt 绑定；**每个插件一个 runtime + 单线程 dispatcher 封闭**（QuickJS 非线程安全）；`host` 全局对象由 HostFunctions 绑定；JS 异常 / 超时 / 非 JSON → 归一为信封 `{ok:false, error:{code:"parse"|"network"}}`；协程取消在 host.http 边界检查并传播；`close()` 释放 runtime。PluginSource：ASSET（内置 demo/reference）/ FILE（SAF 安装的 .js）。
+QuickJsEngine 要点：quickjs-kt 绑定；**每个插件一个 runtime + 单线程 dispatcher 封闭**（QuickJS 非线程安全）；`host` 全局对象由 HostFunctions 绑定；JS 异常 / 超时 / 非 JSON → 归一为信封 `{ok:false, error:{code:"parse"|"network"}}`；协程取消在 host.http 边界检查并传播；`close()` 释放 runtime。PluginSource：ASSET（内置插件，经 SyncPluginAssetsTask 拷入）/ FILE（SAF 安装的 zip 包，PluginZipInstaller 落盘 files/plugins/）。
 
 ## 6. 插件协议 allbus.transit/1
 
@@ -231,19 +234,19 @@ Repository：Search（目录缓存+过滤）/ Stop / Notice（PagingSource 5 行
 
 ## 11. 持久化
 
-- `:core:database`（Room 2.8.5+KSP）：`search_history`、`browse_history(kind,refId,name,ts,refStopId?,refDirectionId?)`（v4：线路详情退出时记录当前方向/选中站，供历史行实时到站参照；旧行 NULL 优雅降级）、`favorites(type,refId,name,ts,refStopId?,refDirectionId?)`（v3：收藏线路时记录页面所在站点/方向，供主页实时到站参照；旧行 NULL 优雅降级）、`widget_pin`、`alert_rules`、`arrival_cache(stopId,json,fetchedAt)`（widget/提醒共享）。
-- `:core:datastore`：`activeBackendId`、`plugin.<id>.enabled`、`backend.<id>.config.<key>`（SECRET 明文 DataStore，Keystore 加密为 hardening 后续项）、`refreshIntervalOverrideMs`、`alertArmed.<ruleId>`。
+- `:core:database`（Room 2.8.5+KSP）：`search_history`、`browse_history(kind,refId,name,ts,refStopId?,refDirectionId?)`（v4：线路详情退出时记录当前方向/选中站，供历史行实时到站参照；旧行 NULL 优雅降级）、`favorites(type,refId,name,ts,refStopId?,refDirectionId?)`（v3：收藏线路时记录页面所在站点/方向，供主页实时到站参照；旧行 NULL 优雅降级）、`widget_pin`、`alert_rules`、`arrival_cache(stopKey,json,fetchedAt)`（小组件专用;stopKey 含站点段,提醒侧从不读它);五张业务表 v5 起带 backendId?/cityId?(站点归属,旧行 NULL=按主站点解析)。
+- `:core:datastore`（键名以 SettingsStore 代码为准）：`active_backend`、`plugin_enabled.<id>`、`backend_config.<id>.<key>`（SECRET/PASSWORD 明文 DataStore，Keystore 加密为 hardening 后续项）、`refresh_interval_override`、`city_directory.<id>`(+`_at` 时间戳)。防重复通知不走 datastore——用 alert_rules 表的 lastNotifiedVehicleId 字段。
 
 ## 12. UI 语义重设计
 
-语义组件（:core:designsystem）：`ArrivalBadge(eta)`、`DirectionSwitcher`、`StopTimeline(stops, realtimeBySeq, onStopClick)`、`ArrivalCard(arrival, routeLabel)`、`RealtimeStateView(state)`（Error 带 last → 旧数据+「数据过期·原因」横幅+重试；Empty →「已收班」）、`EmptyState/ErrorState`、`BackendCard(manifest)`。
+语义组件（:core:designsystem）：`ArrivalBadge(eta)`、`StopTimeline(stops, realtimeBySeq, onStopClick)`、`ArrivalCard(arrival, routeLabel)`、`RealtimeStateView(state)`（Error 带 last → 旧数据+「数据过期·原因」横幅+重试；Empty →「已收班」）、`EmptyState/ErrorState`、`BackendCard(manifest)`。
 
 每屏一个 UiState + StateFlow + WhileSubscribed(5s)；ViewModel 禁 Toast（Snackbar 事件流）。屏与交互：
 
 | 屏 | UiState | 交互 |
 |---|---|---|
 | Search | catalog/query/results/history | 防抖过滤；点击→详情+写历史 |
-| RouteDetail | detail: Outcome / direction / realtime: Realtime / selectedStop | DirectionSwitcher→flatMapLatest 换键（免费取消）；下拉=refresh；StopTimeline+角标；收藏记录当前站点/方向 |
+| RouteDetail | detail: Outcome / direction / realtime: Realtime / selectedStop | RouteMetaBar 方向切换→flatMapLatest 换键（免费取消）；下拉=refresh；StopTimeline+角标；收藏记录当前站点/方向 |
 | StationDetail | stop / arrivals: Realtime / favorite | 收藏切换；下拉刷新 |
 | Home | history/favorites/nearby | 三个纵向面板预览（附近/收藏/历史，各≤5 条）+ 折叠顶栏；行数据 = `TransitRowRepository` 拆分的静态流（线路详情 + 提醒规则）+ 实时流（参照站到站 → `RowRealtime`），主页预览与详情页渲染同一个 `RouteListItem`（静态信息与网络状态无关，loading 表现归各列表；实时尾槽为状态提升 Composable，State 在槽作用域内读取 → 实时刷新只重组徽标；行池按语义键去重共享上游：滚出 3s 内重挂续流零网络，60s 内重挂 stale-while-revalidate 先发缓存快照 refreshing=true，超 TTL 诚实回 Loading；提醒规则 DAO Flow 单飞共享；行首帧由条目静态信息打底不闪骨架）；历史行参照站/方向来自线路详情退出时的记录（v4），收藏行来自收藏时记录；主页行不显示到站提醒按钮（详情页才显示）；附近每站一卡（与附近详情共用同一 `NearbyStopCard`，完整线路行，标题行→站点页；候选 = 后端 `stop_nearby` 能力：定位点 → 距离升序站点，ACCESS_COARSE_LOCATION 授权后获取，拒绝/无定位或后端未声明该能力 → 空态+授权引导）；「更多」路由跳转收藏/历史/附近详情页 |
 | 面板详情（History/Favorite/Nearby） | PagingSource（DAO LIMIT/OFFSET / 后端候选） | 混合历史分页；收藏「全部收藏」头；附近候选分页；分页未就绪前先渲染主页预览种子 `HomePanelPreview`（同 key `pagedRows` + `animateItem` 插值/删除），行 = 主页预览同一渲染 + 16dp 内边距（与标题/附近卡一致，过渡纯水平位移），铃铛拉上车提醒弹层（落 `alert_rules`），点击行进线路/站点详情 |
@@ -259,9 +262,9 @@ Repository：Search（目录缓存+过滤）/ Stop / Notice（PagingSource 5 行
 
 逐模块清单：
 - model：EtaSpec、StopOnRouteSpec（seq 严格递增）、TransitErrorSpec（可重试分类）、RealtimeSpec。
-- backend：OutcomeSpec；NegotiationSpec（∩host / major 不匹配→Disabled / 未知能力剔除）；CodecSpec（6 op × 有效 fixture→领域 / 缺必填→Parse(报 op 名) / 未知字段容忍 / 未知枚举→null / 错误信封→typed / v 不匹配→Parse）；ResolverSpec（直取 / 推导正确性（seq 数学、eta 透传、无 eta→Unknown、无 detail 缓存→Unsupported）/ 反向 Unsupported）；TokenSessionSpec（首取 / 过期自愈一次 / 失败→Auth / 并发单次刷新）；DirectionAssemblerSpec（合并直通 / 逐方向并行合成 / 失败归一 / 分立归并）。
+- backend：OutcomeSpec；NegotiationSpec（∩host / major 不匹配→Disabled / 未知能力剔除）；CodecSpec（8 op × 有效 fixture→领域 / 缺必填→Parse(报 op 名) / 未知字段容忍 / 未知枚举→null / 错误信封→typed / v 不匹配→Parse）；ResolverSpec（直取 / 推导正确性（seq 数学、eta 透传、无 eta→Unknown、无 detail 缓存→Unsupported）/ 反向 Unsupported）；TokenSessionSpec（首取 / 过期自愈一次 / 失败→Auth / 并发单次刷新）；DirectionAssemblerSpec（合并直通 / 逐方向并行合成 / 失败归一 / 分立归并）。
 - mockserver：6 端点 × fixtures；fault 三态；429+Retry-After；`/__control`；合同测试（服务器实际输出→Codec→领域）。
-- data：PollEngineSpec（虚拟时间全场景）、OrchestratorSpec（push 优先 / pull 回退 / push 错→Error）、ClientSpec（协商 / supports / 目录 TTL）、RepositorySpec。
+- data：PollEngineSpec（虚拟时间全场景）、OrchestratorSpec（push 优先 / pull 回退 / push 错→Error）、ClientSpec（协商 / 目录 TTL / 刷新入口）、RepositorySpec。
 - plugin-engine：EngineSpec（加载 / 调用 / host.http 经 MockEngine 桥 / 白名单违规 / 超时 / 取消 / JS 异常→归一信封 / close 释放）；LoaderSpec（manifest 校验 / minHostApi 拒载）；SecretSpec；IntegrationSpec（reference 经引擎+codec == 直连 codec）；登录+token 范例；方向两形态。
 - alerting：AlertRuleSpec（阈值穿越 / 去重 / 到站 re-arm / armed 恢复 / 多规则独立）；SchedulerPolicySpec；通知文案纯函数。
 - database/datastore：JVM 可测部分 + DAO androidTest（他机）。

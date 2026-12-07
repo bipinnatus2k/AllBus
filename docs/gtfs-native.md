@@ -79,10 +79,10 @@ GtfsStaticStore                GtfsRealtimeStore            ── 设备壳（:
 ### 接缝裁定
 
 - **一切落在 `TransitBackend` 缝后**：GTFS 后端就是普通 `TransitBackend`；`CapabilityResolver` 的推导路径用不上但无害（直接 op 恒优先）；`PollEngine`/`RealtimeOrchestrator`/UI 零感知。
-- **`GtfsQueryEngine` 是六 op GTFS 语义的唯一所在**（含全部错误矩阵）；`GtfsBackend` 是薄壳（就绪态/缓存/转发）。删除测试：把映射并入壳，投影/去重/降级规则会在设备与 devserver 各写一份——不过。
+- **GTFS 语义分层**（2026-12 对账）：RT 类 op（routeRealtime/stopArrivals/notices）由 `GtfsQueryEngine` 独占（投影/去重/降级规则集中一处）；**静态类 op（目录/详情/搜索/就近）由壳直读 `GtfsStaticIndex`**——引擎的三个直通包装已删（工单 18：包一层没有信息增量）。错误矩阵仍以本文 §12 为准。
 - **`RtSource` 是真缝**：三个适配器（设备 TTL 缓存、devserver 主动轮询、测试脚本序列）真实存在。
 - **feed 抓取是一个端口**：静态（低频大文件，要进度/条件请求）与 RT（高频小文件，要 TTL/去抖）的**差异在生命周期不在 HTTP 动作**——生命周期归两个 Store 所有者，端口只有一个 `GtfsFeedFetcher`（带条件请求与进度回调）。适配器：`KtorFeedFetcher`（生产）+ `FakeGtfsFeedFetcher`/MockEngine（测试）。
-- **快照存储是内部缝**（DEEPENING：internal seam，不进外部接口）：`FileSnapshotStore`/`MemorySnapshotStore` 成对，仅服务测试与冷启动优化。
+- **静态数据集生命周期归 :core:gtfs**（工单 11）：`GtfsStaticDataset`（读快照→复用缓存 zip→全量下载→摄入→快照落盘;条件重验;失败惰性单飞）。抓取端口 `GtfsFeedFetcher` 定义在 :core:gtfs（生产实现 KtorFeedFetcher 在壳层）。此前设计的 `FileSnapshotStore`/`MemorySnapshotStore` 类**不建**——直接文件快照已满足需求,抽接口无第二个实现。
 - **`NativeBackendFactory` 是真缝**：今天两个适配器（GtfsBackendFactory + 测试 Fake）。完整 Driver SPI（refine/hooks/hybrid）不立——单一 GTFS 驱动撑不起，见 §14。
 
 ## 5. 作者合同：plugin.json（allbus.gtfs/1）
@@ -137,7 +137,7 @@ GtfsStaticStore                GtfsRealtimeStore            ── 设备壳（:
 
 ### 5.3 禁止字段（出现即 Parse，报「此字段不生效」）
 
-`capabilities`、`pollHintSeconds`、`minHostApi`、`scope`；`net` 在无 `entry` 时；`entry` 非 .js 时。**未知字段忽略**（major 内前向兼容）。`entry` 出现时 `net` 合法（仅钩子语义）。
+`capabilities`、`pollHintSeconds`、`minHostApi`、`city`；`net` 在无 `entry` 时；`entry` 非 .js 时。**未知字段忽略**（major 内前向兼容）。注意：`scope` **合法**（multi-backend.md §6.3 由 PluginManifestParser 解析,作者显式声明优先于派生）。`entry` 出现时 `net` 合法（仅钩子语义）。
 
 ### 5.4 三个真实形态示例
 
@@ -319,7 +319,7 @@ Alerts→`Notice`：首个 translation（zh 优先 → en → 首个）、去 HT
 
 | 场景 | 静态类 op（catalog/detail/search） | routeRealtime | stopArrivals | notices |
 |---|---|---|---|---|
-| 静态未就绪（下载/摄入中） | `Network(retryAfter≈2s)` | `Network(2s)` | `Network(2s)` | `Network(2s)` |
+| 静态未就绪（下载/摄入中） | `Network(retryAfter≈2s)` | `Network(2s)` | `Network(2s)` | `Network(2s)`（实际: notices 不依赖静态索引,直接查 RT;此处为历史列,以实现为准） |
 | 静态下载失败（传输层） | `Network` | 同 | 同 | 同 |
 | **静态 401/403** | **`Auth`**（不可自动重试；卡片 Failed + 去设置） | `Auth` | `Auth` | `Auth` |
 | zip 损坏/超预算/重复 id | `Parse(detail)` 终态 | 同 | 同 | 同 |
@@ -383,7 +383,7 @@ data class FeedResponse(val status: Int, val etag: String?, val lastModified: St
 
 4xx/5xx 不抛（status 由壳映射错误）；仅传输失败/取消抛（CancellationException 传播）。
 
-**重定向策略**（原生后端「自管」的明文化；沿用 JS 沙箱 `followRedirects=false` 防 3xx 绕白名单的精神）：不自动跟随；收到 3xx → 同 origin 重定向重发（含 auth）；跨 origin → 跟随但**剥离 auth**（header 与 query 参数都剥，浏览器/OAuth2 凭据化重定向同一条规则）；剥离后 401/403 → `Err(Auth)`（不静默换源）；跳数上限 3。
+**重定向策略**（原生后端「自管」的明文化；沿用 JS 沙箱 `followRedirects=false` 防 3xx 绕白名单的精神）：不自动跟随；收到 3xx → 同 origin 重定向重发（含 auth）；跨 origin → 跟随但**剥离鉴权**（header 与 query 注入的 auth 都剥；钩子脚本注入的头同样剥离,只留 Accept-Language/UA 白名单,2026-12 工单 11 修复）；剥离后 401/403 → `Err(Auth)`（不静默换源）；跳数上限 3。
 
 **生产适配器 `KtorFeedFetcher`**：复用既有 Ktor 2.3.13 HttpClient；条件请求（ETag/If-Modified-Since）；UA `AllBus-Android/<ver> (+GTFS)`。**测试适配器**：`FakeGtfsFeedFetcher`（内存字节表，脚本化 304/失败/延迟/401）+ Ktor MockEngine（断言 auth 注入、重定向剥离）。
 
@@ -490,11 +490,11 @@ allbus.gtfsAuth({
 
 **砍掉清单**（经论证删除，记录理由）：列别名/`{key}` URL 模板/timezone 覆写（GTFS 列名稳定、SECRET 不进 URL、agency.txt 是时区权威）；Room 导入（第二套数据表示 + 模式选择/日历在 SQL 表达不了 + JVM 测试纪律下只能他机跑）；逐查询流式扫描（百万行 × 10–15s 轮询不可行）；Driver 全量 SPI（refine/hooks/hybrid 今天零真实调用者，违反「单适配器=假想缝」；`NativeBackendFactory` 上的 GTFS+测试 Fake 已是真缝）；声明式 token 交换（token 流程千奇百怪，声明式会滑坡成配置语言——JS 钩子是正确形状）。
 
-**失败时刻 UX 汇总**：下载失败 → 卡片红行 + 重试（=reloadBackends）；超大包/超预算 → 「超出设备解析上限」无重试 + 建议桌面端 devserver 浏览；静态 401 → 「认证失败」+ 去设置（SECRET 掩码表单）；RT 401 → 实时区 Auth 横幅 + 去设置，到站静默降级；单 feed 持续失败 → 该 feed 标红、其余继续；快照损坏 → 自动重摄入自愈。
+**失败时刻 UX 汇总**：下载失败 → 卡片红行 + 重试（=reloadBackends）；超大包/超预算 → 「超出设备解析上限」**无重试**（工单 11:超限归 Parse 不可重试,修复了曾把它归 Network 可重试的回归）+ 建议桌面端 devserver 浏览；静态 401 → 「认证失败」+ 去设置（SECRET 掩码表单）；RT 401 → 实时区 Auth 横幅 + 去设置，到站静默降级；单 feed 持续失败 → 该 feed 标红、其余继续；快照损坏 → 自动重摄入自愈。
 
 ## 14.5 实施评审遗留(2026-11-18 评审后修复情况)
 
-评审(两轴)已修复:SECRET 不进钩子可见面(声明式 auth 于钩子后注入)、origin 违规 → 请求失败+日志、钩子异常 → Parse、静态未就绪 notices → Network(2s)、CANCELED 行程跳过、VP label trip_id 兜底、告警文案去 HTML/压空白、环线最近出现投影、stop_sequence 原值列(rowSeq,1 基/非连续安全)、stopArrivals 以 stop_id 严格匹配、快照 CRC 校验和 + 原子 rename 修正、staleAfter=max(3×pollHint,90s)、UA/下载期上限、peek 期原生 validate → Disabled 展示、mapError/topAuth 等死代码清理。
+评审(两轴)已修复:SECRET 不进钩子可见面(声明式 auth 于钩子后注入)、origin 违规 → 请求失败+日志、钩子异常 → Parse、静态未就绪 notices 拦截已删(公告只依赖 RT,工单 11)、CANCELED 行程跳过、VP label trip_id 兜底、告警文案去 HTML/压空白、环线最近出现投影、stop_sequence 原值列(rowSeq,1 基/非连续安全)、stopArrivals 以 stop_id 严格匹配、快照 CRC 校验和 + 原子 rename 修正、staleAfter=max(3×pollHint,90s)、UA/下载期上限、peek 期原生 validate → Disabled 展示、mapError/topAuth 等死代码清理。
 
 **有意遗留(记录为后续项)**:attribution 页脚与 feed 健康行 UI 未接线(spec/health() 已备);Imported If-Modified-Since 条件请求未做(ETag 已够);frequencies.txt 打标未做;环线 mini fixture 未加;SettingsPreparationSpec/RegistrySpec 回归测试待补;parseTable 全表物化(P0 字节级流式未落地——mini 规模无影响,MBTA 预算实现期验证)。
 
