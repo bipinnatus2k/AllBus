@@ -58,9 +58,10 @@ class GlanceRenderTest {
                 WidgetCacheData.Line(routeName = "2路", atStop = true),
             ),
         )
+        // 经写方同一个键函数造数:此前手拼 "s1:" 恰为读方旧格式,掩盖了读写键永不相等的回归
         db.arrivalCacheDao().upsert(
             ArrivalCacheEntity(
-                stopKey = "s1:",
+                stopKey = arrivalCacheKey(site = null, stopId = "s1", routeId = null),
                 json = Json.encodeToString(WidgetCacheData.serializer(), data),
                 fetchedAt = data.fetchedAt,
             ),

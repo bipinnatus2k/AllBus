@@ -91,16 +91,6 @@ class ArrivalCacheWorker(
     companion object {
         private const val KEY_WIDGET_ID = "appWidgetId"
 
-        /**
-         * 到站缓存键(docs/multi-backend.md §10.3):`<siteToken>:<stopId>:<routeId?>`。
-         * siteToken = `<backendId>/<cityId?>`;无站点时为空段(旧钉选)。
-         * 必须含站点,否则两个后端的同 id 站会互相覆盖缓存。
-         */
-        fun arrivalCacheKey(site: SiteId?, stopId: String, routeId: String?): String {
-            val token = site?.let { "${it.backendId.raw}/${it.cityId.orEmpty()}" }.orEmpty()
-            return "$token:$stopId:${routeId ?: ""}"
-        }
-
         fun schedulePeriodic(context: Context, appWidgetId: Int) {
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 "arrival-cache-periodic.$appWidgetId",

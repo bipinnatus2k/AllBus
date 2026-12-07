@@ -31,6 +31,7 @@ import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
+import io.allbus.core.data.SiteId
 import io.allbus.core.database.ArrivalCacheEntity
 import io.allbus.widget.R
 import java.time.Instant
@@ -51,8 +52,9 @@ class RouteDetailsGlanceWidget : GlanceAppWidget() {
         val appWidgetId = manager.getAppWidgetId(id)
         val db = WidgetDatabase.get(context)
         val pin = db.widgetPinDao().byWidgetId(appWidgetId)
+        val site = pin?.let { SiteId.of(it.backendId, it.cityId) }
         val cache: ArrivalCacheEntity? = pin?.let {
-            db.arrivalCacheDao().byKey("${pin.stopId}:${pin.routeId ?: ""}")
+            db.arrivalCacheDao().byKey(arrivalCacheKey(site, it.stopId, it.routeId))
         }
         val data = cache?.json?.let {
             runCatching {
@@ -66,6 +68,7 @@ class RouteDetailsGlanceWidget : GlanceAppWidget() {
                 stopId = pin?.stopId ?: data?.stopId,
                 routeId = pin?.routeId ?: data?.routeId,
                 appWidgetId = appWidgetId,
+                site = site,
             )
         }
     }
@@ -77,6 +80,7 @@ class RouteDetailsGlanceWidget : GlanceAppWidget() {
         stopId: String?,
         routeId: String?,
         appWidgetId: Int,
+        site: SiteId?,
     ) {
         val context = LocalContext.current
         val base = GlanceModifier.fillMaxSize().padding(8.dp).background(GlanceTheme.colors.surface)
@@ -86,6 +90,8 @@ class RouteDetailsGlanceWidget : GlanceAppWidget() {
                     actionParametersOf(
                         StationOpenAction.STOP_ID to stopId,
                         StationOpenAction.ROUTE_ID to (routeId ?: ""),
+                        StationOpenAction.BACKEND_ID to site?.backendId?.raw.orEmpty(),
+                        StationOpenAction.CITY_ID to site?.cityId.orEmpty(),
                     ),
                 ),
             )
@@ -151,24 +157,34 @@ class StationOpenAction : ActionCallback {
         val stopId = parameters[STOP_ID] ?: return
         val routeId = parameters[ROUTE_ID]?.takeIf { it.isNotBlank() }
         context.startActivity(
-            stationIntent(context, stopId, routeId)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            stationIntent(
+                context,
+                stopId,
+                routeId,
+                backendId = parameters[BACKEND_ID]?.takeIf { it.isNotBlank() },
+                cityId = parameters[CITY_ID]?.takeIf { it.isNotBlank() },
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
     }
 
     companion object {
         val STOP_ID = ActionParameters.Key<String>("stopId")
         val ROUTE_ID = ActionParameters.Key<String>("routeId")
+        val BACKEND_ID = ActionParameters.Key<String>("backendId")
+        val CITY_ID = ActionParameters.Key<String>("cityId")
     }
 }
 
-private fun stationIntent(context: Context, stopId: String, routeId: String?): Intent {
+private fun stationIntent(context: Context, stopId: String, routeId: String?, backendId: String?, cityId: String?): Intent {
     val uri = Uri.Builder()
         .scheme("allbus")
         .authority("station")
         // 与 AllBusNavHost 的深链解析对应:path 段即 stopId
         .appendPath(stopId)
         .apply { routeId?.let { appendQueryParameter("routeId", it) } }
+        // 站点归属(docs/multi-backend.md §10.2):缺省 = 旧钉选,落到主站点。与提醒通知深链同形
+        .apply { backendId?.let { appendQueryParameter("backendId", it) } }
+        .apply { cityId?.let { appendQueryParameter("cityId", it) } }
         .build()
     return Intent(Intent.ACTION_VIEW, uri).setPackage(context.packageName)
 }
