@@ -33,8 +33,6 @@ import io.allbus.R
 import io.allbus.core.component.tabbar.AllBusDockBar
 import io.allbus.core.component.tabbar.AllBusDockDefaults
 import io.allbus.core.data.SiteId
-import io.allbus.core.database.AlertRuleDao
-import io.allbus.core.database.AlertRuleEntity
 import io.allbus.core.designsystem.theme.AllBusLightField
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.StopId
@@ -53,7 +51,7 @@ import io.allbus.widget.glance.details.WidgetPinner
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 import org.koin.androidx.compose.koinViewModel
-import org.koin.core.context.GlobalContext
+import org.koin.compose.koinInject
 import org.koin.core.parameter.parametersOf
 import ui.feice.mochi.basic.MochiTabItem
 import ui.feice.mochi.basic.rememberMochiTabBarScrollBehavior
@@ -93,18 +91,10 @@ fun AllBusNavHost(
 ) {
     val navigator = rememberMochiNavigator(root = RootRoute)
     val context = LocalContext.current
-    val alertRuleDao = remember { GlobalContext.get().get<AlertRuleDao>() }
-    val saveAlertRule: suspend (StopId, RouteId, Int, SiteId?) -> Unit = remember(alertRuleDao) {
+    val alertRules = koinInject<io.allbus.core.alerting.AlertRuleRepository>()
+    val saveAlertRule: suspend (StopId, RouteId, Int, SiteId?) -> Unit = remember(alertRules) {
         { stopId, routeId, leadMinutes, site ->
-            alertRuleDao.upsert(
-                AlertRuleEntity(
-                    stopId = stopId.raw,
-                    routeId = routeId.raw,
-                    leadMinutes = leadMinutes,
-                    backendId = site?.backendId?.raw,
-                    cityId = site?.cityId,
-                ),
-            )
+            alertRules.save(site = site, stopId = stopId.raw, routeId = routeId.raw, leadMinutes = leadMinutes)
         }
     }
 

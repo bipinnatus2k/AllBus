@@ -1,5 +1,8 @@
 package io.allbus.core.plugin.gtfs
 
+import io.allbus.core.gtfs.dataset.FeedRequest
+import io.allbus.core.gtfs.dataset.FeedResponse
+import io.allbus.core.gtfs.dataset.GtfsFeedFetcher
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond

@@ -183,12 +183,15 @@ tasks.withType<KotlinJvmCompile>().configureEach {
 
 dependencies {
     coreLibraryDesugaring(libs.core.jdk.desugaring)
+    // JVM 图测试用文件型 DataStore 顶替 Android 单例(docs 工单 08:组合根可在 JVM 验证装配)
+    testImplementation(libs.androidx.datastore.preferences)
 
     implementation(project(":widget"))
     // ── 组合根:装配 core + feature(UI 只见 model/data 的 Flow/Outcome) ──
     implementation(project(":core:model"))
     implementation(project(":core:designsystem"))
     implementation(project(":core:data"))
+    implementation(project(":core:backend-runtime"))
     implementation(project(":core:alerting"))
     implementation(project(":core:datastore"))
     implementation(project(":core:database"))

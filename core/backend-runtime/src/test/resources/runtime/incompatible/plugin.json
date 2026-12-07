@@ -1,0 +1,11 @@
+{
+  "id": "io.allbus.runtime.incompatible",
+  "name": "协议不兼容夹具",
+  "version": "1.0.0",
+  "protocol": "allbus.transit/2",
+  "capabilities": ["route_catalog"],
+  "net": [],
+  "settings": [],
+  "entry": "main.js",
+  "minHostApi": 2
+}

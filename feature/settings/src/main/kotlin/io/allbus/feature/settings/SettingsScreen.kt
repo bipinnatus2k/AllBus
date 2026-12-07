@@ -50,9 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEach
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.allbus.core.alerting.AlertMonitorWorker
-import io.allbus.core.alerting.startArrivalAlertService
-import io.allbus.core.alerting.stopArrivalAlertService
+import io.allbus.core.alerting.AlertRule
 import io.allbus.core.backend.BackendCoverage
 import io.allbus.core.backend.BackendManifest
 import io.allbus.core.backend.BackendPreparation
@@ -63,7 +61,6 @@ import io.allbus.core.backend.SettingKind
 import io.allbus.core.backend.SettingSpec
 import io.allbus.core.component.layout.AppScaffold
 import io.allbus.core.data.CityDirectory
-import io.allbus.core.database.AlertRuleEntity
 import io.allbus.core.model.CityInfo
 import ui.feice.mochi.basic.MochiBarIconButton
 import ui.feice.mochi.basic.MochiButton
@@ -165,16 +162,8 @@ fun SettingsScreen(
         }
     }
 
-    // 空闲期走 15 分钟 WorkManager 粗轮询;窗口内有车时由 Worker 拉起前台 Service。
-    LaunchedEffect(state.alertRules.any { it.enabled }) {
-        if (state.alertRules.any { it.enabled }) {
-            AlertMonitorWorker.schedule(context)
-            startArrivalAlertService(context)
-        } else {
-            AlertMonitorWorker.cancel(context)
-            stopArrivalAlertService(context)
-        }
-    }
+    // 调度对账已上收 :core:alerting 的 AlertScheduleCoordinator(规则变更即生效,工单 12),
+    // 这里不再负责 WorkManager/前台 Service 的启停。
 
     BackHandler(enabled = section != null) { section = null }
 
@@ -452,10 +441,10 @@ private fun PluginsPane(
 
 @Composable
 private fun AlertsPane(
-    rules: List<AlertRuleEntity>,
+    rules: List<AlertRule>,
     onAdd: (String, String?, Int) -> Unit,
-    onEnabledChange: (AlertRuleEntity, Boolean) -> Unit,
-    onDelete: (AlertRuleEntity) -> Unit,
+    onEnabledChange: (AlertRule, Boolean) -> Unit,
+    onDelete: (AlertRule) -> Unit,
 ) {
     // 编辑器输入提升到面板级:滚出视口不丢草稿。
     var stopId by remember { mutableStateOf("") }

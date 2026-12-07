@@ -273,8 +273,12 @@ private fun AlertRuleSheet(
                 stopName = defaultStopName,
                 stops = stopNames,
                 onConfirm = { stopName, leadMinutes ->
-                    scope.launch { onConfirmRule(stopName, leadMinutes) }
-                    onDismiss()
+                    // 先落库再收起:弹层的 rememberCoroutineScope 会随组合移除被取消,
+                    // 先 dismiss 会让写入落空(与 HomeDetailScaffold 同一修法)
+                    scope.launch {
+                        runCatching { onConfirmRule(stopName, leadMinutes) }
+                        onDismiss()
+                    }
                 },
                 onDismiss = onDismiss,
             )

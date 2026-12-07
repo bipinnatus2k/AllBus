@@ -5,6 +5,9 @@ import io.allbus.core.backend.BackendPreparation
 import io.allbus.core.backend.PluginSource
 import io.allbus.core.backend.PreparationReporter
 import io.allbus.core.backend.ProviderConfig
+import io.allbus.core.gtfs.dataset.FeedRequest
+import io.allbus.core.gtfs.dataset.FeedResponse
+import io.allbus.core.gtfs.dataset.GtfsFeedFetcher
 import io.allbus.core.gtfs.ingest.SnapshotZip
 import io.allbus.core.model.DirectionId
 import io.allbus.core.model.RouteId

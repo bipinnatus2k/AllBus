@@ -2,6 +2,8 @@ package io.allbus.feature.settings
 
 import androidx.lifecycle.viewModelScope
 import app.cash.turbine.test
+import io.allbus.core.alerting.AlertRule
+import io.allbus.core.alerting.AlertRuleRepository
 import io.allbus.core.backend.BackendManifest
 import io.allbus.core.backend.BackendState
 import io.allbus.core.backend.CapabilityResolver
@@ -24,6 +26,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -53,7 +56,7 @@ class SettingsViewModelSpec {
     fun `lists negotiated backends and forwards activation`() = runTest(dispatcher) {
         val fake = FakeBackend(fakeManifest(capabilities = setOf(Capability.ROUTE_CATALOG)))
         val gateway = FakeSettingsGateway()
-        val vm = SettingsViewModel(client(fake), FakeAlertRuleDao(), gateway)
+        val vm = SettingsViewModel(client(fake), AlertRuleRepository(FakeAlertRuleDao()), gateway)
 
         vm.uiState.test {
             var state = awaitItem()
@@ -84,7 +87,7 @@ class SettingsViewModelSpec {
         gateway.directories = mapOf(
             "agg" to CityDirectory.Ready(listOf(io.allbus.core.model.CityInfo("034", "上海"))),
         )
-        val vm = SettingsViewModel(client(plain, aggregator), FakeAlertRuleDao(), gateway)
+        val vm = SettingsViewModel(client(plain, aggregator), AlertRuleRepository(FakeAlertRuleDao()), gateway)
 
         vm.uiState.test {
             var state = awaitItem()
@@ -102,7 +105,7 @@ class SettingsViewModelSpec {
     fun `plugin toggle persists and reloads backends`() = runTest(dispatcher) {
         val fake = FakeBackend(fakeManifest(capabilities = setOf(Capability.ROUTE_CATALOG)))
         val gateway = FakeSettingsGateway()
-        val vm = SettingsViewModel(client(fake), FakeAlertRuleDao(), gateway)
+        val vm = SettingsViewModel(client(fake), AlertRuleRepository(FakeAlertRuleDao()), gateway)
 
         vm.setPluginEnabled("io.allbus.demo", false)
         advanceUntilIdle()
@@ -116,7 +119,7 @@ class SettingsViewModelSpec {
     fun `saving config writes non-blank fields and reloads`() = runTest(dispatcher) {
         val fake = FakeBackend(fakeManifest(capabilities = setOf(Capability.ROUTE_CATALOG)))
         val gateway = FakeSettingsGateway()
-        val vm = SettingsViewModel(client(fake), FakeAlertRuleDao(), gateway)
+        val vm = SettingsViewModel(client(fake), AlertRuleRepository(FakeAlertRuleDao()), gateway)
         val manifest = fakeManifest(capabilities = setOf(Capability.ROUTE_CATALOG)).copy(
             settings = listOf(
                 io.allbus.core.backend.SettingSpec("endpoint", "API", io.allbus.core.backend.SettingKind.ENDPOINT),
@@ -135,26 +138,27 @@ class SettingsViewModelSpec {
 
     @Test
     fun `alert rules can be added toggled and deleted`() = runTest(dispatcher) {
-        val dao = FakeAlertRuleDao()
+        val repo = AlertRuleRepository(FakeAlertRuleDao())
         val fake = FakeBackend(fakeManifest(capabilities = setOf(Capability.ROUTE_CATALOG)))
-        val vm = SettingsViewModel(client(fake), dao, FakeSettingsGateway())
+        val vm = SettingsViewModel(client(fake), repo, FakeSettingsGateway())
 
         vm.addAlertRule("s1", "  ", 5)
         vm.addAlertRule(" ", null, 5) // 非法:空站点忽略
         vm.addAlertRule("s2", "1", 0) // 非法:提前量必须 > 0
         advanceUntilIdle()
+        var rules = repo.rules().first()
+        assertEquals(listOf("s1" to 5), rules.map { it.stopId to it.leadMinutes })
+        assertEquals(null, rules.single().routeId)
+        assertEquals(1L, rules.single().id)
 
-        assertEquals(listOf("s1" to 5), dao.rules.map { it.stopId to it.leadMinutes })
-        assertEquals(null, dao.rules.single().routeId)
-        assertEquals(1L, dao.rules.single().id)
-
-        vm.setAlertEnabled(dao.rules.single(), false)
+        vm.setAlertEnabled(rules.single(), false)
         advanceUntilIdle()
-        assertFalse(dao.rules.single().enabled)
+        rules = repo.rules().first()
+        assertFalse(rules.single().enabled)
 
-        vm.deleteAlertRule(dao.rules.single())
+        vm.deleteAlertRule(rules.single())
         advanceUntilIdle()
-        assertTrue(dao.rules.isEmpty())
+        assertTrue(repo.rules().first().isEmpty())
         vm.viewModelScope.cancel()
     }
 

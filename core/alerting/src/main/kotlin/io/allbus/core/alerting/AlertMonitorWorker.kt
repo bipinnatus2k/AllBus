@@ -7,7 +7,6 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import io.allbus.core.data.TransitClient
-import io.allbus.core.database.AllBusDatabase
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.withLock
@@ -27,15 +26,26 @@ class AlertMonitorWorker(
 ) : CoroutineWorker(context, params), KoinComponent {
 
     private val transit: TransitClient by inject()
-    private val db: AllBusDatabase by inject()
+    private val alertRules: AlertRuleRepository by inject()
     private val navigation: AlertNavigation by inject()
 
     override suspend fun doWork(): Result {
-        val rules = db.alertRuleDao().enabledRules().first()
-        if (rules.isEmpty()) return Result.success()
+        val active = alertRules.enabledRules().first()
+        if (active.isEmpty()) return Result.success()
         val controller = ArrivalAlertController(transit)
-        val approach = AlertCycleGate.mutex.withLock { runCycle(controller, rules) }
-        if (approach) {
+        val round = AlertRound(controller, alertRules) { rule, decision, stopName ->
+            AlertNotifications.notify(
+                context = applicationContext,
+                ruleId = rule.id,
+                stopName = stopName ?: rule.stopId,
+                routeLabel = rule.routeId
+                    ?: applicationContext.getString(R.string.alert_default_route),
+                minutes = decision.minutes,
+                contentIntent = navigation.contentIntent(applicationContext, rule),
+            )
+        }
+        val outcome = AlertCycleGate.mutex.withLock { round.runOnce() }
+        if (outcome.approach) {
             // Android 12+ 后台启动 FGS 可能被系统拒绝;失败时本轮仍已发通知,
             // 下一次 15 分钟粗轮询会继续尝试。
             runCatching { startArrivalAlertService(applicationContext) }
@@ -43,36 +53,6 @@ class AlertMonitorWorker(
             stopArrivalAlertService(applicationContext)
         }
         return Result.success()
-    }
-
-    private suspend fun runCycle(
-        controller: ArrivalAlertController,
-        rules: List<io.allbus.core.database.AlertRuleEntity>,
-    ): Boolean {
-        var approach = false
-        for (rule in rules) {
-            val observation = controller.observe(rule, rule.lastNotifiedVehicleId).first()
-            approach = approach ||
-                AlertSchedulerPolicy.modeFor(observation.snapshot) == PollMode.APPROACH_FAST
-            when (val decision = observation.decision) {
-                is AlertDecision.Notify -> {
-                    AlertNotifications.notify(
-                        context = applicationContext,
-                        ruleId = rule.id,
-                        stopName = observation.snapshot?.stop?.name ?: rule.stopId,
-                        routeLabel = rule.routeId
-                            ?: applicationContext.getString(R.string.alert_default_route),
-                        minutes = decision.minutes,
-                        contentIntent = navigation.contentIntent(applicationContext, rule),
-                    )
-                    db.alertRuleDao().upsert(rule.copy(lastNotifiedVehicleId = decision.vehicleId))
-                }
-                AlertDecision.Rearm ->
-                    db.alertRuleDao().upsert(rule.copy(lastNotifiedVehicleId = null))
-                AlertDecision.KeepWatching -> Unit
-            }
-        }
-        return approach
     }
 
     companion object {

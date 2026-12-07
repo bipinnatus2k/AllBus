@@ -1,0 +1,11 @@
+{
+  "id": "io.allbus.runtime.ok",
+  "name": "运行时夹具",
+  "version": "1.0.0",
+  "protocol": "allbus.transit/1",
+  "capabilities": ["route_catalog"],
+  "net": [],
+  "settings": [],
+  "entry": "main.js",
+  "minHostApi": 1
+}

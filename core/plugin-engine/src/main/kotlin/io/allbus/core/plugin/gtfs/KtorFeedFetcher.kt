@@ -1,5 +1,9 @@
 package io.allbus.core.plugin.gtfs
 
+import io.allbus.core.gtfs.dataset.FeedRequest
+import io.allbus.core.gtfs.dataset.FeedResponse
+import io.allbus.core.gtfs.dataset.FeedTooLargeException
+import io.allbus.core.gtfs.dataset.GtfsFeedFetcher
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -35,15 +39,18 @@ class KtorFeedFetcher(private val client: HttpClient) : GtfsFeedFetcher {
     ): FeedResponse {
         var url = buildUrl(request.url, request.authQuery)
         var authHeader = request.authHeader
+        // 跨域重定向后本跳应发送的头(钩子头同属调用方面:跨域一并剥离,docs §8.1
+        // 「跨 origin 剥离鉴权」——钩子可注入任意头,其中可能携带凭据)
+        var headers = request.headers
         var redirects = 0
         var lastHeaders: Map<String, String> = emptyMap()
         while (true) {
             val response = client.get(url) {
                 // 机构礼貌 UA(docs §8.1);调用方显式覆盖优先
-                if (request.headers.keys.none { it.equals(HttpHeaders.UserAgent, ignoreCase = true) }) {
+                if (headers.keys.none { it.equals(HttpHeaders.UserAgent, ignoreCase = true) }) {
                     header(HttpHeaders.UserAgent, USER_AGENT)
                 }
-                request.headers.forEach { (k, v) -> header(k, v) }
+                headers.forEach { (k, v) -> header(k, v) }
                 authHeader?.let { (name, value) -> header(name, value) }
                 request.etag?.let { header(HttpHeaders.IfNoneMatch, it) }
                 // timeoutMs 为 advisory:超时由共享客户端 callTimeout 统一管(Ktor per-request timeout 需客户端装 HttpTimeout 插件)
@@ -53,9 +60,10 @@ class KtorFeedFetcher(private val client: HttpClient) : GtfsFeedFetcher {
             if (response.status.value in 300..399 && location != null) {
                 if (++redirects > 3) throw IllegalStateException("重定向超过 3 跳: ${maskUrl(url)}")
                 val target = resolveRedirect(url, location)
-                // 跨 origin 剥离 auth(header 与 query 注入都剥)
+                // 跨 origin 剥离 auth(header 与 query 注入都剥)与钩子头(仅留安全白名单)
                 if (originOf(target) != originOf(url)) {
                     authHeader = null
+                    headers = headers.filterKeys { it in CROSS_ORIGIN_SAFE_HEADERS }
                     url = target // 目标 URL 来自对端 Location,不带原 query 之外的内容
                 } else {
                     url = buildUrl(target, request.authQuery)
@@ -76,8 +84,9 @@ class KtorFeedFetcher(private val client: HttpClient) : GtfsFeedFetcher {
                     if (bufferOut != null) bufferOut.write(buffer, 0, n) else fileOut?.write(buffer, 0, n)
                     soFar += n
                     // 静态下载守卫:超过上限即中止(不必等摄入期才发现,docs §8.1)
-                    if (request.maxBytes != null && soFar > request.maxBytes) {
-                        throw IllegalStateException("下载体积超出上限(${request.maxBytes}): ${maskUrl(url)}")
+                    val maxBytes = request.maxBytes
+                    if (maxBytes != null && soFar > maxBytes) {
+                        throw FeedTooLargeException(maxBytes, maskUrl(url))
                     }
                     onProgress?.invoke(soFar, contentLength)
                 }
@@ -117,6 +126,9 @@ class KtorFeedFetcher(private val client: HttpClient) : GtfsFeedFetcher {
 
     companion object {
         private const val READ_BUFFER_BYTES = 64 * 1024
+
+        /** 跨域重定向仍会发送的非敏感头(其余一概剥离;Accept-Language 类协商头够用)。 */
+        private val CROSS_ORIGIN_SAFE_HEADERS = setOf(HttpHeaders.AcceptLanguage, HttpHeaders.UserAgent)
 
         // 机构礼貌 UA(docs §8.1)
         const val USER_AGENT = "AllBus-Android/1.0 (+GTFS; +local testing)"

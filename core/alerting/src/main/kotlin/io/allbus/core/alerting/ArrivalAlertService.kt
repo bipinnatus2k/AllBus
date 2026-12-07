@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.os.IBinder
 import io.allbus.core.data.TransitClient
-import io.allbus.core.database.AllBusDatabase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -20,14 +19,14 @@ import org.koin.android.ext.android.inject
 
 /**
  * 前台 Service(dataSync):细粒度轮询的「跟随班车」消费者(docs/architecture.md §10)。
- * 决策经 [ArrivalAlertController](与 UI 同一条缝);节流经 [AlertSchedulerPolicy]。
+ * 一轮观测走 [AlertRound](与 Worker 共用同一份实现);节流经 [AlertSchedulerPolicy]。
  * 生命周期:启用中的规则为空/无车且无网络错误时自动 stopSelf;approach 窗口内 45s、可重试错误 60s。
  */
 class ArrivalAlertService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val transit: TransitClient by inject()
-    private val db: AllBusDatabase by inject()
+    private val alertRules: AlertRuleRepository by inject()
     private val navigation: AlertNavigation by inject()
     private var loopJob: Job? = null
 
@@ -44,58 +43,30 @@ class ArrivalAlertService : Service() {
 
     private suspend fun runAlertLoop() {
         val controller = ArrivalAlertController(transit)
+        val round = AlertRound(controller, alertRules) { rule, decision, stopName ->
+            AlertNotifications.notify(
+                context = this,
+                ruleId = rule.id,
+                stopName = stopName ?: rule.stopId,
+                routeLabel = rule.routeId ?: getString(R.string.alert_default_route),
+                minutes = decision.minutes,
+                contentIntent = navigation.contentIntent(this, rule),
+            )
+        }
         while (kotlin.coroutines.coroutineContext.isActive) {
-            val rules = db.alertRuleDao().enabledRules().first()
-            if (rules.isEmpty()) {
+            if (alertRules.enabledRules().first().isEmpty()) {
                 stopSelf()
                 return
             }
-            val (approach, retryableFailure) = AlertCycleGate.mutex.withLock {
-                runCycle(controller, rules)
-            }
+            val outcome = AlertCycleGate.mutex.withLock { round.runOnce() }
             // 空闲期不占用前台:交给 AlertMonitorWorker 的 15 分钟粗轮询;
             // 但可重试网络错误不是「空闲」,留在前台按短间隔重试,避免错过 5 分钟窗口。
-            if (!approach && !retryableFailure) {
+            if (!outcome.approach && !outcome.retryableFailure) {
                 stopSelf()
                 return
             }
-            delay(if (approach) 45_000L else 60_000L)
+            delay(if (outcome.approach) 45_000L else 60_000L)
         }
-    }
-
-    private data class CycleResult(val approach: Boolean, val retryableFailure: Boolean)
-
-    private suspend fun runCycle(
-        controller: ArrivalAlertController,
-        rules: List<io.allbus.core.database.AlertRuleEntity>,
-    ): CycleResult {
-        var latestSnapshot: io.allbus.core.model.StopArrivals? = null
-        var approach = false
-        var retryableFailure = false
-        for (rule in rules) {
-            val observation = controller.observe(rule, rule.lastNotifiedVehicleId).first()
-            latestSnapshot = observation.snapshot ?: latestSnapshot
-            retryableFailure = retryableFailure || observation.error?.retryable == true
-            approach = approach ||
-                AlertSchedulerPolicy.modeFor(observation.snapshot) == PollMode.APPROACH_FAST
-            when (val decision = observation.decision) {
-                is AlertDecision.Notify -> {
-                    AlertNotifications.notify(
-                        context = this,
-                        ruleId = rule.id,
-                        stopName = latestSnapshot?.stop?.name ?: rule.stopId,
-                        routeLabel = rule.routeId ?: getString(R.string.alert_default_route),
-                        minutes = decision.minutes,
-                        contentIntent = navigation.contentIntent(this, rule),
-                    )
-                    db.alertRuleDao().upsert(rule.copy(lastNotifiedVehicleId = decision.vehicleId))
-                }
-                AlertDecision.Rearm ->
-                    db.alertRuleDao().upsert(rule.copy(lastNotifiedVehicleId = null))
-                AlertDecision.KeepWatching -> Unit
-            }
-        }
-        return CycleResult(approach, retryableFailure)
     }
 
     private fun buildForegroundNotification(): android.app.Notification {

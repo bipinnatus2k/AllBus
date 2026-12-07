@@ -6,7 +6,6 @@ import io.allbus.core.data.BackendRegistry
 import io.allbus.core.data.PollEngine
 import io.allbus.core.data.RealtimeOrchestrator
 import io.allbus.core.data.TransitClient
-import io.allbus.core.database.AlertRuleEntity
 import io.allbus.core.model.Arrival
 import io.allbus.core.model.Capability
 import io.allbus.core.model.Eta
@@ -49,7 +48,7 @@ class ArrivalAlertControllerSpec {
     private fun backend(): FakeBackend =
         FakeBackend(fakeManifest(id = "fake.alert", capabilities = setOf(Capability.STOP_ARRIVALS)))
 
-    private fun rule(lead: Int = 5) = AlertRuleEntity(
+    private fun rule(lead: Int = 5) = AlertRule(
         id = 1,
         stopId = "s-1",
         routeId = null,

@@ -366,7 +366,8 @@ class TransitRowRepository(
                     routeName = routeArrivals.route.name,
                     arrivals = routeArrivals.arrivals,
                     hasClock = rules.any {
-                        it.enabled && it.stopId == ref.stopId.raw && it.routeId == routeArrivals.route.id.raw
+                        it.enabled && it.stopId == ref.stopId.raw && it.routeId == routeArrivals.route.id.raw &&
+                            ruleMatchesSite(it, ref.site)
                     },
                 )
             },
@@ -379,8 +380,16 @@ class TransitRowRepository(
     private fun List<AlertRuleEntity>.hasClock(ref: RouteRowRef): Boolean = any { rule ->
         rule.enabled &&
             rule.routeId == ref.routeId.raw &&
+            ruleMatchesSite(rule, ref.site) &&
             (ref.refStopId == null || rule.stopId == ref.refStopId.raw)
     }
+
+    /**
+     * 站点归属参与「已设提醒」判定(工单 12 核对项):跨后端/跨城市的同名 route/stop
+     * 不得互相点亮。旧规则(两列为 NULL)= 通配,保持旧行为。
+     */
+    private fun ruleMatchesSite(rule: AlertRuleEntity, site: SiteId?): Boolean =
+        rule.backendId == null || site?.backendId?.raw == rule.backendId
 
     private companion object {
         /** 保留快照 TTL:与 RouteDetailCache 对齐。 */

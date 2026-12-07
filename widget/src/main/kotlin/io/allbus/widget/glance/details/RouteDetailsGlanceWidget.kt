@@ -32,7 +32,6 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import io.allbus.core.data.SiteId
-import io.allbus.core.database.ArrivalCacheEntity
 import io.allbus.widget.R
 import java.time.Instant
 import java.time.ZoneId
@@ -53,8 +52,9 @@ class RouteDetailsGlanceWidget : GlanceAppWidget() {
         val db = WidgetDatabase.get(context)
         val pin = db.widgetPinDao().byWidgetId(appWidgetId)
         val site = pin?.let { SiteId.of(it.backendId, it.cityId) }
-        val cache: ArrivalCacheEntity? = pin?.let {
-            db.arrivalCacheDao().byKey(arrivalCacheKey(site, it.stopId, it.routeId))
+        val cache = pin?.let {
+            io.allbus.core.alerting.ArrivalCacheRepository(db.arrivalCacheDao())
+                .read(io.allbus.core.alerting.ArrivalCacheKey(site, it.stopId, it.routeId))
         }
         val data = cache?.json?.let {
             runCatching {

@@ -10,10 +10,10 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import io.allbus.core.alerting.ArrivalCacheKey
 import io.allbus.core.data.SiteId
 import io.allbus.core.data.StopRef
 import io.allbus.core.data.observeStopArrivals
-import io.allbus.core.database.ArrivalCacheEntity
 import io.allbus.core.model.Realtime
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.StopArrivals
@@ -47,6 +47,7 @@ class ArrivalCacheWorker(
         val appWidgetId = inputData.getInt(KEY_WIDGET_ID, -1)
         if (appWidgetId < 0) return Result.failure()
         val db = WidgetDatabase.get(applicationContext)
+        val cache = io.allbus.core.alerting.ArrivalCacheRepository(db.arrivalCacheDao())
         val pin = db.widgetPinDao().byWidgetId(appWidgetId) ?: return Result.success()
         val transit = WidgetGraph.transitClient(applicationContext)
         // 钉选站自带归属(docs §10.3);旧钉选(两列为 NULL)→ site=null → 主站点兜底
@@ -58,7 +59,7 @@ class ArrivalCacheWorker(
                 ?: transit.observeStopArrivals(stopId, routeId)
             )
             .first { it !is Realtime.Loading }
-        val stopKey = arrivalCacheKey(site, pin.stopId, pin.routeId)
+        val key = ArrivalCacheKey(site, pin.stopId, pin.routeId)
         when (val fetch = realtime.toWidgetFetch()) {
             is WidgetFetch.Ready -> {
                 val cacheData = WidgetCacheData.fromDomain(
@@ -66,15 +67,13 @@ class ArrivalCacheWorker(
                     routeId = pin.routeId,
                     fetchedAt = System.currentTimeMillis(),
                 )
-                db.arrivalCacheDao().upsert(
-                    ArrivalCacheEntity(
-                        stopKey = stopKey,
-                        json = Json.encodeToString(WidgetCacheData.serializer(), cacheData),
-                        fetchedAt = cacheData.fetchedAt,
-                    ),
+                cache.store(
+                    key,
+                    Json.encodeToString(WidgetCacheData.serializer(), cacheData),
+                    cacheData.fetchedAt,
                 )
             }
-            WidgetFetch.Empty -> db.arrivalCacheDao().deleteByKey(stopKey)
+            WidgetFetch.Empty -> cache.clear(key)
             is WidgetFetch.Failure -> {
                 // 终态错误重试无益;可重试错误交给 WorkManager 退避
                 if (fetch.retryable) return Result.retry()

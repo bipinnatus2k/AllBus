@@ -3,7 +3,6 @@ package io.allbus.core.alerting
 import io.allbus.core.data.StopRef
 import io.allbus.core.data.TransitClient
 import io.allbus.core.data.observeStopArrivals
-import io.allbus.core.database.AlertRuleEntity
 import io.allbus.core.model.Eta
 import io.allbus.core.model.Realtime
 import io.allbus.core.model.StopArrivals
@@ -84,14 +83,14 @@ class ArrivalAlertController(private val transit: TransitClient) {
      * 调用方 `first()` 时因此不会误消费 Loading 而错过真正的 Ready。
      */
     fun observe(
-        rule: AlertRuleEntity,
+        rule: AlertRule,
         armedVehicleId: String?,
     ): Flow<AlertObservation> {
         val stopId = io.allbus.core.model.StopId(rule.stopId)
         val routeId = rule.routeId?.let { io.allbus.core.model.RouteId(it) }
         // 规则自带站点(docs/multi-backend.md §10.1):跨后端/跨城市的同 id 站不会观测错。
-        // 旧规则(两列为 NULL)→ site=null → 主站点兜底,不违反不变量 A。
-        val site = io.allbus.core.data.SiteId.of(rule.backendId, rule.cityId)
+        // 旧规则(null)→ 主站点兜底,不违反不变量 A。
+        val site = rule.site
         val arrivals = site?.let { transit.observeStopArrivals(StopRef(it, stopId), routeId) }
             ?: transit.observeStopArrivals(stopId, routeId)
         return arrivals.mapNotNull { realtime ->
@@ -100,7 +99,7 @@ class ArrivalAlertController(private val transit: TransitClient) {
     }
 
     private fun observationFor(
-        rule: AlertRuleEntity,
+        rule: AlertRule,
         armedVehicleId: String?,
         realtime: Realtime<StopArrivals>,
     ): AlertObservation? = when (realtime) {

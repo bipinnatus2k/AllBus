@@ -3,13 +3,13 @@ package io.allbus.feature.settings
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.allbus.core.alerting.AlertRule
+import io.allbus.core.alerting.AlertRuleRepository
 import io.allbus.core.backend.BackendManifest
 import io.allbus.core.backend.BackendState
 import io.allbus.core.backend.SettingKind
 import io.allbus.core.data.CityDirectory
 import io.allbus.core.data.TransitClient
-import io.allbus.core.database.AlertRuleDao
-import io.allbus.core.database.AlertRuleEntity
 import io.allbus.core.model.Capability
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,7 +30,7 @@ sealed interface SettingsEvent {
 data class SettingsUiState(
     val backends: List<BackendState> = emptyList(),
     val activeId: String? = null,
-    val alertRules: List<AlertRuleEntity> = emptyList(),
+    val alertRules: List<AlertRule> = emptyList(),
     val pluginToggles: List<PluginToggle> = emptyList(),
     /** backendId → (SettingSpec.key → 值;SECRET 也在内,UI 负责掩码显示)。 */
     val configs: Map<String, Map<String, String>> = emptyMap(),
@@ -52,7 +52,7 @@ private data class SettingsSnapshot(
 /** 设置 + 后端管理 + 插件启停/配置 + 到站提醒规则(docs/architecture.md §10/§12)。 */
 class SettingsViewModel(
     private val client: TransitClient,
-    private val alertRuleDao: AlertRuleDao,
+    private val alertRules: AlertRuleRepository,
     private val gateway: BackendSettingsGateway,
 ) : ViewModel() {
 
@@ -61,7 +61,7 @@ class SettingsViewModel(
 
     val events: SharedFlow<SettingsEvent> = event
 
-    val uiState: StateFlow<SettingsUiState> = combine(snapshot, alertRuleDao.all()) { s, rules ->
+    val uiState: StateFlow<SettingsUiState> = combine(snapshot, alertRules.rules()) { s, rules ->
         SettingsUiState(
             backends = s.backends,
             activeId = s.activeId,
@@ -169,26 +169,24 @@ class SettingsViewModel(
         }
     }
 
-    /** 新增提醒规则(站点必填;线路可空 = 该站全部线路;提前分钟数须 > 0)。 */
+    /** 新增提醒规则(站点必填;线路可空 = 该站全部线路;提前分钟数须 > 0)。带主站点归属。 */
     fun addAlertRule(stopId: String, routeId: String?, leadMinutes: Int) {
         if (stopId.isBlank() || leadMinutes <= 0) return
         viewModelScope.launch {
-            alertRuleDao.upsert(
-                AlertRuleEntity(
-                    stopId = stopId.trim(),
-                    routeId = routeId?.trim()?.takeIf { it.isNotEmpty() },
-                    leadMinutes = leadMinutes,
-                    enabled = true,
-                ),
+            alertRules.save(
+                site = client.primarySite()?.site,
+                stopId = stopId.trim(),
+                routeId = routeId?.trim()?.takeIf { it.isNotEmpty() },
+                leadMinutes = leadMinutes,
             )
         }
     }
 
-    fun setAlertEnabled(rule: AlertRuleEntity, enabled: Boolean) {
-        viewModelScope.launch { alertRuleDao.upsert(rule.copy(enabled = enabled)) }
+    fun setAlertEnabled(rule: AlertRule, enabled: Boolean) {
+        viewModelScope.launch { alertRules.setEnabled(rule.id, enabled) }
     }
 
-    fun deleteAlertRule(rule: AlertRuleEntity) {
-        viewModelScope.launch { alertRuleDao.delete(rule) }
+    fun deleteAlertRule(rule: AlertRule) {
+        viewModelScope.launch { alertRules.delete(rule.id) }
     }
 }

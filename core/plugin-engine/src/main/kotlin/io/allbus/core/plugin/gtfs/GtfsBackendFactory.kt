@@ -12,6 +12,12 @@ import io.allbus.core.backend.PreparationReporter
 import io.allbus.core.backend.ProviderConfig
 import io.allbus.core.backend.RequestHook
 import io.allbus.core.backend.TransitBackend
+import io.allbus.core.gtfs.dataset.FeedHookException
+import io.allbus.core.gtfs.dataset.FeedRequest
+import io.allbus.core.gtfs.dataset.FeedResponse
+import io.allbus.core.gtfs.dataset.GtfsFeedFetcher
+import io.allbus.core.gtfs.dataset.GtfsStaticPlan
+import io.allbus.core.gtfs.dataset.GtfsStaticStatus
 import io.allbus.core.gtfs.index.GtfsStaticIndex
 import io.allbus.core.gtfs.query.GtfsQueryEngine
 import io.allbus.core.gtfs.query.GtfsRtSnapshot
@@ -24,18 +30,10 @@ import io.allbus.core.model.flatMap
 import io.allbus.core.model.map
 import java.io.File
 import java.time.Clock
-import java.util.Properties
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -47,6 +45,9 @@ fun interface GtfsDataDirs {
 /**
  * GTFS 原生协议族工厂(docs/gtfs-native.md §8):create 快速返回(惰性准备),
  * 重活在注入 scope 上做;未就绪的调用以 Err(Network) 自愈(PollEngine 节奏驱动重试)。
+ *
+ * 静态数据集的生命周期归 :core:gtfs 的 [GtfsStaticDataset](工单 11);本工厂只做
+ * 协议族校验、声明块映射(spec → plan)与后端装配。
  */
 class GtfsBackendFactory(
     private val fetcher: GtfsFeedFetcher,
@@ -90,8 +91,6 @@ class GtfsBackendFactory(
     }
 }
 
-/** 已解密的 feed 鉴权注入(仅宿主内存在)。 */
-
 internal class GtfsBackend(
     manifest: BackendManifest,
     private val spec: GtfsSpec,
@@ -104,7 +103,7 @@ internal class GtfsBackend(
 ) : AbstractBackend(manifest), PreparationReporter, CoverageReporter, AutoCloseable {
 
     private val hooked = HookedFetcher(fetcher, hook)
-    private val static = GtfsStaticStore(spec, auth, hooked, dataDir, scope, clock)
+    private val static = gtfsStaticDatasetOf(spec, auth, hooked, dataDir, scope, clock)
     private val rt = GtfsRealtimeStore(spec, auth, hooked, clock)
     private val closed = AtomicBoolean(false)
 
@@ -115,7 +114,15 @@ internal class GtfsBackend(
 
     fun start() = static.ensureFresh()
 
-    override fun preparation(): BackendPreparation? = static.preparation.value
+    override fun preparation(): BackendPreparation? = static.status.value?.toPreparation()
+
+    private fun GtfsStaticStatus.toPreparation(): BackendPreparation = when (this) {
+        is GtfsStaticStatus.Downloading -> BackendPreparation.Downloading(bytesSoFar, bytesTotal)
+        is GtfsStaticStatus.Parsing -> BackendPreparation.Parsing(message)
+        is GtfsStaticStatus.Refreshing -> BackendPreparation.Refreshing(oldStats)
+        is GtfsStaticStatus.Ready -> BackendPreparation.Ready(stats)
+        is GtfsStaticStatus.Failed -> BackendPreparation.Failed(message, retryable)
+    }
 
     /**
      * 覆盖元数据(docs/multi-backend.md §6.4):静态索引未就绪 → null(路由按"尚未知情"处理,
@@ -139,9 +146,9 @@ internal class GtfsBackend(
     private suspend fun requireStatic(): TransitOutcome<GtfsStaticIndex> {
         guard()?.let { return TransitOutcome.Err(it) }
         static.ensureFresh() // 未就绪/可重试失败 → 惰性单飞重试(PollEngine 节奏驱动)
-        val idx = static.index()
+        val idx = static.indexOrNull()
         if (idx != null) return TransitOutcome.Ok(idx)
-        return TransitOutcome.Err(static.lastStaticError() ?: TransitError.Network(retryAfterMs = 2_000, message = "静态数据准备中"))
+        return TransitOutcome.Err(static.lastError() ?: TransitError.Network(retryAfterMs = 2_000, message = "静态数据准备中"))
     }
 
     override suspend fun routeCatalog(query: String?): TransitOutcome<List<io.allbus.core.model.RouteSummary>> =
@@ -185,11 +192,13 @@ internal class GtfsBackend(
     ): TransitOutcome<io.allbus.core.model.StopArrivals> =
         requireStatic().flatMap { engine(it).stopArrivals(stopId, routeId, limit) }
 
+    /**
+     * 公告只依赖 RT alerts 快照,不依赖静态索引(工单 11 核对项 5):此前静态未就绪时
+     * 被拦截成空页,界面显示「没有公告」——现在走真实数据,未就绪时的错误由 RT 层报。
+     */
     override suspend fun notices(cursor: Int, pageSize: Int): TransitOutcome<io.allbus.core.model.Page<io.allbus.core.model.Notice>> {
         guard()?.let { return TransitOutcome.Err(it) }
-        val idx = static.index()
-            ?: return TransitOutcome.Ok(io.allbus.core.model.Page(emptyList(), null)) // 公告不依赖静态
-        return engine(idx).notices(cursor, pageSize)
+        return GtfsQueryEngine.noticesFrom(rtSource.snapshot(setOf(RtNeed.ALERTS)), clock, cursor, pageSize)
     }
 
     override fun close() {
@@ -199,266 +208,37 @@ internal class GtfsBackend(
     }
 }
 
-/** 静态包生命周期:下载(进度)→ 摄入 → 快照落盘 → Ready;条件重验;失败惰性单飞重试。 */
-internal class GtfsStaticStore(
-    private val spec: GtfsSpec,
-    private val auth: GtfsBackendFactory.AuthValues,
-    private val fetcher: GtfsFeedFetcher,
-    private val dir: File,
-    private val scope: CoroutineScope,
-    private val clock: Clock,
-) {
-    private val _preparation = MutableStateFlow<BackendPreparation?>(null)
-    val preparation: StateFlow<BackendPreparation?> = _preparation
-
-    private val indexRef = AtomicReference<GtfsStaticIndex?>(null)
-    private var lastFailure: TransitError? = null
-    private var job: Job? = null
-    private val mutex = Mutex()
-
-    private val zipFile get() = File(dir, "static.zip")
-    private val snapshotFile get() = File(dir, "snapshot.bin")
-    private val metaFile get() = File(dir, "meta.properties")
-
-    suspend fun index(): GtfsStaticIndex? = indexRef.get()
-
-    /** 同步读已就绪索引(覆盖上报用:只读 AtomicReference,不做 I/O、不触发准备)。 */
-    fun indexOrNull(): GtfsStaticIndex? = indexRef.get()
-
-    fun lastStaticError(): TransitError? = lastFailure
-
-    fun ensureFresh() {
-        if (job?.isActive == true) return
-        if (indexRef.get() != null) return // 已就绪;新鲜度只在激活时机会式刷新(load 内)
-        job = scope.launch { load() }
-    }
-
-    private suspend fun load() {
-        mutex.withLock {
-            try {
-                loadInner()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: HookException) {
-                lastFailure = TransitError.Parse("钩子脚本异常: ${e.message}")
-                _preparation.value = BackendPreparation.Failed(lastFailure?.message ?: "钩子异常", retryable = false)
-            } catch (e: Exception) {
-                lastFailure = TransitError.Network(retryAfterMs = null, message = "静态数据下载失败: ${e.message}")
-                _preparation.value = BackendPreparation.Failed(lastFailure?.message ?: "下载失败", retryable = true)
-            }
-        }
-    }
-
-    private suspend fun loadInner() {
-        dir.mkdirs()
-        // 1) 快照优先(内存映像,冷启动 <1s);损坏/版本不符 → 从缓存 zip 重摄入自愈
-        if (snapshotFile.exists()) {
-            try {
-                val idx = GtfsStaticIndex.readFrom(java.io.DataInputStream(snapshotFile.inputStream().buffered()))
-                indexRef.set(idx)
-                lastFailure = null
-
-                _preparation.value = BackendPreparation.Ready(statsOf(idx))
-                maybeRevalidate()
-                return
-            } catch (ignored: Exception) {
-                if (ignored is CancellationException) {
-                    currentCoroutineContext().ensureActive()
-                }
-                runCatching { snapshotFile.delete() }
-            }
-        }
-        // 2) 缓存 zip 复用(进程重启免重下)
-        if (zipFile.exists()) {
-            try {
-                ingestFromDisk(readMeta().getProperty("etag", ""))
-                maybeRevalidate()
-                return
-            } catch (ignored: Exception) {
-                if (ignored is CancellationException) {
-                    currentCoroutineContext().ensureActive()
-                }
-                runCatching { zipFile.delete() } // 坏缓存 → 全量重下
-            }
-        }
-        // 3) 全量下载
-        download()
-    }
-
-    /** 激活时机的静态新鲜度:zip 超过 cacheHours → 条件请求(304/失败回落缓存)。 */
-    private suspend fun maybeRevalidate() {
-        val meta = readMeta()
-        val fetchedAt = meta.getProperty("fetchedAtMs", "0").toLong()
-        val ageH = (clock.millis() - fetchedAt) / 3_600_000
-        if (ageH < spec.cacheHours) return
-        val oldStats = (_preparation.value as? BackendPreparation.Ready)?.stats
-        _preparation.value = BackendPreparation.Refreshing(oldStats)
-        val tmp = File(dir, "static.zip.tmp")
-        val resp = runCatching {
-            fetcher.fetchToFile(
-                FeedRequest(
-                    url = spec.staticUrl,
-                    authHeader = authHeader(),
-                    authQuery = authQuery(),
-                    etag = meta.getProperty("etag", "").takeIf { it.isNotBlank() },
-                    maxBytes = 200L * 1024 * 1024,
-                ),
-                tmp,
-            )
-        }.onFailure {
-            if (it is CancellationException) {
-                currentCoroutineContext().ensureActive()
-            }
-        }.getOrNull()
-        when {
-            resp == null -> {
-                tmp.delete()
-                _preparation.value = BackendPreparation.Ready(oldStats ?: "") // 回落缓存
-            }
-            resp.status == 304 -> {
-                tmp.delete()
-                writeMeta(meta.getProperty("etag", ""), clock.millis())
-                _preparation.value = BackendPreparation.Ready(oldStats ?: "")
-            }
-            resp.status == 401 || resp.status == 403 -> {
-                tmp.delete()
-                lastFailure = TransitError.Auth(message = "静态数据认证失败")
-                _preparation.value = BackendPreparation.Failed("认证失败", retryable = false)
-            }
-            resp.status != 200 -> {
-                tmp.delete()
-                _preparation.value = BackendPreparation.Ready(oldStats ?: "") // 失败保留旧索引
-            }
-            else -> {
-                promoteTemp(tmp)
-                _preparation.value = BackendPreparation.Parsing("解析静态包")
-                ingestAndSnapshot(resp.etag)
-            }
-        }
-    }
-
-    private suspend fun download() {
-        _preparation.value = BackendPreparation.Downloading(0, null)
-        dir.mkdirs()
-        val tmp = File(dir, "static.zip.tmp")
-        val resp = try {
-            fetcher.fetchToFile(
-                FeedRequest(
-                    url = spec.staticUrl,
-                    authHeader = authHeader(),
-                    authQuery = authQuery(),
-                    maxBytes = 200L * 1024 * 1024,
-                ),
-                tmp,
-                onProgress = { soFar, total ->
-                    _preparation.value = BackendPreparation.Downloading(soFar, total)
-                },
-            )
-        } catch (e: CancellationException) {
-            tmp.delete()
-            throw e
-        } catch (e: Exception) {
-            tmp.delete()
-            throw e
-        }
-        when {
-            resp.status == 401 || resp.status == 403 -> {
-                tmp.delete()
-                lastFailure = TransitError.Auth(message = "静态数据认证失败")
-                _preparation.value = BackendPreparation.Failed("认证失败", retryable = false)
-            }
-            resp.status != 200 -> {
-                tmp.delete()
-                lastFailure = TransitError.Network(retryAfterMs = null, message = "静态数据下载失败: HTTP ${resp.status}")
-                _preparation.value = BackendPreparation.Failed("HTTP ${resp.status}", retryable = true)
-            }
-            else -> {
-                promoteTemp(tmp)
-                _preparation.value = BackendPreparation.Parsing("解析静态包")
-                ingestAndSnapshot(resp.etag)
-            }
-        }
-    }
-
-    /** 临时 zip → 原子改名(同分区 rename 失败时先删旧再试一次)。 */
-    private fun promoteTemp(tmp: File) {
-        if (!tmp.renameTo(zipFile)) {
-            zipFile.delete()
-            tmp.renameTo(zipFile)
-        }
-    }
-
-    /** 已有缓存 zip(进程重启/快照损坏):直接摄入。 */
-    private suspend fun ingestFromDisk(etag: String) {
-        _preparation.value = BackendPreparation.Parsing("解析静态包")
-        ingestAndSnapshot(etag)
-    }
-
-    private suspend fun ingestAndSnapshot(etag: String?) {
-        val parsed = try {
-            val zip = java.util.zip.ZipFile(zipFile)
-            try {
-                io.allbus.core.gtfs.ingest.GtfsIngestor().ingest(zip, includeRouteTypes = spec.includeRouteTypes)
-            } finally {
-                zip.close()
-            }
-        } catch (e: Exception) {
-            if (e is CancellationException) {
-                currentCoroutineContext().ensureActive()
-            }
-            // zip 结构损坏(摄入器内部 schema 错误已归一 Parse;此处归一 IO/压缩层)
-            lastFailure = TransitError.Parse("静态包不可解析: ${e.message}")
-            _preparation.value = BackendPreparation.Failed(lastFailure?.message ?: "数据不可用", retryable = false)
-            return
-        }
-        val idx = when (parsed) {
-            is TransitOutcome.Ok -> parsed.value
-            is TransitOutcome.Err -> {
-                lastFailure = parsed.error
-                _preparation.value = BackendPreparation.Failed(parsed.error.message ?: "数据不可用", retryable = false)
-                return
-            }
-        }
-        indexRef.set(idx)
-        lastFailure = null
-        runCatching {
-            val tmp = File(dir, "snapshot.bin.tmp")
-            idx.writeTo(tmp)
-            tmp.renameTo(snapshotFile)
-            writeMeta(etag ?: "", clock.millis())
-        }
-        _preparation.value = BackendPreparation.Ready(statsOf(idx))
-    }
-
-    private fun statsOf(idx: GtfsStaticIndex): String =
-        "${idx.feedInfo.routeCount} 线路 · ${idx.feedInfo.stopCount} 站" +
-            (idx.feedInfo.feedVersion?.let { " · $it" } ?: "")
-
-    private fun authHeader(): Pair<String, String>? =
-        spec.staticAuth?.takeIf { it.location == GtfsSpec.AuthSpec.Location.HEADER }
-            ?.let { it.name to (auth.secret(it.settingKey) ?: return null) }
-
-    private fun authQuery(): Pair<String, String>? =
-        spec.staticAuth?.takeIf { it.location == GtfsSpec.AuthSpec.Location.QUERY }
-            ?.let { it.name to (auth.secret(it.settingKey) ?: return null) }
-
-    private fun readMeta(): Properties = Properties().apply {
-        if (metaFile.exists()) runCatching { metaFile.inputStream().use { load(it) } }
-    }
-
-    private fun writeMeta(etag: String, fetchedAtMs: Long) {
-        Properties().apply {
-            setProperty("etag", etag)
-            setProperty("fetchedAtMs", fetchedAtMs.toString())
-            metaFile.outputStream().use { store(it, null) }
-        }
-    }
-
-    fun close() {
-        job?.cancel()
-        indexRef.set(null)
-    }
-}
+/** spec → 静态数据集声明 + SECRET 解析(工厂侧胶水)。 */
+private fun gtfsStaticDatasetOf(
+    spec: GtfsSpec,
+    auth: GtfsBackendFactory.AuthValues,
+    fetcher: GtfsFeedFetcher,
+    dataDir: File,
+    scope: CoroutineScope,
+    clock: Clock,
+): io.allbus.core.gtfs.dataset.GtfsStaticDataset =
+    io.allbus.core.gtfs.dataset.GtfsStaticDataset(
+        plan = GtfsStaticPlan(
+            staticUrl = spec.staticUrl,
+            cacheHours = spec.cacheHours,
+            includeRouteTypes = spec.includeRouteTypes,
+            auth = spec.staticAuth?.let {
+                GtfsStaticPlan.AuthPlan(
+                    location = when (it.location) {
+                        GtfsSpec.AuthSpec.Location.HEADER -> GtfsStaticPlan.AuthPlan.Location.HEADER
+                        GtfsSpec.AuthSpec.Location.QUERY -> GtfsStaticPlan.AuthPlan.Location.QUERY
+                    },
+                    name = it.name,
+                    settingKey = it.settingKey,
+                )
+            },
+        ),
+        secrets = { key -> auth.secret(key) },
+        fetcher = fetcher,
+        dir = dataDir,
+        scope = scope,
+        clock = clock,
+    )
 
 /** RT 生命周期:按 PollKey 需求取 feed(L8)、10s 去抖单飞、单 feed 失败隔离、stale 判定。 */
 internal class GtfsRealtimeStore(
@@ -580,13 +360,28 @@ internal class GtfsRealtimeStore(
         try {
             val declared = spec.feeds.first { it.url == s.url }
             val auth = declared.auth
+            // 密钥缺失 → 显式 Auth(工单 11 核对项 4);不再静默裸请求
+            val header = auth?.takeIf { it.location == GtfsSpec.AuthSpec.Location.HEADER }?.let {
+                val secret = authValue(it) ?: run {
+                    s.lastError = TransitError.Auth(message = "实时数据鉴权密钥未配置: ${it.settingKey}")
+                    s.lastAttemptMs = nowMs
+                    return
+                }
+                it.name to secret
+            }
+            val query = auth?.takeIf { it.location == GtfsSpec.AuthSpec.Location.QUERY }?.let {
+                val secret = authValue(it) ?: run {
+                    s.lastError = TransitError.Auth(message = "实时数据鉴权密钥未配置: ${it.settingKey}")
+                    s.lastAttemptMs = nowMs
+                    return
+                }
+                it.name to secret
+            }
             val resp = fetcher.fetch(
                 FeedRequest(
                     url = s.url,
-                    authHeader = auth?.takeIf { it.location == GtfsSpec.AuthSpec.Location.HEADER }
-                        ?.let { it.name to (authValue(it) ?: return) },
-                    authQuery = auth?.takeIf { it.location == GtfsSpec.AuthSpec.Location.QUERY }
-                        ?.let { it.name to (authValue(it) ?: return) },
+                    authHeader = header,
+                    authQuery = query,
                     etag = s.etag,
                     timeoutMs = 10_000,
                 ),
@@ -617,7 +412,7 @@ internal class GtfsRealtimeStore(
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (e: HookException) {
+        } catch (e: FeedHookException) {
             s.lastError = TransitError.Parse("钩子脚本异常: ${e.message}")
             s.lastAttemptMs = nowMs
         } catch (e: Exception) {

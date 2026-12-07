@@ -6,6 +6,9 @@ import io.allbus.core.backend.BackendPreparation
 import io.allbus.core.backend.EngineKind
 import io.allbus.core.backend.NativeBackendFactory
 import io.allbus.core.backend.PreparationReporter
+import io.allbus.core.gtfs.dataset.FeedRequest
+import io.allbus.core.gtfs.dataset.FeedResponse
+import io.allbus.core.gtfs.dataset.GtfsFeedFetcher
 import io.allbus.core.gtfs.ingest.SnapshotZip
 import io.allbus.core.model.Capability
 import io.allbus.core.model.DirectionId

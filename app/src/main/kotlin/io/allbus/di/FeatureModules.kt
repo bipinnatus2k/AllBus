@@ -41,7 +41,7 @@ val featureModules = module {
     viewModel {
         SettingsViewModel(
             client = get(),
-            alertRuleDao = get(),
+            alertRules = get(),
             gateway = get(),
         )
     }

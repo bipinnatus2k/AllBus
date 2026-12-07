@@ -81,7 +81,8 @@ data class AlertRuleEntity(
 )
 
 /**
- * 到站缓存(widget/提醒共享,demo/reference 无网时展示最后数据)。
+ * 到站缓存(小组件专用,工单 13):demo/reference 无网时展示最后数据。
+ * 提醒侧从不读这张表(旧注释「widget/提醒共享」是错的)。
  * [stopKey] 含站点段:`<siteToken>:<stopId>:<routeId?>`,同站不同后端不互相覆盖。
  */
 @Entity(tableName = "arrival_cache")

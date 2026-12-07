@@ -30,6 +30,8 @@ tasks.withType<KotlinJvmCompile>().configureEach {
 dependencies {
     implementation(libs.core.ktx)
     implementation(project(":core:data"))
+    implementation(project(":core:backend-runtime"))
+    implementation(project(":core:alerting"))
     implementation(project(":core:database"))
     implementation(project(":core:datastore"))
     implementation(project(":core:plugin-engine"))

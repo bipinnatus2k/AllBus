@@ -10,6 +10,9 @@ import io.allbus.core.backend.Negotiation
 import io.allbus.core.backend.PluginEngine
 import io.allbus.core.backend.PluginSource
 import io.allbus.core.backend.PreparationReporter
+import io.allbus.core.gtfs.dataset.FeedRequest
+import io.allbus.core.gtfs.dataset.FeedResponse
+import io.allbus.core.gtfs.dataset.GtfsFeedFetcher
 import io.allbus.core.gtfs.ingest.SnapshotZip
 import io.allbus.core.model.Capability
 import io.allbus.core.model.RouteId

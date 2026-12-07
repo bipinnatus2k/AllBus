@@ -327,28 +327,38 @@ class GtfsQueryEngine(
 
     // ── notices:Alerts → Notice(过期过滤/SEVERE 置顶/稳定排序/内存分页) ──
 
-    suspend fun notices(cursor: Int, pageSize: Int): TransitOutcome<Page<Notice>> {
-        val snap = rt.snapshot(setOf(RtNeed.ALERTS))
-        val nowMs = clock.millis()
-        val active = snap?.sortedAlerts.orEmpty().filter { a -> a.activeEndMs == null || a.activeEndMs >= nowMs }
-        val pageSizeSafe = pageSize.coerceAtLeast(1)
-        val from = cursor.coerceAtLeast(0)
-        val items = ArrayList<Notice>(minOf(pageSizeSafe, active.size))
-        var i = from
-        while (i < active.size && items.size < pageSizeSafe) {
-            val a = active[i++]
-            items.add(
-                Notice(
-                    id = a.id,
-                    title = cleanAlertText(a.title) ?: "",
-                    body = cleanAlertText(a.body) ?: "",
-                    publishedAt = a.activeStartMs?.let { Instant.ofEpochMilli(it) },
-                    pinned = a.severityRaw == 4,
-                ),
-            )
+    suspend fun notices(cursor: Int, pageSize: Int): TransitOutcome<Page<Notice>> =
+        noticesFrom(rt.snapshot(setOf(RtNeed.ALERTS)), clock, cursor, pageSize)
+
+    /** 公告不依赖静态索引(设备壳未就绪时也可调用;devserver 同用)。 */
+    companion object {
+        suspend fun noticesFrom(
+            snapshot: GtfsRtSnapshot?,
+            clock: Clock,
+            cursor: Int,
+            pageSize: Int,
+        ): TransitOutcome<Page<Notice>> {
+            val nowMs = clock.millis()
+            val active = snapshot?.sortedAlerts.orEmpty().filter { a -> a.activeEndMs == null || a.activeEndMs >= nowMs }
+            val pageSizeSafe = pageSize.coerceAtLeast(1)
+            val from = cursor.coerceAtLeast(0)
+            val items = ArrayList<Notice>(minOf(pageSizeSafe, active.size))
+            var i = from
+            while (i < active.size && items.size < pageSizeSafe) {
+                val a = active[i++]
+                items.add(
+                    Notice(
+                        id = a.id,
+                        title = cleanAlertText(a.title) ?: "",
+                        body = cleanAlertText(a.body) ?: "",
+                        publishedAt = a.activeStartMs?.let { Instant.ofEpochMilli(it) },
+                        pinned = a.severityRaw == 4,
+                    ),
+                )
+            }
+            val next = from + pageSizeSafe
+            return TransitOutcome.Ok(Page(items, if (next < active.size) next else null))
         }
-        val next = from + pageSizeSafe
-        return TransitOutcome.Ok(Page(items, if (next < active.size) next else null))
     }
 }
 
