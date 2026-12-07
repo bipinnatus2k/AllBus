@@ -39,8 +39,8 @@ import ui.feice.mochi.list.MochiListSectionHeader
  */
 @Composable
 fun FavoriteDetailScreen(
-    onNavigateRoute: (String, String) -> Unit,
-    onNavigateStop: (String) -> Unit,
+    onNavigateRoute: (String, String, SiteId?) -> Unit,
+    onNavigateStop: (String, SiteId?) -> Unit,
     onSaveAlertRule: suspend (StopId, RouteId, Int, SiteId?) -> Unit,
     onNavigateUp: () -> Unit,
     viewModel: FavoriteDetailViewModel,
@@ -82,8 +82,8 @@ fun FavoriteDetailScreen(
                 row = rowState.value,
                 realtimeFlow = remember(entry) { viewModel.observeRowRealtime(entry) },
                 showClockButton = true,
-                onClickRoute = { onNavigateRoute(entry.refId, entry.name) },
-                onClickStop = { onNavigateStop(entry.refId) },
+                onClickRoute = { onNavigateRoute(entry.refId, entry.name, entry.site) },
+                onClickStop = { onNavigateStop(entry.refId, entry.site) },
                 onClickClock = { alertTarget = it },
             )
         }

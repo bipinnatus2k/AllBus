@@ -2,6 +2,7 @@ package io.allbus.feature.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.allbus.core.data.Fanout
 import io.allbus.core.data.FavoriteEntry
 import io.allbus.core.data.FavoriteRepository
 import io.allbus.core.data.HistoryEntry
@@ -37,6 +38,9 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 private const val NEARBY_CANDIDATE_CAP = 8
+
+/** 附近扇出结果缓存 TTL(工单 06:按定位点+参与后端,60 秒)。 */
+private const val NEARBY_CACHE_TTL_MS = 60_000L
 
 enum class NearbyMode { LOCATION, FALLBACK }
 
@@ -84,16 +88,17 @@ class HomeViewModel(
     private val favoritesFlow = favorites.favorites(HOME_PREVIEW_LIMIT)
 
     /**
-     * 就近站点候选 = **全部**可查询站点的扇出(docs/multi-backend.md §9.1),按距离全局归并后截断。
-     * 未定位 → 空候选回退提示(不去问各后端要"哪里附近")。
-     * 单路失败不影响其它路;全失败才空候选。
+     * 就近站点候选(工单 06):范围筛选(覆盖含定位点 + 最近城市;无覆盖默认不查)
+     * + 2km 距离过滤(docs/multi-backend.md §8 修改处),按距离全局归并后截断。
+     * 结果按「定位点 + 参与的后端」缓存 60 秒:定位不动时翻页/重进主页不再重算。
+     * 未定位 → 空候选回退提示;单路失败不影响其它路,全失败才空候选。
      */
     private val nearbyPanel: Flow<NearbyPanel> = referencePoint.flatMapLatest { origin ->
         val mode = if (origin != null) NearbyMode.LOCATION else NearbyMode.FALLBACK
         if (origin == null) {
             flowOf(NearbyPanel(mode, emptyList()))
         } else {
-            flow { emit(transit.stopNearbyFanout(origin, NEARBY_CANDIDATE_CAP)) }.flatMapLatest { fanout ->
+            flow { emit(cachedNearbyFanout(origin)) }.flatMapLatest { fanout ->
                 val candidates = fanout.items
                 if (candidates.isEmpty()) {
                     flowOf(NearbyPanel(mode, emptyList()))
@@ -114,6 +119,23 @@ class HomeViewModel(
                 }
             }
         }
+    }
+
+    /** 扇出结果的 60 秒 TTL 缓存(key = 定位点 + 请求参数;命中即免网络)。 */
+    private class NearbyCache(val center: GeoPoint, val atMs: Long, val fanout: Fanout<StopHit>)
+
+    @Volatile
+    private var nearbyCache: NearbyCache? = null
+
+    private suspend fun cachedNearbyFanout(origin: GeoPoint): Fanout<StopHit> {
+        val now = System.currentTimeMillis()
+        val cached = nearbyCache
+        if (cached != null && cached.center == origin && now - cached.atMs < NEARBY_CACHE_TTL_MS) {
+            return cached.fanout
+        }
+        val fanout = transit.stopNearbyFanout(origin, NEARBY_CANDIDATE_CAP)
+        nearbyCache = NearbyCache(origin, now, fanout)
+        return fanout
     }
 
     val state: StateFlow<HomeUiState> = combine(

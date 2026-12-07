@@ -4,15 +4,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.allbus.core.data.FavoriteRepository
 import io.allbus.core.data.HistoryRepository
-import io.allbus.core.data.PollKey
 import io.allbus.core.data.RouteRef
 import io.allbus.core.data.SiteId
+import io.allbus.core.data.SiteResolution
 import io.allbus.core.data.StopRef
 import io.allbus.core.data.TransitClient
-import io.allbus.core.data.observeRouteRealtime
-import io.allbus.core.data.observeStopArrivals
-import io.allbus.core.data.route
 import io.allbus.core.data.routeFavoriteKey
+import io.allbus.core.data.toResolution
 import io.allbus.core.model.DirectionId
 import io.allbus.core.model.Realtime
 import io.allbus.core.model.RouteDetail
@@ -148,10 +146,9 @@ class RouteDetailViewModel(
 
     fun refresh() {
         val d = direction.value ?: return
-        // 轮询键含 site(P1):优先本屏 site,未指定时回退主站点
         viewModelScope.launch {
-            val resolved = site ?: transit.primarySite()?.site ?: return@launch
-            transit.refresh(PollKey.Realtime(resolved, routeId, d))
+            // 工单 03:调用方不再拼 PollKey,站点解算在数据层;键对不上返回 false 可提示
+            transit.refreshRouteRealtime(site.toResolution(), routeId, d)
         }
     }
 

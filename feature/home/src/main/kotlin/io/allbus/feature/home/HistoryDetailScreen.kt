@@ -35,8 +35,8 @@ import kotlinx.coroutines.flow.flowOf
  */
 @Composable
 fun HistoryDetailScreen(
-    onNavigateRoute: (String, String) -> Unit,
-    onNavigateStop: (String) -> Unit,
+    onNavigateRoute: (String, String, SiteId?) -> Unit,
+    onNavigateStop: (String, SiteId?) -> Unit,
     onSaveAlertRule: suspend (StopId, RouteId, Int, SiteId?) -> Unit,
     onNavigateUp: () -> Unit,
     viewModel: HistoryDetailViewModel,
@@ -70,8 +70,8 @@ fun HistoryDetailScreen(
                 row = rowState.value,
                 realtimeFlow = remember(entry) { viewModel.observeRowRealtime(entry) } ?: flowOf(RowRealtime.Loading),
                 showClockButton = true,
-                onClickRoute = { onNavigateRoute(refId, entry.name) },
-                onClickStop = { onNavigateStop(refId) },
+                onClickRoute = { onNavigateRoute(refId, entry.name, entry.site) },
+                onClickStop = { onNavigateStop(refId, entry.site) },
                 onClickClock = { alertTarget = it },
             )
         }

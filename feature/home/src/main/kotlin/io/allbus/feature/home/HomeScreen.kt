@@ -77,17 +77,17 @@ private val emptyRowRealtimeFlow = flowOf(RowRealtime.Loading)
 @OptIn(ExperimentalPermissionsApi::class)
 @Composable
 fun HomeScreen(
-    onNavigateRoute: (String, String) -> Unit,
-    onNavigateStop: (String) -> Unit,
+    onNavigateRoute: (String, String, SiteId?) -> Unit,
+    onNavigateStop: (String, SiteId?) -> Unit,
     onOpenPanel: (HomePanel) -> Unit,
     onSaveAlertRule: suspend (StopId, RouteId, Int, SiteId?) -> Unit,
     viewModel: HomeViewModel,
     modifier: Modifier = Modifier,
     /**
-     * 附近站点跳详情(docs/multi-backend.md §9.1):附近是**唯一**在 P2 就跨后端的路径
-     * (扇出多个 site),因此单独给一个带 site 的回调;历史/收藏仍走主站点,等 P3 持久化。
+     * 附近站点跳详情(docs/multi-backend.md §9.1);工单 02 后全部跳转都带站点,
+     * 旧行 site=null 时上层按主站点解析(SiteResolution.Primary)。
      */
-    onNavigateNearbyStop: (SiteId, String) -> Unit = { _, stopId -> onNavigateStop(stopId) },
+    onNavigateNearbyStop: (SiteId, String) -> Unit = { _, stopId -> onNavigateStop(stopId, null) },
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
 
@@ -153,8 +153,8 @@ private fun HistorySection(
     observeRowStatic: (HistoryEntry) -> Flow<HomeRow>?,
     observeRowRealtime: (HistoryEntry) -> Flow<RowRealtime>?,
     onOpenPanel: () -> Unit,
-    onNavigateRoute: (String, String) -> Unit,
-    onNavigateStop: (String) -> Unit,
+    onNavigateRoute: (String, String, SiteId?) -> Unit,
+    onNavigateStop: (String, SiteId?) -> Unit,
     onOpenAlert: (AlertTarget) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -179,8 +179,8 @@ private fun HistorySection(
                         realtimeFlow = remember(entry) { observeRowRealtime(entry) } ?: emptyRowRealtimeFlow,
                         showClockButton = false,
                         modifier = Modifier.testTag("home/row-history-${entry.kind.raw}-$refId"),
-                        onClickRoute = { onNavigateRoute(refId, entry.name) },
-                        onClickStop = { onNavigateStop(refId) },
+                        onClickRoute = { onNavigateRoute(refId, entry.name, entry.site) },
+                        onClickStop = { onNavigateStop(refId, entry.site) },
                         onClickClock = onOpenAlert,
                     )
                 }
@@ -195,8 +195,8 @@ private fun FavoriteSection(
     observeRowStatic: (FavoriteEntry) -> Flow<HomeRow>,
     observeRowRealtime: (FavoriteEntry) -> Flow<RowRealtime>,
     onOpenPanel: () -> Unit,
-    onNavigateRoute: (String, String) -> Unit,
-    onNavigateStop: (String) -> Unit,
+    onNavigateRoute: (String, String, SiteId?) -> Unit,
+    onNavigateStop: (String, SiteId?) -> Unit,
     onOpenAlert: (AlertTarget) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -219,8 +219,8 @@ private fun FavoriteSection(
                         realtimeFlow = remember(entry) { observeRowRealtime(entry) },
                         showClockButton = false,
                         modifier = Modifier.testTag("home/row-favorite-${entry.type.raw}-${entry.refId}"),
-                        onClickRoute = { onNavigateRoute(entry.refId, entry.name) },
-                        onClickStop = { onNavigateStop(entry.refId) },
+                        onClickRoute = { onNavigateRoute(entry.refId, entry.name, entry.site) },
+                        onClickStop = { onNavigateStop(entry.refId, entry.site) },
                         onClickClock = onOpenAlert,
                     )
                 }
@@ -236,8 +236,8 @@ private fun NearbySection(
     locationGranted: Boolean,
     onGrantClick: () -> Unit,
     onOpenPanel: () -> Unit,
-    onNavigateStop: (String) -> Unit,
-    onNavigateNearbyStop: (SiteId, String) -> Unit = { _, id -> onNavigateStop(id) },
+    onNavigateStop: (String, SiteId?) -> Unit,
+    onNavigateNearbyStop: (SiteId, String) -> Unit = { _, id -> onNavigateStop(id, null) },
     modifier: Modifier = Modifier,
 ) {
     PanelSection(
@@ -280,7 +280,7 @@ private fun NearbySection(
                         onOpenStop = {
                             // 带 site:扇出结果可能来自任意后端/城市,不能落到主站点
                             val site = stop.site
-                            if (site != null) onNavigateNearbyStop(site, stop.stopId.raw) else onNavigateStop(stop.stopId.raw)
+                            if (site != null) onNavigateNearbyStop(site, stop.stopId.raw) else onNavigateStop(stop.stopId.raw, null)
                         },
                     )
                 }

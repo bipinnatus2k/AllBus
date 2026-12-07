@@ -139,6 +139,8 @@ class MultiBackendFanoutSpec {
 
     @Test
     fun `附近_全局按距离归并_跨后端`() = runTest {
+        // 工单 06:无覆盖信息的后端默认不查,测试给双方声明覆盖(origin 落在 near 的 bbox 内)
+        val nearBbox = GeoBounds(121.40, 31.18, 121.55, 31.30)
         val near = backend(
             "near",
             stops = listOf(StopSummary(io.allbus.core.model.StopId("n"), "近站", GeoPoint(31.2304, 121.4737))),
@@ -147,15 +149,25 @@ class MultiBackendFanoutSpec {
             "far",
             stops = listOf(StopSummary(io.allbus.core.model.StopId("f"), "远站", GeoPoint(31.3000, 121.5000))),
         )
+        near.coverageHandler = BackendCoverage(nearBbox, "上海", CoverageSource.DECLARED)
+        far.coverageHandler = BackendCoverage(GeoBounds(121.60, 31.40, 121.70, 31.50), "他城", CoverageSource.DECLARED)
         val origin = GeoPoint(31.2305, 121.4738)
-        val fanout = client(far, near).stopNearbyFanout(origin)
-        // 顺序按距离,而不是按后端顺序(此处 far 在前但应排在后面)
-        assertEquals(listOf("近站", "远站"), fanout.items.map { it.summary.name })
-        assertEquals(listOf(SiteId(BackendId("near")), SiteId(BackendId("far"))), fanout.items.map { it.site })
+        // 工单 07:远站(约 8km)超出 2km 上限被过滤;给 far 传自定义上限验证双站参与
+        val filtered = client(far, near).stopNearbyFanout(origin)
+        assertEquals(listOf("近站"), filtered.items.map { it.summary.name })
+        // far 的覆盖不含 origin(范围筛选,工单 06):放宽上限也不参与——范围优先于距离
+        val widened = client(far, near).stopNearbyFanout(origin, maxDistanceMeters = 10_000.0)
+        assertEquals(listOf("近站"), widened.items.map { it.summary.name })
+        // 双方覆盖都包含 origin 时,两站都参与(距离升序,far 在后)
+        far.coverageHandler = BackendCoverage(nearBbox, "上海", CoverageSource.DECLARED)
+        val both = client(far, near).stopNearbyFanout(origin, maxDistanceMeters = 10_000.0)
+        assertEquals(listOf("近站", "远站"), both.items.map { it.summary.name })
+        assertEquals(listOf(SiteId(BackendId("near")), SiteId(BackendId("far"))), both.items.map { it.site })
     }
 
     @Test
     fun `附近_limit在全局归并后截断`() = runTest {
+        val bbox = GeoBounds(121.40, 31.18, 121.55, 31.30)
         val a = backend(
             "a",
             stops = listOf(StopSummary(io.allbus.core.model.StopId("a1"), "A1", GeoPoint(31.2310, 121.4740))),
@@ -164,25 +176,34 @@ class MultiBackendFanoutSpec {
             "b",
             stops = listOf(StopSummary(io.allbus.core.model.StopId("b1"), "B1", GeoPoint(31.2320, 121.4750))),
         )
+        a.coverageHandler = BackendCoverage(bbox, "上海", CoverageSource.DECLARED)
+        b.coverageHandler = BackendCoverage(bbox, "上海", CoverageSource.DECLARED)
         val fanout = client(a, b).stopNearbyFanout(GeoPoint(31.2304, 121.4737), limit = 1)
         assertEquals(1, fanout.items.size)
         assertEquals("A1", fanout.items.single().summary.name)
     }
 
     @Test
-    fun `附近_无坐标站点排在有坐标之后而非丢弃`() = runTest {
+    fun `附近_无坐标站点丢弃_距离超限过滤`() = runTest {
+        // 工单 07:无坐标 = 无法判定「在附近」,丢弃;超 2km 的过滤(数据层,不依赖插件自律)
+        val bbox = GeoBounds(121.40, 31.18, 121.55, 31.30)
         val withPos = backend(
             "pos",
             stops = listOf(StopSummary(io.allbus.core.model.StopId("p"), "有坐标", GeoPoint(31.2304, 121.4737))),
+        )
+        val farAway = backend(
+            "faraway",
+            stops = listOf(StopSummary(io.allbus.core.model.StopId("x"), "远处", GeoPoint(31.5000, 121.8000))),
         )
         val noPos = backend(
             "nopos",
             stops = listOf(StopSummary(io.allbus.core.model.StopId("n"), "无坐标")),
         )
-        val fanout = client(noPos, withPos).stopNearbyFanout(GeoPoint(31.2304, 121.4737))
-        assertEquals(2, fanout.items.size)
-        assertEquals("有坐标", fanout.items.first().summary.name)
-        assertEquals("无坐标", fanout.items.last().summary.name)
+        withPos.coverageHandler = BackendCoverage(bbox, "上海", CoverageSource.DECLARED)
+        farAway.coverageHandler = BackendCoverage(bbox, "上海", CoverageSource.DECLARED)
+        noPos.coverageHandler = BackendCoverage(bbox, "上海", CoverageSource.DECLARED)
+        val fanout = client(noPos, farAway, withPos).stopNearbyFanout(GeoPoint(31.2304, 121.4737))
+        assertEquals(listOf("有坐标"), fanout.items.map { it.summary.name })
     }
 
     @Test

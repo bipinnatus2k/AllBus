@@ -274,24 +274,25 @@ private fun AppNavContent(
             )
 
             AppRoute.FavoriteDetail -> FavoriteDetailScreen(
-                onNavigateRoute = { id, _ -> pushRoute(AppRoute.RouteDetail(id)) },
-                onNavigateStop = { id -> pushRoute(AppRoute.StationDetail(id)) },
+                // 条目自带站点(聚合展示规则 3:按条目自己的站点打开);旧行 → 主站点
+                onNavigateRoute = openRoute(pushRoute),
+                onNavigateStop = openStop(pushRoute),
                 onSaveAlertRule = saveAlertRule,
                 onNavigateUp = onNavigateUp,
                 viewModel = koinViewModel(),
             )
 
             AppRoute.HistoryDetail -> HistoryDetailScreen(
-                onNavigateRoute = { id, _ -> pushRoute(AppRoute.RouteDetail(id)) },
-                onNavigateStop = { id -> pushRoute(AppRoute.StationDetail(id)) },
+                onNavigateRoute = openRoute(pushRoute),
+                onNavigateStop = openStop(pushRoute),
                 onSaveAlertRule = saveAlertRule,
                 onNavigateUp = onNavigateUp,
                 viewModel = koinViewModel(),
             )
 
             AppRoute.NearbyDetail -> NearbyStopDetailScreen(
-                onNavigateRoute = { id -> pushRoute(AppRoute.RouteDetail(id)) },
-                onNavigateStop = { id -> pushRoute(AppRoute.StationDetail(id)) },
+                onNavigateRoute = openRoute(pushRoute),
+                onNavigateStop = openStop(pushRoute),
                 onSaveAlertRule = saveAlertRule,
                 onNavigateUp = onNavigateUp,
                 viewModel = koinViewModel(),
@@ -301,6 +302,30 @@ private fun AppNavContent(
         }
     }
 }
+
+/** 面板详情的线路跳转回调(工单 02:条目自带站点;null site = 旧行 → 按主站点解析)。 */
+private fun openRoute(pushRoute: (AppRoute) -> Unit): (String, String, SiteId?) -> Unit =
+    { id, _, site ->
+        pushRoute(
+            AppRoute.RouteDetail(
+                routeId = id,
+                backendId = site?.backendId?.raw,
+                cityId = site?.cityId,
+            ),
+        )
+    }
+
+/** 面板详情的站点跳转回调(同上)。 */
+private fun openStop(pushRoute: (AppRoute) -> Unit): (String, SiteId?) -> Unit =
+    { id, site ->
+        pushRoute(
+            AppRoute.StationDetail(
+                stopId = id,
+                backendId = site?.backendId?.raw,
+                cityId = site?.cityId,
+            ),
+        )
+    }
 
 /**
  * 根页内 4 个 Tab:不压 MochiNavigator 栈,用 [rememberSaveableStateHolder] 分别保存各 Tab
@@ -351,8 +376,25 @@ private fun MainTabs(
             )
 
             else -> HomeScreen(
-                onNavigateRoute = { id, _ -> pushRoute(AppRoute.RouteDetail(id)) },
-                onNavigateStop = { id -> pushRoute(AppRoute.StationDetail(id)) },
+                // 条目自带站点(工单 02:跳转带站点,旧行 site=null → 按主站点解析)
+                onNavigateRoute = { id, _, site ->
+                    pushRoute(
+                        AppRoute.RouteDetail(
+                            routeId = id,
+                            backendId = site?.backendId?.raw,
+                            cityId = site?.cityId,
+                        ),
+                    )
+                },
+                onNavigateStop = { id, site ->
+                    pushRoute(
+                        AppRoute.StationDetail(
+                            stopId = id,
+                            backendId = site?.backendId?.raw,
+                            cityId = site?.cityId,
+                        ),
+                    )
+                },
                 // 附近扇出带 site:跳到该后端/城市的站点详情(docs multi-backend.md §9.1)
                 onNavigateNearbyStop = { site, id ->
                     pushRoute(

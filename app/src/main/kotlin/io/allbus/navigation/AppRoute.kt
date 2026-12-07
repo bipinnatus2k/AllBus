@@ -12,6 +12,10 @@ import kotlinx.serialization.json.Json
  * MochiNavigator 只保存字符串,这里用一个 @Serializable sealed interface 做类型安全编解码:
  * JSON 里的 `type` 区分目的地,参数(线路/站点 id)按字段承载,避免手拼 URI 时的转义问题。
  * 根路由是 [Main](4 个 Tab 由 MochiNavHost 根页内部承载),其余均为压栈的详情页。
+ *
+ * 站点必填(工单 02):[RouteDetail]/[StationDetail] 用 [SiteId] 的两列承载归属;
+ * 旧深链/旧通知缺站点时由解码侧落到 [io.allbus.core.data.SiteResolution.Primary]
+ * (按主站点解析),成为显式状态而不是漏参。
  */
 @Serializable
 sealed interface AppRoute {
@@ -19,10 +23,7 @@ sealed interface AppRoute {
     @SerialName("main")
     data object Main : AppRoute
 
-    /**
-     * 线路详情。[backendId]/[cityId] 指明来源站点(docs/multi-backend.md §10.2);
-     * 缺省(null)= 主站点(P3 持久化前的过渡,也是旧深链的兼容路径)。
-     */
+    /** 线路详情;[backendId]/[cityId] 为空 = 旧深链 → 按主站点解析(docs §10.2)。 */
     @Serializable
     @SerialName("route")
     data class RouteDetail(

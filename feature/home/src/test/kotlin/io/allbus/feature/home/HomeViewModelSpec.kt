@@ -3,7 +3,9 @@ package io.allbus.feature.home
 import androidx.lifecycle.viewModelScope
 import app.cash.turbine.ReceiveTurbine
 import app.cash.turbine.test
+import io.allbus.core.backend.BackendCoverage
 import io.allbus.core.backend.CapabilityResolver
+import io.allbus.core.backend.CoverageSource
 import io.allbus.core.backend.RouteDetailCache
 import io.allbus.core.data.BackendRegistry
 import io.allbus.core.data.BackendSelector
@@ -24,6 +26,7 @@ import io.allbus.core.model.Arrival
 import io.allbus.core.model.Capability
 import io.allbus.core.model.DirectionId
 import io.allbus.core.model.Eta
+import io.allbus.core.model.GeoBounds
 import io.allbus.core.model.GeoPoint
 import io.allbus.core.model.RouteArrivals
 import io.allbus.core.model.RouteId
@@ -148,12 +151,14 @@ class HomeViewModelSpec {
     @Test
     fun `nearby candidates come from backend stop_nearby`() = runTest(dispatcher) {
         val backend = FakeBackend(fakeManifest(capabilities = setOf(Capability.STOP_ARRIVALS, Capability.STOP_NEARBY)))
-        // 后端契约:stop_nearby 返回距离升序候选;近站在前
+        // 工单 06:范围筛选要求覆盖包含定位点(31.24,121.48)
+        backend.coverageHandler = BackendCoverage(GeoBounds(121.40, 31.18, 121.55, 31.30), "上海", CoverageSource.DECLARED)
+        // 后端契约:stop_nearby 返回距离升序候选;两站都在 2km 内(远站会被距离上限过滤)
         backend.nearbyHandler = { _, _ ->
             TransitOutcome.Ok(
                 listOf(
-                    StopSummary(StopId("near"), "近站", GeoPoint(31.23, 121.47)),
-                    StopSummary(StopId("far"), "远站", GeoPoint(39.90, 116.40)),
+                    StopSummary(StopId("near"), "近站", GeoPoint(31.2405, 121.4805)),
+                    StopSummary(StopId("far"), "远站", GeoPoint(31.248, 121.486)),
                 ),
             )
         }

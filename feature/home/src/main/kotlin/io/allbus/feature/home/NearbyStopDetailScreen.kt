@@ -21,11 +21,13 @@ import androidx.paging.PagingState
 import androidx.paging.compose.collectAsLazyPagingItems
 import io.allbus.core.data.LocationProvider
 import io.allbus.core.data.SiteId
+import io.allbus.core.data.StopHit
 import io.allbus.core.data.StopRowRef
 import io.allbus.core.data.StopRowState
 import io.allbus.core.data.TransitClient
 import io.allbus.core.data.TransitRowRepository
 import io.allbus.core.data.nearbyStopRowKey
+import io.allbus.core.data.stopNearbyFanout
 import io.allbus.core.model.GeoPoint
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.StopId
@@ -35,10 +37,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
-/** 附近候选(分页单元):站 + 距离 + 静态线路数,详情卡片头部直接用。 */
+/** 附近候选(分页单元):站 + 距离 + 静态线路数,详情卡片头部直接用。
+ * [site] 随候选走(工单 02/14):跳转与行池都用它,不再建第二个池。 */
 data class NearbyCandidate(
     val stopId: StopId,
     val name: String,
+    val site: SiteId? = null,
     val distanceMeters: Double? = null,
     val routeCount: Int = 0,
 )
@@ -50,8 +54,8 @@ data class NearbyCandidate(
  */
 @Composable
 fun NearbyStopDetailScreen(
-    onNavigateRoute: (String) -> Unit,
-    onNavigateStop: (String) -> Unit,
+    onNavigateRoute: (String, String, SiteId?) -> Unit,
+    onNavigateStop: (String, SiteId?) -> Unit,
     onSaveAlertRule: suspend (StopId, RouteId, Int, SiteId?) -> Unit,
     onNavigateUp: () -> Unit,
     viewModel: NearbyStopDetailViewModel,
@@ -87,8 +91,8 @@ fun NearbyStopDetailScreen(
                 routes = state?.routes.orEmpty(),
                 showClockButton = true,
                 modifier = Modifier.padding(vertical = 4.dp),
-                onOpenStop = { onNavigateStop(candidate.stopId.raw) },
-                onNavigateRoute = { onNavigateRoute(it.raw) },
+                onOpenStop = { onNavigateStop(candidate.stopId.raw, candidate.site) },
+                onNavigateRoute = { routeId -> onNavigateRoute(routeId.raw, state?.stopName.orEmpty(), candidate.site) },
                 onClickClock = { route -> state?.let { alertTarget = it.alertTarget(route) } },
             )
         }
@@ -97,7 +101,8 @@ fun NearbyStopDetailScreen(
 }
 
 /**
- * 附近候选分页源:定位点 → 后端 stop_nearby(距离升序)按行偏移切片;未定位/后端不支持 → 空页。
+ * 附近候选分页源(工单 06:与主页同一数据源 stopNearbyFanout——同范围筛选、同距离过滤):
+ * 定位点 → 扇出(距离升序,带来源站点)按行偏移切片;未定位/无范围内站点 → 空页。
  * key = 行偏移(非页号):Paging 首载 initialLoadSize = 3×pageSize 而 append 用 pageSize,
  * 页号 × loadSize 会在 append 时重载已载区间 → LazyColumn 重复 key 崩溃(真实事故)。
  */
@@ -113,7 +118,8 @@ class NearbyStopDetailDataSource(
             val candidates = if (origin == null) {
                 emptyList()
             } else {
-                client.stopNearby(origin).getOrNull().orEmpty().map { it.toCandidate(origin) }
+                // 与主页 HomeViewModel 同源:stopNearbyFanout(范围筛选 + 2km 上限)
+                client.stopNearbyFanout(origin).items.map { it.toCandidate(origin) }
             }
             val data = candidates.drop(from).take(params.loadSize)
             val next = from + data.size
@@ -132,11 +138,12 @@ class NearbyStopDetailDataSource(
     override fun getRefreshKey(state: PagingState<Int, NearbyCandidate>): Int? =
         state.anchorPosition?.let { anchor -> (anchor / PAGE_SIZE) * PAGE_SIZE }
 
-    private fun StopSummary.toCandidate(origin: GeoPoint) = NearbyCandidate(
-        stopId = id,
-        name = name,
-        distanceMeters = position?.let { origin.distanceMetersTo(it) },
-        routeCount = routeIds.size,
+    private fun StopHit.toCandidate(origin: GeoPoint) = NearbyCandidate(
+        stopId = summary.id,
+        name = summary.name,
+        site = site,
+        distanceMeters = summary.position?.let { origin.distanceMetersTo(it) },
+        routeCount = summary.routeIds.size,
     )
 
     private companion object {
@@ -169,7 +176,7 @@ class NearbyStopDetailViewModel(
         preview.nearby.firstOrNull { it.stopId == candidate.stopId }?.let { seed ->
             HomeRow.Stop(
                 StopRowState(
-                    key = nearbyStopRowKey(candidate.stopId),
+                    key = nearbyStopRowKey(candidate.stopId, candidate.site),
                     stopId = candidate.stopId,
                     stopName = seed.name,
                     routes = seed.routes,
@@ -180,12 +187,15 @@ class NearbyStopDetailViewModel(
 
     /** 站点行数据:每条线路的到站 + 该线路在本站是否已设提醒(与主页附近卡同一行池)。 */
     fun observeRow(candidate: NearbyCandidate): Flow<HomeRow.Stop> =
-        rows.stopRow(StopRowRef(nearbyStopRowKey(candidate.stopId), candidate.stopId, candidate.name))
+        rows.stopRow(
+            StopRowRef(nearbyStopRowKey(candidate.stopId, candidate.site), candidate.stopId, candidate.name, site = candidate.site),
+        )
             .map { HomeRow.Stop(it) }
 
     private fun NearbyStop.toCandidate() = NearbyCandidate(
         stopId = stopId,
         name = name,
+        site = site,
         distanceMeters = distanceMeters,
         routeCount = routeCount,
     )

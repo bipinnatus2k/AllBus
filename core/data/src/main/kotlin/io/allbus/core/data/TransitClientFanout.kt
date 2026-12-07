@@ -1,6 +1,7 @@
 package io.allbus.core.data
 
 import io.allbus.core.backend.BackendCoverage
+import io.allbus.core.backend.BackendId
 import io.allbus.core.backend.BackendState
 import io.allbus.core.model.Capability
 import io.allbus.core.model.GeoPoint
@@ -48,27 +49,79 @@ suspend fun TransitClient.searchStops(
 }
 
 /**
- * 就近站点扇出:按到 [center] 的距离**全局归并**后截断。
- * 附近场景下"哪座城市的站更近"才是用户关心的,按站点分组没有意义。
- * 无坐标的站排在有坐标之后(无法比较距离),而不是丢掉。
+ * 就近站点扇出(工单 06/07:范围筛选 + 距离上限):
+ * - 范围:覆盖范围包含 [center] 的站点 + 最近城市所属的站点参与查询;
+ *   无覆盖信息的站点**默认不查**(改动 docs/multi-backend.md §8「无覆盖仍参与扇出」),
+ *   [includeUnknown] 为 true 时手动加入(设置页开关)。
+ * - 距离:超过 [maxDistanceMeters] 的候选在数据层过滤(不依赖各插件自律);
+ *   无坐标的站一并丢弃(无法判定「在附近」,保留会误导用户)。
+ * - 范围判定与结果缓存:结果按「center + 参与站点」在调用方(HomeViewModel flatMapLatest)
+ *   以 60 秒 TTL 复用;范围计算读 coverage 快照(与排序同源),无重复计算。
  */
 suspend fun TransitClient.stopNearbyFanout(
     center: GeoPoint,
     limit: Int? = null,
+    maxDistanceMeters: Double = DEFAULT_NEARBY_MAX_DISTANCE_METERS,
+    includeUnknown: Boolean = false,
 ): Fanout<StopHit> {
-    val merged = fanOutBySite(activeSites(), Capability.STOP_NEARBY) { site ->
+    val states = backendStates().filterIsInstance<BackendState.Active>()
+        .associate { it.manifest.id to it.coverage }
+    val sites = activeSites()
+    val participating = sites.filter { site ->
+        val bounds = states[site.site.backendId]?.bounds
+        when {
+            bounds != null && bounds.contains(center) -> true // 覆盖包含定位点
+            bounds != null -> site.site.cityId != null && nearestCityHit(site, center, sites, states)
+            else -> includeUnknown // 无覆盖信息:默认不查(docs §8 修改处)
+        }
+    }
+    val merged = fanOutBySite(participating, Capability.STOP_NEARBY) { site ->
         site.backend.stopNearby(center, null) // 各路先取全量,全局归并后再截断
     }
     val hits = merged.mapItems { site, summary -> StopHit(site, summary) }
-    val ranked = hits.items.sortedBy { hit ->
-        hit.summary.position?.let { center.distanceMetersTo(it) } ?: Double.MAX_VALUE
-    }
+    val ranked = hits.items
+        .mapNotNull { hit ->
+            val distance = hit.summary.position?.let { center.distanceMetersTo(it) }
+                ?: return@mapNotNull null // 无坐标 = 无法判定「在附近」,丢弃
+            if (distance > maxDistanceMeters) return@mapNotNull null
+            hit
+        }
+        .sortedBy { hit -> center.distanceMetersTo(hit.summary.position!!) }
     return Fanout(
         items = if (limit == null) ranked else ranked.take(limit),
         failures = hits.failures,
         skipped = hits.skipped,
     )
 }
+
+/**
+ * 「最近的城市」判定:与 AutoCityResolver 同一规则(城市中心 120km 内取最近)。
+ * 聚合型站点没有逐城坐标——覆盖 bounds 是唯一覆盖面,bounds 中心(min/max 均值)
+ * 作为「该城离得多远」的近似(城市粒度足够「该后端是否值得问」的判定)。
+ */
+private fun nearestCityHit(
+    site: SiteHandle,
+    center: GeoPoint,
+    sites: List<SiteHandle>,
+    states: Map<BackendId, BackendCoverage?>,
+): Boolean {
+    if (site.site.cityId == null) return false
+    val myBounds = states[site.site.backendId]?.bounds ?: return false
+    val myDistance = center.distanceMetersTo(centerApprox(myBounds))
+    // 比较对象是**其它后端**的 bounds 中心;更近者胜,胜出才参与查询。
+    val others = sites.filter { it.site.backendId != site.site.backendId && it.site.cityId != null }
+    return others.none { other ->
+        states[other.site.backendId]?.bounds
+            ?.let { center.distanceMetersTo(centerApprox(it)) < myDistance } ?: false
+    }
+}
+
+/** 包围盒中心(min/max 均值;近似「城市中心」,判定粒度到「是否参与附近查询」足够)。 */
+private fun centerApprox(bounds: io.allbus.core.model.GeoBounds): GeoPoint =
+    GeoPoint((bounds.minLat + bounds.maxLat) / 2.0, (bounds.minLon + bounds.maxLon) / 2.0)
+
+/** 默认距离上限(工单 07):2 公里。 */
+const val DEFAULT_NEARBY_MAX_DISTANCE_METERS = 2_000.0
 
 // ── 内部实现 ─────────────────────────────────────────────────────────────────
 

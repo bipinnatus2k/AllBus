@@ -78,13 +78,26 @@ class TransitClient(
             ?: SiteHandle(SiteId(backend.manifest.id), backend)
     }
 
-    // ── 一次性能力 ────────────────────────────────────────────────────────────
+    // ── 一次性能力(显式引用版与主站点版都是一等成员;工单 05 收回 §7.3 的扩展函数裁定) ──
 
     /** 线路目录(显式站点):query 传 null 取全量,传值在 TTL 缓存的全量目录上过滤。 */
     suspend fun routeCatalog(
         site: SiteHandle,
         query: String? = null,
     ): TransitOutcome<List<RouteSummary>> = onWork { catalogFor(site, query) }
+
+    /** 线路目录(主站点):query 传 null 取全量。 */
+    suspend fun routeCatalog(query: String? = null): TransitOutcome<List<RouteSummary>> =
+        routeCatalogOrUnsupported(query, Capability.ROUTE_CATALOG) { site, q -> catalogFor(site, q) }
+
+    private suspend fun routeCatalogOrUnsupported(
+        query: String?,
+        cap: Capability,
+        block: suspend (SiteHandle, String?) -> TransitOutcome<List<RouteSummary>>,
+    ): TransitOutcome<List<RouteSummary>> {
+        val site = primarySite() ?: return TransitOutcome.Err(TransitError.Unsupported(cap, "无激活后端"))
+        return block(site, query)
+    }
 
     private suspend fun catalogFor(
         site: SiteHandle,
@@ -107,6 +120,13 @@ class TransitClient(
      * (不变量 A:覆盖只影响发现,不影响显式引用能否解析)。
      */
     suspend fun route(ref: RouteRef): TransitOutcome<RouteDetail> = onWork { detailFor(ref) }
+
+    /** 线路详情(主站点)。 */
+    suspend fun route(routeId: RouteId): TransitOutcome<RouteDetail> {
+        val site = primarySite()?.site
+            ?: return TransitOutcome.Err(TransitError.Unsupported(Capability.ROUTE_DETAIL, "无激活后端"))
+        return route(RouteRef(site, routeId))
+    }
 
     private suspend fun detailFor(ref: RouteRef): TransitOutcome<RouteDetail> {
         val backend = registry.backendFor(ref.site)
@@ -150,6 +170,20 @@ class TransitClient(
         emitAll(orchestrator.stopArrivals(backend, ref.site, StopArrivalsQuery(ref.stopId, routeId), effective))
     }.workOn()
 
+    /** 站点到站(主站点):补 site 参数后转调显式引用版。 */
+    fun observeStopArrivals(
+        stopId: StopId,
+        routeId: RouteId? = null,
+        policy: RefreshPolicy? = null,
+    ): Flow<Realtime<StopArrivals>> = flow {
+        val site = primarySite()?.site
+        if (site == null) {
+            emit(Realtime.Error<StopArrivals>(TransitError.Unsupported(Capability.STOP_ARRIVALS, "无激活后端")))
+            return@flow
+        }
+        emitAll(observeStopArrivals(StopRef(site, stopId), routeId, policy))
+    }
+
     /** 线路实时(显式引用)。 */
     fun observeRouteRealtime(
         ref: RouteRef,
@@ -166,10 +200,47 @@ class TransitClient(
         emitAll(orchestrator.routeRealtime(backend, ref.site, ref.routeId, directionId, effective))
     }.workOn()
 
+    /** 线路实时(主站点):补 site 参数后转调显式引用版。 */
+    fun observeRouteRealtime(
+        routeId: RouteId,
+        directionId: DirectionId,
+        policy: RefreshPolicy? = null,
+    ): Flow<Realtime<RouteRealtime>> = flow {
+        val site = primarySite()?.site
+        if (site == null) {
+            emit(Realtime.Error<RouteRealtime>(TransitError.Unsupported(Capability.ROUTE_REALTIME, "无激活后端")))
+            return@flow
+        }
+        emitAll(observeRouteRealtime(RouteRef(site, routeId), directionId, policy))
+    }
+
     /** 手动刷新(下拉/重试):拉模式走轮询引擎,推模式重订阅。 */
     fun refresh(key: PollKey) {
         poller.refresh(key)
         orchestrator.refresh(key)
+    }
+
+    /**
+     * 手动刷新(工单 03):调用方只说「刷新这一条」,站点解算与键拼装都在数据层——
+     * 与订阅同源(订阅时的键在 RealtimeOrchestrator 由同一组参数固定),不再出现调用方
+     * 二次解析站点导致键对不上、刷新被悄悄丢弃的问题。
+     *
+     * @return false = Primary 解不出主站点(无激活后端)或该键没有订阅者;调用方可提示,不再静默。
+     */
+    suspend fun refreshRouteRealtime(resolution: SiteResolution, routeId: RouteId, directionId: DirectionId): Boolean {
+        val site = resolution.resolveSite { primarySite()?.site } ?: return false
+        val key = PollKey.Realtime(site, routeId, directionId)
+        poller.refresh(key)
+        orchestrator.refresh(key)
+        return true
+    }
+
+    suspend fun refreshStopArrivals(resolution: SiteResolution, stopId: StopId, routeId: RouteId?): Boolean {
+        val site = resolution.resolveSite { primarySite()?.site } ?: return false
+        val key = PollKey.Arrivals(site, stopId, routeId)
+        poller.refresh(key)
+        orchestrator.refresh(key)
+        return true
     }
 
     /** 插件启停/配置变更后:释放旧插件并清空目录/详情缓存,避免旧后端数据残留。 */

@@ -2,7 +2,6 @@ package io.allbus.core.alerting
 
 import io.allbus.core.data.StopRef
 import io.allbus.core.data.TransitClient
-import io.allbus.core.data.observeStopArrivals
 import io.allbus.core.model.Eta
 import io.allbus.core.model.Realtime
 import io.allbus.core.model.StopArrivals

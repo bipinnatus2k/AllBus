@@ -13,7 +13,6 @@ import androidx.work.workDataOf
 import io.allbus.core.alerting.ArrivalCacheKey
 import io.allbus.core.data.SiteId
 import io.allbus.core.data.StopRef
-import io.allbus.core.data.observeStopArrivals
 import io.allbus.core.model.Realtime
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.StopArrivals

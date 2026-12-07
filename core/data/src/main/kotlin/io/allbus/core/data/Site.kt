@@ -31,11 +31,47 @@ data class SiteId(val backendId: BackendId, val cityId: String? = null) {
     }
 }
 
-/** 限定线路引用:site + 该站点的线路 id。跨后端/跨城市唯一。 */
+/**
+ * 限定线路引用:site + 该站点的线路 id。跨后端/跨城市唯一。
+ */
 data class RouteRef(val site: SiteId, val routeId: RouteId)
 
 /** 限定站点引用:site + 该站点的站点 id。 */
 data class StopRef(val site: SiteId, val stopId: StopId)
+
+/**
+ * 站点解算(工单 01:「没有站点」不是 null,是一个明确的状态)。
+ *
+ * 四种「site 缺席」在数据模型里区分开:
+ * - [Primary]「按主站点解析」:旧行/旧深链/漏传的调用方显式表达——读取时落到主站点;
+ * - [Resolved] 带具体站点:正常持久化路径。
+ * 行池键、行键、收藏键、到站缓存键对 [Primary] 统一落成主站点段(null 语义与旧格式兼容)。
+ */
+sealed interface SiteResolution {
+    /** 按主站点解析:旧行、旧深链、旧通知、故意不带站点的行键。 */
+    data object Primary : SiteResolution
+
+    /** 已带站点:多后端之后写入的行/引用。 */
+    data class Resolved(val site: SiteId) : SiteResolution
+
+    companion object {
+        /** 持久化两列(backendId/cityId)→ 解算;null backendId = 旧行 → [Primary]。 */
+        fun of(backendId: String?, cityId: String?): SiteResolution =
+            SiteId.of(backendId, cityId)?.let { Resolved(it) } ?: Primary
+    }
+}
+
+/**
+ * 一次性把 [SiteResolution] 解算成站点 id(工单 04 的统一入口)。
+ * 返回 null = Primary 且当前无可用主站点(无激活后端)。
+ */
+suspend fun SiteResolution.resolveSite(primary: suspend () -> SiteId?): SiteId? = when (this) {
+    is SiteResolution.Resolved -> site
+    SiteResolution.Primary -> primary()
+}
+
+/** 可空站点(旧行/旧路由参数)→ 显式解算:非 null 即 Resolved,null 表达 Primary。 */
+fun SiteId?.toResolution(): SiteResolution = this?.let { SiteResolution.Resolved(it) } ?: SiteResolution.Primary
 
 /**
  * 搜索/附近命中:把来源站点与领域摘要配对。

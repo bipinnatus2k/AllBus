@@ -4,7 +4,9 @@ import androidx.paging.PagingConfig
 import androidx.paging.PagingSource.LoadParams
 import androidx.paging.PagingSource.LoadResult
 import androidx.paging.PagingState
+import io.allbus.core.backend.BackendCoverage
 import io.allbus.core.backend.CapabilityResolver
+import io.allbus.core.backend.CoverageSource
 import io.allbus.core.backend.RouteDetailCache
 import io.allbus.core.data.BackendRegistry
 import io.allbus.core.data.BackendSelector
@@ -16,6 +18,7 @@ import io.allbus.core.data.TransitClient
 import io.allbus.core.database.testing.FakeBrowseHistoryDao
 import io.allbus.core.database.testing.FakeSearchHistoryDao
 import io.allbus.core.model.Capability
+import io.allbus.core.model.GeoBounds
 import io.allbus.core.model.GeoPoint
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.RouteSummary
@@ -85,25 +88,28 @@ class HomeDetailPagingSpec {
     @Test
     fun `nearby candidates come from backend stop_nearby`() = runTest {
         val backend = FakeBackend(fakeManifest(capabilities = setOf(Capability.STOP_NEARBY)))
+        // 工单 06/07:覆盖声明(含定位点)+ 2km 内带坐标的站(无坐标与超限会被过滤)
+        backend.coverageHandler = BackendCoverage(GeoBounds(121.40, 31.18, 121.55, 31.30), "上海", CoverageSource.DECLARED)
         backend.nearbyHandler = { _, _ ->
             TransitOutcome.Ok(
                 listOf(
-                    StopSummary(StopId("b2"), "后端二", routeIds = listOf(RouteId("1"), RouteId("2"))),
-                    StopSummary(StopId("b1"), "后端一", GeoPoint(31.0, 121.0), routeIds = listOf(RouteId("3"))),
+                    // b2 离定位点更近(1.1km),b1 就在定位点(0m):距离升序 b1 在前
+                    StopSummary(StopId("b1"), "后端一", GeoPoint(31.24, 121.48), routeIds = listOf(RouteId("3"))),
+                    StopSummary(StopId("b2"), "后端二", GeoPoint(31.25, 121.47), routeIds = listOf(RouteId("1"), RouteId("2"))),
                 ),
             )
         }
         val source = NearbyStopDetailDataSource(client(backend), FakeLocationProvider(GeoPoint(31.24, 121.48)))
 
         val page1 = source.load(LoadParams.Refresh(key = null, loadSize = 1, placeholdersEnabled = false)) as LoadResult.Page
-        assertEquals(listOf("b2"), page1.data.map { it.stopId.raw })
-        assertEquals(2, page1.data.single().routeCount)
+        assertEquals(listOf("b1"), page1.data.map { it.stopId.raw })
+        assertEquals(1, page1.data.single().routeCount)
         assertNull(page1.prevKey)
         assertEquals(1, page1.nextKey)
 
         val page2 = source.load(LoadParams.Append(key = page1.nextKey!!, loadSize = 1, placeholdersEnabled = false)) as LoadResult.Page
-        assertEquals(listOf("b1"), page2.data.map { it.stopId.raw })
-        assertEquals(1, page2.data.single().routeCount)
+        assertEquals(listOf("b2"), page2.data.map { it.stopId.raw })
+        assertEquals(2, page2.data.single().routeCount)
         assertTrue(page2.data.single().distanceMeters != null)
         assertNull(page2.nextKey)
     }
@@ -112,8 +118,10 @@ class HomeDetailPagingSpec {
     @Test
     fun `nearby append after oversized initial load does not reload loaded rows`() = runTest {
         val backend = FakeBackend(fakeManifest(capabilities = setOf(Capability.STOP_NEARBY)))
+        backend.coverageHandler = BackendCoverage(GeoBounds(121.40, 31.18, 121.55, 31.30), "上海", CoverageSource.DECLARED)
         backend.nearbyHandler = { _, _ ->
-            TransitOutcome.Ok((1..30).map { StopSummary(StopId("b$it"), "站$it") })
+            // 30 站全部带坐标且在 2km 内(0.0001 度 ≈ 11m 步进)
+            TransitOutcome.Ok((1..30).map { StopSummary(StopId("b$it"), "站$it", GeoPoint(31.24 + it * 0.0001, 121.48)) })
         }
         val source = NearbyStopDetailDataSource(client(backend), FakeLocationProvider(GeoPoint(31.24, 121.48)))
 

@@ -3,12 +3,11 @@ package io.allbus.feature.stationdetail
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.allbus.core.data.FavoriteRepository
-import io.allbus.core.data.PollKey
 import io.allbus.core.data.SiteId
 import io.allbus.core.data.StopRef
 import io.allbus.core.data.TransitClient
-import io.allbus.core.data.observeStopArrivals
 import io.allbus.core.data.stopFavoriteKey
+import io.allbus.core.data.toResolution
 import io.allbus.core.model.Realtime
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.StopArrivals
@@ -63,10 +62,9 @@ class StationDetailViewModel(
     }
 
     fun refresh() {
-        // 轮询键含 site(P1):优先用本屏的 site,未指定时回退主站点
         viewModelScope.launch {
-            val resolved = site ?: transit.primarySite()?.site ?: return@launch
-            transit.refresh(PollKey.Arrivals(resolved, stopId, routeId = routeIdValue))
+            // 工单 03:调用方不再拼 PollKey,站点解算在数据层
+            transit.refreshStopArrivals(site.toResolution(), stopId, routeIdValue)
         }
     }
 

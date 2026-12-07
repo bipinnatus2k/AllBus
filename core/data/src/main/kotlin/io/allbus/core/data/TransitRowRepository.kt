@@ -148,11 +148,11 @@ class TransitRowRepository(
      * 池键 = 语义身份(不含 display key/routeName):同站点/同站在不同面板共享上游。
      * **site 必须参与**(docs/multi-backend.md §9.2):两后端/两城的同名 stopId/routeId 若共享
      * 上游,A 面板的行会显示 B 的数据——最难排查的一类串流。
-     * site=null = 主站点(过渡形态,P3 持久化后总会自带)。
+     * Primary = 主站点(工单 01:显式状态,与 Resolved 不共享池 → 旧行为保持)。
      */
-    private data class ArrivalsKey(val site: SiteId?, val stopId: StopId, val routeId: RouteId?)
+    private data class ArrivalsKey(val site: SiteResolution, val stopId: StopId, val routeId: RouteId?)
 
-    private data class DetailKey(val site: SiteId?, val routeId: RouteId)
+    private data class DetailKey(val site: SiteResolution, val routeId: RouteId)
 
     private interface PoolEntry {
         /** 最近一次携带数据的发射时刻(TTL 判定只认数据,不认 Loading)。 */
@@ -190,13 +190,26 @@ class TransitRowRepository(
             }
     }
 
-    /** 按池键取到站流:site=null 走主站点(过渡形态),否则走显式引用(两者都在流内解析)。 */
-    private fun siteStopArrivals(key: ArrivalsKey): Flow<Realtime<StopArrivals>> =
-        key.site?.let { transit.observeStopArrivals(StopRef(it, key.stopId), key.routeId) }
-            ?: transit.observeStopArrivals(key.stopId, key.routeId)
+    /** 按池键取到站流(工单 04:站点解算收拢,[resolveSite] 统一入口,分叉不再散落)。 */
+    private fun siteStopArrivals(key: ArrivalsKey): Flow<Realtime<StopArrivals>> = flow {
+        val site = key.site.resolveSite { transit.primarySite()?.site }
+        if (site != null) {
+            emitAll(transit.observeStopArrivals(StopRef(site, key.stopId), key.routeId))
+        } else {
+            // 无激活后端:流内等价于显式引用路径的 Unsupported 错误,由 orchestrator 报
+            emitAll(transit.observeStopArrivals(key.stopId, key.routeId))
+        }
+    }
 
     private fun siteDetail(key: DetailKey): Flow<TransitOutcome<RouteDetail>> = flow {
-        emit(key.site?.let { transit.route(RouteRef(it, key.routeId)) } ?: transit.route(key.routeId))
+        val site = key.site.resolveSite { transit.primarySite()?.site }
+        emit(
+            if (site != null) {
+                transit.route(RouteRef(site, key.routeId))
+            } else {
+                transit.route(key.routeId)
+            },
+        )
     }
 
     /** 线路详情部件:静态信息不过期,保留值打底;重启后的「重取中」null 被抑制。 */
@@ -240,7 +253,7 @@ class TransitRowRepository(
      * 与实时到站拆成两条流:静态变化稀有,实时刷新只重组到站槽位。
      */
     fun routeRowStatic(ref: RouteRowRef): Flow<RouteRowState> = combine(
-        pooledDetail(ref.site, ref.routeId),
+        pooledDetail(ref.site.toResolution(), ref.routeId),
         rules,
     ) { detail, alertList ->
         buildRouteRow(ref, detail, alertList)
@@ -248,7 +261,7 @@ class TransitRowRepository(
 
     /** 线路行实时部件:参照站到站(方向过滤取首条);无参照站直接空 Ready(暂无实时),不发拉取。 */
     fun routeRowRealtime(ref: RouteRowRef): Flow<RowRealtime> =
-        (ref.refStopId?.let { pooledArrivals(ref.site, it, ref.routeId) } ?: flowOf(null))
+        (ref.refStopId?.let { pooledArrivals(ref.site.toResolution(), it, ref.routeId) } ?: flowOf(null))
             .map { realtime ->
                 when {
                     realtime is Realtime.Loading -> RowRealtime.Loading
@@ -257,7 +270,7 @@ class TransitRowRepository(
             }
 
     fun stopRow(ref: StopRowRef): Flow<StopRowState> = combine(
-        pooledArrivals(ref.site, ref.stopId, routeId = null),
+        pooledArrivals(ref.site.toResolution(), ref.stopId, routeId = null),
         rules,
     ) { realtime, alertList ->
         buildStopRow(ref, realtime, alertList)
@@ -265,7 +278,7 @@ class TransitRowRepository(
 
     /** 站点行实时部件(收藏/历史里的站点条目):首条线路名 + 首条到站。 */
     fun stopRowRealtime(ref: StopRowRef): Flow<RowRealtime> =
-        pooledArrivals(ref.site, ref.stopId, routeId = null).map { realtime ->
+        pooledArrivals(ref.site.toResolution(), ref.stopId, routeId = null).map { realtime ->
             when (realtime) {
                 is Realtime.Loading -> RowRealtime.Loading
                 else -> realtime.dataOrNull?.routes?.firstOrNull()?.let { route ->
@@ -280,7 +293,7 @@ class TransitRowRepository(
         emitAll(siteDetail(key))
     }
 
-    private fun pooledDetail(site: SiteId?, routeId: RouteId): Flow<TransitOutcome<RouteDetail>?> {
+    private fun pooledDetail(site: SiteResolution, routeId: RouteId): Flow<TransitOutcome<RouteDetail>?> {
         reap()
         val key = DetailKey(site, routeId)
         val entry = detailPool.computeIfAbsent(key) { DetailEntry(key) }
@@ -289,7 +302,7 @@ class TransitRowRepository(
     }
 
     private fun pooledArrivals(
-        site: SiteId?,
+        site: SiteResolution,
         stopId: StopId,
         routeId: RouteId?,
     ): Flow<Realtime<StopArrivals>> {
