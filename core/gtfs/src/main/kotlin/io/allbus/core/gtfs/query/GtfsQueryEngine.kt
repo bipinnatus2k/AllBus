@@ -65,18 +65,7 @@ class GtfsQueryEngine(
     private val arrivalsHorizon: Duration = Duration.ofMinutes(180),
 ) {
 
-    // ── 静态类 op ──
-
-    suspend fun routeCatalog(query: String?): TransitOutcome<List<RouteSummary>> =
-        TransitOutcome.Ok(index.routes(query))
-
-    suspend fun routeDetail(routeId: RouteId): TransitOutcome<RouteDetail> {
-        val detail = index.routeDetail(routeId) ?: return TransitOutcome.Err(TransitError.Empty)
-        return TransitOutcome.Ok(detail)
-    }
-
-    suspend fun stopSearch(query: String): TransitOutcome<List<StopSummary>> =
-        TransitOutcome.Ok(index.stops(query))
+    // ── 静态类 op(工单 18:直读索引的三个包装已删;壳/devserver 各自直读 [GtfsStaticIndex]) ──
 
     // ── routeRealtime:VP → BusOnRoute(投影/剔除/映射) ──
 

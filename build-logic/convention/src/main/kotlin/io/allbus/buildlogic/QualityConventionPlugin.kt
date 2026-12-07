@@ -52,8 +52,6 @@ internal class QualityConventionPlugin : Plugin<Project> {
         tasks.withType<dev.detekt.gradle.Detekt>().configureEach {
             exclude("**/build/**")
             exclude("**/generated/**")
-            // 上游内联的 FloatingTabBar(Compose BOM 兼容性原因)保持上游实现,不做静态分析改写
-            exclude("**/floatingtabbar/**")
         }
     }
 }

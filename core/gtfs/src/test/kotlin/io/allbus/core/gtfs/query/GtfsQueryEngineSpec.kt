@@ -83,24 +83,7 @@ class GtfsQueryEngineSpec {
 
     private val now = 1_782_950_400_000L
 
-    // ── 静态类 op ──
-
-    @Test
-    fun `routeCatalog_直通与过滤`() = runTest {
-        val e = engine(index())
-        assertEquals(2, e.routeCatalog(null).getOrNull()!!.size)
-        assertEquals(1, e.routeCatalog("1").getOrNull()!!.size)
-    }
-
-    @Test
-    fun `routeDetail_未知线路_Empty`() = runTest {
-        assertTrue(engine(index()).routeDetail(RouteId("NOPE")).errorOrNull() is TransitError.Empty)
-    }
-
-    @Test
-    fun `stopSearch_直通`() = runTest {
-        assertEquals(2, engine(index()).stopSearch("广场").getOrNull()!!.size)
-    }
+    // ── 静态类 op 直读索引(工单 18:引擎三个包装已删,索引行为由 GtfsIngestorSpec 覆盖) ──
 
     @Test
     fun `nearby_距离升序_限量`() {

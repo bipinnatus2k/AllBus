@@ -49,28 +49,6 @@ import ui.feice.mochi.basic.MochiSegmentedControl
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.theme.MochiTheme
 
-/**
- * 方向切换器(MochiSegmentedControl,docs/liquid-glass-migration.md §四;原 M3 SegmentedButton)。
- */
-@Composable
-fun DirectionSwitcher(
-    directions: List<RouteDirection>,
-    selected: DirectionId,
-    onSelect: (DirectionId) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val cdDirection = stringResource(R.string.cd_direction_switch)
-    MochiSegmentedControl(
-        selectedIndex = directions.indexOfFirst { it.id == selected }.coerceAtLeast(0),
-        onSelect = { index -> directions.getOrNull(index)?.let { onSelect(it.id) } },
-        items = directions.map { it.name }.toImmutableList(),
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("direction/switcher")
-            .semantics { contentDescription = cdDirection },
-    )
-}
-
 /** 满载度圆点(无障碍读出语义)。 */
 @Composable
 fun OccupancyDot(occupancy: Occupancy?, modifier: Modifier = Modifier) {
@@ -273,35 +251,6 @@ fun errorText(category: ErrorCategory): String = when (category) {
 fun errorText(error: TransitError): String = errorText(errorBannerSpec(error).category)
 
 // region Preview
-
-/** 方向切换器:去程/回程两向,可交互切换。 */
-@Preview(showBackground = true)
-@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
-@Composable
-private fun DirectionSwitcherPreview() {
-    AllBusTheme(isDynamicColor = false) {
-        Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
-            var selected by remember { mutableStateOf(DirectionId("0")) }
-            DirectionSwitcher(
-                directions = listOf(
-                    RouteDirection(
-                        id = DirectionId("0"),
-                        name = "去程",
-                        stops = listOf(StopOnRoute(StopId("s1"), "起点站", 0)),
-                    ),
-                    RouteDirection(
-                        id = DirectionId("1"),
-                        name = "回程",
-                        stops = listOf(StopOnRoute(StopId("s9"), "终点站", 0)),
-                    ),
-                ),
-                selected = selected,
-                onSelect = { selected = it },
-                modifier = Modifier.padding(16.dp),
-            )
-        }
-    }
-}
 
 /** 满载度圆点四级:空 / 少量 / 较多 / 满载。 */
 @Preview(showBackground = true)

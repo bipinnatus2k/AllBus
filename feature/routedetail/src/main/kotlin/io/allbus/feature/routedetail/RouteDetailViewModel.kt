@@ -22,12 +22,15 @@ import io.allbus.core.model.TransitOutcome
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -57,10 +60,17 @@ class RouteDetailViewModel(
 
     private val detail = MutableStateFlow<TransitOutcome<RouteDetail>?>(null)
     private val direction = MutableStateFlow<DirectionId?>(null)
-    private val favorite = MutableStateFlow(false)
     private val selectedStop = MutableStateFlow<StopId?>(null)
 
     private var detailJob: Job? = null
+
+    /** 收藏状态流(工单 14:不再一次性读;toggle 后自动更新,key 由详情路由定型)。 */
+    private val favorite: Flow<Boolean> = detail
+        .map { d -> (d as? TransitOutcome.Ok)?.value?.route?.id }
+        .distinctUntilChanged()
+        .flatMapLatest { id ->
+            if (id == null) flowOf(false) else favorites.isFavoriteFlow(routeFavoriteKey(id, site))
+        }
 
     private val realtime: StateFlow<Realtime<RouteRealtime>> = direction
         .flatMapLatest { d ->
@@ -114,7 +124,6 @@ class RouteDetailViewModel(
                 is TransitOutcome.Ok -> {
                     detail.value = outcome
                     direction.value = outcome.value.directions.firstOrNull()?.id
-                    favorite.value = favorites.isFavorite(routeFavoriteKey(outcome.value.route.id, site))
                 }
                 is TransitOutcome.Err -> detail.value = outcome
             }
@@ -161,7 +170,7 @@ class RouteDetailViewModel(
             ?: stops.firstOrNull()?.stopId
         viewModelScope.launch {
             favorites.toggleRoute(d.route, refStopId = refStop, refDirectionId = dir, site = site)
-            favorite.value = favorites.isFavorite(routeFavoriteKey(d.route.id, site))
+            // 收藏状态由 favorite 流自动跟随(existsFlow),不再手工回写
         }
     }
 }

@@ -1,6 +1,7 @@
 package io.allbus.core.plugin
 
 import io.allbus.core.backend.BackendManifest
+import io.allbus.core.backend.BackendState
 import io.allbus.core.backend.EngineKind
 import io.allbus.core.backend.HostLogLevel
 import io.allbus.core.backend.LoadedPlugin
@@ -100,21 +101,12 @@ class PluginLoader(
             is TransitOutcome.Ok -> parsed.value
             is TransitOutcome.Err -> return TransitOutcome.Err(parsed.error)
         }
-        if (manifest.minHostApi > Negotiation.HOST_API) {
-            return TransitOutcome.Err(
-                TransitError.Parse("插件要求宿主 API ${manifest.minHostApi},当前 ${Negotiation.HOST_API}: ${manifest.id.raw}"),
-            )
-        }
-        // 协议族+major 不匹配时不得执行插件代码(即使后续协商会 Disabled);
-        // 未知族 → NATIVE → 无工厂必然 Parse,永不执行任何 JS
-        val family = manifest.protocol.substringBefore('/')
-        val hostMajor = Negotiation.HOST_PROTOCOLS[family]
-        if (hostMajor == null || manifest.protocol.substringAfterLast('/') != hostMajor.toString()) {
-            return TransitOutcome.Err(
-                TransitError.Parse(
-                    "协议版本 ${manifest.protocol} 不受支持(宿主: ${Negotiation.HOST_PROTOCOLS.entries.joinToString { (f, m) -> "$f/$m" }})",
-                ),
-            )
+        // 协议资格只判一次(工单 10:此前这里手写第二份判定,错误类型/文案与 Negotiation 漂移)。
+        // Disabled → Parse 转译:装载路径的错误语义是「不执行任何 JS」,与协商路径的
+        // 「设置页展示停用原因」不同形态,但判定结论与文案来自同一份 Negotiation。
+        when (val verdict = Negotiation.negotiate(manifest)) {
+            is BackendState.Disabled -> return TransitOutcome.Err(TransitError.Parse(verdict.reason))
+            is BackendState.Active -> Unit
         }
         val stored = try {
             configResolver(manifest)
@@ -144,6 +136,7 @@ class PluginLoader(
         val config = ProviderConfig(values = values, secrets = secrets, configSecrets = configSecrets)
         // NATIVE 分派:工厂纯校验 → 可选 entry 作请求修饰钩子(独立 runtime,无 op 派发) → 工厂构造
         if (manifest.engine == EngineKind.NATIVE) {
+            val family = manifest.protocol.substringBefore('/')
             val factory = nativeFactories.firstOrNull { it.protocolFamily == family }
                 ?: return TransitOutcome.Err(TransitError.Parse("协议 $family 无可用原生驱动(${manifest.id.raw})"))
             factory.validate(manifest).let { parsed ->

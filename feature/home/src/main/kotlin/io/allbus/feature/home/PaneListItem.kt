@@ -143,33 +143,6 @@ internal fun ClockChip(hasClock: Boolean, onClick: () -> Unit) {
     )
 }
 
-/** 站点行:站名 + 类型(历史/收藏里的站点条目);实时尾槽由列表注入。 */
-@Composable
-fun StopListItem(
-    stopName: String,
-    modifier: Modifier = Modifier,
-    onClick: (() -> Unit)? = null,
-    realtime: @Composable () -> Unit = {},
-) = AppListItem(
-    modifier = modifier.then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
-    leadingContent = {
-        MochiIonicon(
-            name = "location",
-            size = 24.dp,
-            tint = MochiTheme.colorScheme.primary,
-        )
-    },
-    overlineContent = { Text(stopName, style = MochiTheme.textStyles.titleMedium) },
-    supportingContent = {
-        Text(
-            text = stringResource(DesignsystemR.string.search_kind_stop),
-            style = MochiTheme.textStyles.bodySmall,
-            color = MochiTheme.colorScheme.onSurfaceVariant,
-        )
-    },
-    trailingContent = realtime,
-)
-
 /**
  * 实时槽叶子(状态提升):有到站 → [ArrivalBadge](颜色语义内建);
  * 无到站 → 「暂无实时」浅色文案;[routeName] 可选小字(站点行)。
@@ -375,22 +348,6 @@ private fun RouteListItemPreview() {
                     ),
                 )
             }
-        }
-    }
-}
-
-/** 站点行:实时尾槽挂首条线路名 + 到站角标。 */
-@Preview(showBackground = true)
-@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
-@Composable
-private fun StopListItemPreview() {
-    AllBusTheme(isDynamicColor = false) {
-        Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
-            StopListItem(
-                stopName = "中心站",
-                onClick = {},
-                realtime = { RealtimeStatus(routeName = "1路", arrival = Arrival(eta = Eta.In(5), stopsAway = 3)) },
-            )
         }
     }
 }

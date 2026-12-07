@@ -10,7 +10,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.cash.paparazzi.Paparazzi
 import io.allbus.core.designsystem.semantic.ArrivalCard
-import io.allbus.core.designsystem.semantic.DirectionSwitcher
 import io.allbus.core.designsystem.semantic.EmptyState
 import io.allbus.core.designsystem.semantic.ErrorState
 import io.allbus.core.designsystem.semantic.RoadSegment
@@ -61,12 +60,6 @@ class DesignsystemPaparazziSpec {
 
     @Test
     fun `到站卡片 - 深色`() = snapshotArrivalCard(isDarkTheme = true)
-
-    @Test
-    fun `方向切换器 - 浅色`() = snapshotDirectionSwitcher(isDarkTheme = false)
-
-    @Test
-    fun `方向切换器 - 深色`() = snapshotDirectionSwitcher(isDarkTheme = true)
 
     @Test
     fun `空态与错误态 - 浅色`() = snapshotStates(isDarkTheme = false)
@@ -123,17 +116,6 @@ class DesignsystemPaparazziSpec {
                 occupancy = Occupancy.MANY,
             ),
             routeLabel = "1 路",
-        )
-    }
-
-    private fun snapshotDirectionSwitcher(isDarkTheme: Boolean) = snapshot(
-        name = "方向切换器_${themeSuffix(isDarkTheme)}",
-        isDarkTheme = isDarkTheme,
-    ) {
-        DirectionSwitcher(
-            directions = listOf(direction, direction.copy(id = DirectionId("1"), name = "开往汽车站")),
-            selected = DirectionId("0"),
-            onSelect = {},
         )
     }
 

@@ -27,10 +27,6 @@ class HistoryRepository(
     fun recentBrowsed(limit: Int = 20): Flow<List<HistoryEntry>> =
         browseDao.recent(limit).map { list -> list.map { it.toEntry() } }
 
-    /** 主页“历史路线”:仅浏览过的线路。 */
-    fun recentBrowsedRoutes(limit: Int = 20): Flow<List<HistoryEntry>> =
-        browseDao.recentRoutes(limit).map { list -> list.map { it.toEntry() } }
-
     /** 主页历史「更多」详情页分页:线路+站点混排(ts 降序)。 */
     suspend fun browsePage(limit: Int, offset: Int): List<HistoryEntry> =
         browseDao.page(limit, offset).map { it.toEntry() }
@@ -88,6 +84,7 @@ class HistoryRepository(
         )
     }
 
+    /** 记录浏览站点(站点条目进历史/收藏详情的唯一写入路径)。 */
     suspend fun recordBrowseStop(stop: StopSummary, site: SiteId? = null) {
         browseDao.replaceByRef(
             BrowseHistoryEntity(
@@ -106,19 +103,6 @@ class HistoryRepository(
     }
 
     suspend fun clearSearchHistory() = searchDao.clear()
-
-    suspend fun deleteBrowseEntry(entry: HistoryEntry) {
-        browseDao.deleteById(entry.id)
-    }
-
-    suspend fun clearBrowseHistory() = browseDao.clear()
-
-    // 兼容旧调用点(逐步迁移)
-    fun recent(limit: Int = 20): Flow<List<HistoryEntry>> = recentBrowsed(limit)
-    suspend fun recordRoute(route: RouteSummary) = recordBrowseRoute(route)
-    suspend fun recordStop(stop: StopSummary) = recordBrowseStop(stop)
-    suspend fun recordQuery(query: String) = recordSearchQuery(query)
-    suspend fun clear() = clearBrowseHistory()
 }
 
 enum class HistoryKind(val raw: String) {
@@ -171,9 +155,10 @@ class FavoriteRepository(private val dao: FavoriteDao, private val clock: () -> 
 
     fun allFavorites(): Flow<List<FavoriteEntry>> = dao.all().map { list -> list.map { it.toEntry() } }
 
-    fun isFavoriteFlow(key: String): Flow<Boolean> = dao.existsFlow(key)
-
     suspend fun isFavorite(key: String): Boolean = dao.exists(key)
+
+    /** 收藏状态流(工单 14:详情页不再一次性读取,toggle 后自动更新)。 */
+    fun isFavoriteFlow(key: String): Flow<Boolean> = dao.existsFlow(key)
 
     /**
      * 收藏线路;[refStopId]/[refDirectionId] 记录收藏时页面所在站点/方向,供主页实时到站参照。

@@ -22,8 +22,8 @@ class HistoryRepositorySpec {
         val browseDao = FakeBrowseHistoryDao()
         val repo = HistoryRepository(searchDao, browseDao, clock = { 7L })
 
-        repo.recordQuery("1路")
-        repo.recordQuery("1路")
+        repo.recordSearchQuery("1路")
+        repo.recordSearchQuery("1路")
 
         assertEquals(1, searchDao.items.size)
         assertEquals("query", searchDao.items.single().kind)

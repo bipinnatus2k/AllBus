@@ -12,7 +12,6 @@ import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import io.allbus.core.component.layout.AppScaffold
 import io.allbus.core.component.tabbar.AllBusDockBar
-import io.allbus.core.component.text.QuarkTextField
 import io.allbus.core.designsystem.theme.AllBusTheme
 import kotlinx.collections.immutable.toImmutableList
 import org.junit.Rule
@@ -55,12 +54,6 @@ class ComponentRoborazziSpec {
     @Test
     fun `脚手架 - 深色`() = captureAppScaffold(isDarkTheme = true)
 
-    @Test
-    fun `搜索输入框 - 浅色`() = captureSearchTextField(isDarkTheme = false)
-
-    @Test
-    fun `搜索输入框 - 深色`() = captureSearchTextField(isDarkTheme = true)
-
     private fun capture(name: String, isDarkTheme: Boolean, content: @Composable () -> Unit) {
         composeRule.setContent {
             // JVM 渲染禁用 dynamic color(需 Android 12 动态取色,金标准必须确定)
@@ -94,18 +87,6 @@ class ComponentRoborazziSpec {
                 modifier = Modifier.padding(16.dp),
             )
         }
-    }
-
-    private fun captureSearchTextField(isDarkTheme: Boolean) = capture(
-        name = "search_text_field_${themeSuffix(isDarkTheme)}",
-        isDarkTheme = isDarkTheme,
-    ) {
-        QuarkTextField(
-            value = "",
-            onValueChange = {},
-            modifier = Modifier.padding(16.dp),
-            placeholderText = "搜索线路或站点",
-        )
     }
 
     private fun dockItems() = listOf(

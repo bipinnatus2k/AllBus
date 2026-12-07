@@ -257,9 +257,5 @@ class SiteIdentitySpec {
             PollKey.Realtime(sh, RouteId("71"), DirectionId("d")),
             PollKey.Realtime(bj, RouteId("71"), DirectionId("d")),
         )
-        assertNotEquals(
-            PollKey.Op(sh, Capability.NOTICES),
-            PollKey.Op(bj, Capability.NOTICES),
-        )
     }
 }

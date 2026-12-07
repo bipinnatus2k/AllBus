@@ -139,13 +139,11 @@ class TransitClient(
         return detailCache.getOrFetch(backend, ref.site.cityId, ref.routeId)
     }
 
-    suspend fun stopSearch(query: String): TransitOutcome<List<StopSummary>> =
-        onWork { withActive(Capability.STOP_SEARCH) { it.stopSearch(query) } }
-
     /** 就近站点(主站点):按 [center] 取距离升序候选;后端未声明 STOP_NEARBY → Unsupported。 */
     suspend fun stopNearby(center: GeoPoint, limit: Int? = null): TransitOutcome<List<StopSummary>> =
         onWork { withActive(Capability.STOP_NEARBY) { it.stopNearby(center, limit) } }
 
+    /** 公告(主站点):分页游标语义见 [Page]。 */
     suspend fun notices(cursor: Int = 0, pageSize: Int = 20): TransitOutcome<Page<Notice>> =
         onWork { withActive(Capability.NOTICES) { it.notices(cursor, pageSize) } }
 

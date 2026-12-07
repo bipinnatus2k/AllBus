@@ -71,7 +71,7 @@ fun FavoriteDetailScreen(
             refreshStarted = refreshStarted,
             skeletonVisible = skeletonVisible,
             emptyText = emptyText,
-            key = { favoriteRowKey(it.type, it.refId) },
+            key = { it.rowKey() },
             contentType = { it.type.raw },
         ) { entry ->
             // 静态首帧由条目信息打底;realtimeFlow 不在列表作用域收集(槽内收集,刷新只重组徽标)

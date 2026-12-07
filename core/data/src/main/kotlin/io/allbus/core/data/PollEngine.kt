@@ -1,6 +1,5 @@
 package io.allbus.core.data
 
-import io.allbus.core.model.Capability
 import io.allbus.core.model.DirectionId
 import io.allbus.core.model.Realtime
 import io.allbus.core.model.RefreshPolicy
@@ -52,9 +51,6 @@ sealed interface PollKey {
         val routeId: RouteId,
         val directionId: DirectionId,
     ) : PollKey
-
-    /** 按能力生成轮询键(data 层内部用于通知等一次性能力占位)。 */
-    data class Op(override val site: SiteId, val capability: Capability) : PollKey
 }
 
 /**

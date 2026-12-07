@@ -41,7 +41,8 @@ class StationDetailViewModel(
     val routeId: String? = routeId?.raw
     private val routeIdValue: RouteId? = routeId
 
-    private val favorite = MutableStateFlow(false)
+    /** 收藏状态流(工单 14:不再一次性读;toggle 后自动更新)。 */
+    private val favorite = favorites.isFavoriteFlow(stopFavoriteKey(stopId, site))
 
     // 不要把「每秒时钟」并进 UI state —— 那会让整屏到站列表每秒重组;
     // 「N 秒前更新」由 UpdatedCaption 叶子自己 tick。
@@ -52,14 +53,6 @@ class StationDetailViewModel(
         favorite,
     ) { arrivals, fav -> StationDetailUiState(arrivals = arrivals, favorite = fav) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), StationDetailUiState())
-
-    private val favoriteKey = stopFavoriteKey(stopId, site)
-
-    init {
-        viewModelScope.launch {
-            favorite.value = favorites.isFavorite(favoriteKey)
-        }
-    }
 
     fun refresh() {
         viewModelScope.launch {
@@ -74,7 +67,7 @@ class StationDetailViewModel(
             val stop = (state.value.arrivals as? Realtime.Ready)?.data?.stop
             val summary = stop ?: io.allbus.core.model.StopSummary(stopId, "")
             favorites.toggleStop(summary, site = site)
-            favorite.value = favorites.isFavorite(favoriteKey)
+            // 收藏状态由 favorite 流自动跟随(existsFlow),不再手工回写
         }
     }
 }

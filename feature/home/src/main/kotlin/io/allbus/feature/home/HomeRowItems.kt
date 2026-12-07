@@ -54,19 +54,27 @@ sealed interface HomeRow {
 
 /** 条目 → 静态初始行(名字立即可见,不伪造实时信息):首帧即真布局,不用骨架。 */
 fun FavoriteEntry.staticRow(): HomeRow = when (type) {
-    FavoriteKind.ROUTE -> routeStaticRow(favoriteRowKey(type, refId, site), refId, name, refStopId, site)
-    FavoriteKind.STOP -> stopStaticRow(favoriteRowKey(type, refId, site), refId, name, site)
+    FavoriteKind.ROUTE -> routeStaticRow(rowKey(), refId, name, refStopId, site)
+    FavoriteKind.STOP -> stopStaticRow(rowKey(), refId, name, site)
 }
 
 /** 历史条目 → 静态初始行;无 refId(QUERY)无可渲染行。 */
 fun HistoryEntry.staticRow(): HomeRow? {
     val refId = refId ?: return null
     return when (kind) {
-        HistoryKind.ROUTE -> routeStaticRow(historyRowKey(kind, refId, site), refId, name, refStopId, site)
-        HistoryKind.STOP -> stopStaticRow(historyRowKey(kind, refId, site), refId, name, site)
+        HistoryKind.ROUTE -> routeStaticRow(rowKey(), refId, name, refStopId, site)
+        HistoryKind.STOP -> stopStaticRow(rowKey(), refId, name, site)
         HistoryKind.QUERY -> null
     }
 }
+
+/**
+ * 行键的唯一计算点(工单 14:同一条目的行键此前在 staticRow/toRef/observe 各算一次,
+ * 改一处漏三处就是重复 key 崩溃)。收藏与历史的键格式由各自 rowKey 决定。
+ */
+fun FavoriteEntry.rowKey(): String = favoriteRowKey(type, refId, site)
+
+fun HistoryEntry.rowKey(): String = refId?.let { historyRowKey(kind, it, site) }.orEmpty()
 
 private fun routeStaticRow(
     key: String,
@@ -83,7 +91,7 @@ private fun stopStaticRow(key: String, refId: String, name: String, site: SiteId
 )
 
 private fun HistoryEntry.toRouteRef(refId: String): RouteRowRef = RouteRowRef(
-    key = historyRowKey(kind, refId, site),
+    key = rowKey(),
     routeId = RouteId(refId),
     routeName = name,
     refStopId = refStopId,
@@ -92,10 +100,10 @@ private fun HistoryEntry.toRouteRef(refId: String): RouteRowRef = RouteRowRef(
 )
 
 private fun HistoryEntry.toStopRef(refId: String): StopRowRef =
-    StopRowRef(historyRowKey(kind, refId, site), StopId(refId), name, site)
+    StopRowRef(rowKey(), StopId(refId), name, site)
 
 private fun FavoriteEntry.toRouteRef(): RouteRowRef = RouteRowRef(
-    key = favoriteRowKey(type, refId, site),
+    key = rowKey(),
     routeId = RouteId(refId),
     routeName = name,
     refStopId = refStopId,
@@ -104,14 +112,14 @@ private fun FavoriteEntry.toRouteRef(): RouteRowRef = RouteRowRef(
 )
 
 private fun FavoriteEntry.toStopRef(): StopRowRef =
-    StopRowRef(favoriteRowKey(type, refId, site), StopId(refId), name, site)
+    StopRowRef(rowKey(), StopId(refId), name, site)
 
 /** 历史条目 → 行静态流(线路条目:详情 补齐 方向/首末班/参照站名;站点条目:静态即条目本身;QUERY 无行)。 */
 fun TransitRowRepository.historyRowStatic(entry: HistoryEntry): Flow<HomeRow>? {
     val refId = entry.refId ?: return null
     return when (entry.kind) {
         HistoryKind.ROUTE -> routeRowStatic(entry.toRouteRef(refId)).map { HomeRow.Route(it) }
-        HistoryKind.STOP -> flowOf(stopStaticRow(historyRowKey(entry.kind, refId, entry.site), refId, entry.name, entry.site))
+        HistoryKind.STOP -> flowOf(stopStaticRow(entry.rowKey(), refId, entry.name, entry.site))
         HistoryKind.QUERY -> null
     }
 }
@@ -130,7 +138,7 @@ fun TransitRowRepository.historyRowRealtime(entry: HistoryEntry): Flow<RowRealti
 fun TransitRowRepository.favoriteRowStatic(entry: FavoriteEntry): Flow<HomeRow> = when (entry.type) {
     FavoriteKind.ROUTE -> routeRowStatic(entry.toRouteRef()).map { HomeRow.Route(it) }
     FavoriteKind.STOP -> flowOf(
-        stopStaticRow(favoriteRowKey(entry.type, entry.refId, entry.site), entry.refId, entry.name, entry.site),
+        stopStaticRow(entry.rowKey(), entry.refId, entry.name, entry.site),
     )
 }
 
