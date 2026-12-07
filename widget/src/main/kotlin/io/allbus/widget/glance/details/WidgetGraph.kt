@@ -7,6 +7,7 @@ import io.allbus.core.plugin.PluginContentReader
 import io.allbus.core.runtime.BUNDLED_PLUGINS
 import io.allbus.core.runtime.BackendRuntimeFactory
 import io.allbus.core.runtime.BackendRuntimeInputs
+import io.allbus.core.runtime.DEFAULT_BACKEND_ID
 import java.io.File
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineScope
@@ -67,6 +68,8 @@ object WidgetGraph {
                 installedPluginsDir = { File(context.filesDir, "plugins") },
                 location = AndroidLocationProvider(context),
                 scope = scope,
+                // 主站点回退与主图同源(工单 08:widget 图不再缺回退)
+                defaultBackendId = DEFAULT_BACKEND_ID,
             ),
         ).transit
     }

@@ -67,7 +67,7 @@ class AlertRuleRepository(private val dao: AlertRuleDao) {
         dao.byId(id)?.let { dao.delete(it) }
     }
 
-    /** 触发通知后写入 armed 状态(防进程重启重复提醒);车辆到站后由 [clearNotified] re-arm。 */
+    /** 触发通知后写入 armed 状态(防进程重启重复提醒);车辆到站(AtStop/过窗)后由消费方以 vehicleId=null 调用 re-arm。 */
     suspend fun markNotified(id: Long, vehicleId: String?) {
         dao.byId(id)?.let { dao.upsert(it.copy(lastNotifiedVehicleId = vehicleId)) }
     }

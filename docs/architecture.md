@@ -22,7 +22,8 @@
 ## 2. 架构总览与依赖规则
 
 ```
-UI 层: :feature:* + :widget + :app(装配/导航)   ← 只见 core:model + core:data 的 Flow/Outcome
+UI 层: :feature:* + :widget + :app(装配/导航)   ← 只见 core:model + core:data 的 Flow/Outcome;
+        │                                          :widget 另消费 :core:alerting 的到站缓存仓库(工单 13 归属)
         │                    ▲
 :core:data (TransitClient/PollEngine/Orchestrator) ← :core:backend-runtime(装配:插件发现/协商/装载/选城) ← :app 与 :widget 组合根
         │                                    ← :core:alerting(消费者: WorkManager/前台Service)
@@ -36,7 +37,7 @@ UI 层: :feature:* + :widget + :app(装配/导航)   ← 只见 core:model + cor
 :fixtures(纯资源) ← mockserver/插件直测/codec测试/预览 共用
 ```
 
-依赖规则：feature → data/model/designsystem(设置页例外:还依赖 database 的 DAO,经 ViewModel 注入);alerting → data/database/datastore；plugin-engine → backend/gtfs/model；backend-runtime → data/plugin-engine/datastore；data → backend/model；**model 零依赖**；:app 只做 Koin 装配与导航。
+依赖规则：feature → data/model/designsystem(设置页另依赖 :core:alerting 的领域仓库,不碰 database);alerting → data/database/datastore；plugin-engine → backend/gtfs/model；backend-runtime → data/plugin-engine/datastore；data → backend/model；**model 零依赖**；:app 只做 Koin 装配与导航。
 
 ## 3. 领域模型 `:core:model`（纯 Kotlin，零序列化注解）
 

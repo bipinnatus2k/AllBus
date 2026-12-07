@@ -257,7 +257,7 @@ fun NearbyStopCard(
     showClockButton: Boolean,
     modifier: Modifier = Modifier,
     onOpenStop: () -> Unit = {},
-    onNavigateRoute: ((RouteId) -> Unit)? = null,
+    onNavigateRoute: ((RouteId, String) -> Unit)? = null,
     onClickClock: ((StopArrivalRow) -> Unit)? = null,
 ) = StopCard(
     stopName = stopName,
@@ -282,7 +282,7 @@ fun NearbyStopCard(
                     hasClock = route.hasClock,
                     showClockButton = showClockButton,
                 ),
-                onClick = onNavigateRoute?.let { navigate -> { navigate(route.routeId) } },
+                onClick = onNavigateRoute?.let { navigate -> { navigate(route.routeId, route.routeName) } },
                 onClickSetClock = { onClickClock?.invoke(route) },
                 realtime = { RealtimeStatus(routeName = null, arrival = route.arrivals.firstOrNull()) },
             )
@@ -399,7 +399,7 @@ private fun NearbyStopCardPreview() {
                     ),
                     showClockButton = true,
                     onOpenStop = {},
-                    onNavigateRoute = {},
+                    onNavigateRoute = { _, _ -> },
                     onClickClock = {},
                 )
             }

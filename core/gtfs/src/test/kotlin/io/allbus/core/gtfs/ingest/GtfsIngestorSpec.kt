@@ -18,6 +18,7 @@ import org.junit.Test
  * 覆盖:众数 pattern、direction_id 缺失派生、seq==下标、first/last 跨夜、例外日、
  * 过滤下推、嵌套根目录、shapes/transfers 整跳、重复 route_id Parse、跨夜时刻表。
  */
+@Suppress("TooManyFunctions") // 测试类按夹具排列组织,函数数自然超限
 class GtfsIngestorSpec {
 
     private val miniFiles = listOf(

@@ -64,16 +64,18 @@ class BundledManifestConsistencySpec {
         return body.substring(openIdx, end + 1)
     }
 
-    /** 从 manifest 块提取 `field: "value"`。 */
-    private fun inlineField(block: String, field: String): String? =
-        Regex("$field\\s*:\\s*[\"']([^\"']+)[\"']").find(block)?.groupValues?.get(1)
+    /** 从 manifest 块提取 `field: "value"`(字符串)或 `field: 数字`。 */
+    private fun inlineField(block: String, field: String): String? {
+        Regex("$field\\s*:\\s*[\"']([^\"']+)[\"']").find(block)?.let { return it.groupValues[1] }
+        return Regex("$field\\s*:\\s*(\\d+)").find(block)?.groupValues?.get(1)
+    }
 
     @Test
     fun `内联 manifest 与 plugin_json 的标识字段一致`() {
         for (ref in plugins) {
             val pack: JsonObject = Json.parseToJsonElement(pluginJson(ref).readText()).jsonObject
             val block = manifestBlock(mainJs(ref))
-            for (field in listOf("id", "version", "protocol", "entry")) {
+            for (field in listOf("id", "version", "protocol", "entry", "minHostApi")) {
                 val packed = pack[field]?.takeIf { it is kotlinx.serialization.json.JsonPrimitive }
                     ?.toString()?.trim('"')
                 assertEquals("plugin=$ref field=$field", packed, inlineField(block, field))

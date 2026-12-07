@@ -26,18 +26,18 @@ class AlertRound(
 
     suspend fun runOnce(): Outcome {
         val active = rules.enabledRules().first()
-        var latestSnapshot: StopArrivals? = null
         var approach = false
         var retryableFailure = false
         for (rule in active) {
             val observation = controller.observe(rule, rule.lastNotifiedVehicleId).first()
-            latestSnapshot = observation.snapshot ?: latestSnapshot
             retryableFailure = retryableFailure || observation.error?.retryable == true
             approach = approach ||
                 AlertSchedulerPolicy.modeFor(observation.snapshot) == PollMode.APPROACH_FAST
             when (val decision = observation.decision) {
                 is AlertDecision.Notify -> {
-                    notify(rule, decision, latestSnapshot?.stop?.name)
+                    // 站名只取本规则的快照(旧实现跨规则累积 latestSnapshot,会串别的站的站名);
+                    // null → 退回规则里的 stopId
+                    notify(rule, decision, observation.snapshot?.stop?.name)
                     rules.markNotified(rule.id, decision.vehicleId)
                 }
                 AlertDecision.Rearm -> rules.markNotified(rule.id, null)

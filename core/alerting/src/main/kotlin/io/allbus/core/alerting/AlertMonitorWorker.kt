@@ -8,7 +8,6 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import io.allbus.core.data.TransitClient
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.withLock
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
@@ -30,8 +29,6 @@ class AlertMonitorWorker(
     private val navigation: AlertNavigation by inject()
 
     override suspend fun doWork(): Result {
-        val active = alertRules.enabledRules().first()
-        if (active.isEmpty()) return Result.success()
         val controller = ArrivalAlertController(transit)
         val round = AlertRound(controller, alertRules) { rule, decision, stopName ->
             AlertNotifications.notify(

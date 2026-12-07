@@ -7,6 +7,9 @@ import io.allbus.core.data.HistoryEntry
 import io.allbus.core.data.HistoryRepository
 import io.allbus.core.data.SearchRepository
 import io.allbus.core.data.SiteId
+import io.allbus.core.data.SiteResolution
+import io.allbus.core.data.resolveSite
+import io.allbus.core.data.toResolution
 import io.allbus.core.model.RouteSummary
 import io.allbus.core.model.StopSummary
 import io.allbus.core.model.TransitError
@@ -158,7 +161,7 @@ class SearchViewModel(
      */
     fun onHistoryRouteSelected(route: RouteSummary, site: SiteId? = null) {
         viewModelScope.launch {
-            val resolved = site ?: search.primarySite()
+            val resolved = site.toResolution().resolveSite { search.primarySite() }
             history.recordSearchRoute(route, resolved)
             if (resolved != null) event.tryEmit(SearchEvent.NavigateRoute(resolved, route))
         }
@@ -166,7 +169,7 @@ class SearchViewModel(
 
     fun onHistoryStopSelected(stop: StopSummary, site: SiteId? = null) {
         viewModelScope.launch {
-            val resolved = site ?: search.primarySite()
+            val resolved = site.toResolution().resolveSite { search.primarySite() }
             history.recordSearchStop(stop, resolved)
             if (resolved != null) event.tryEmit(SearchEvent.NavigateStop(resolved, stop))
         }

@@ -11,6 +11,7 @@ import org.junit.Test
  * GTFS-RT 手写 wire 解码(docs/gtfs-native.md §7/§13):测试侧微型 wire 编码器程序化构造字节
  * (兼作解码器交叉验证,不存二进制 fixture)。字段号以 gtfs-realtime.proto v2 为准。
  */
+@Suppress("TooManyFunctions") // 测试类按夹具排列组织,函数数自然超限
 class GtfsRtDecoderSpec {
 
     // ── 测试侧微型 wire 编码器(交叉验证源) ──

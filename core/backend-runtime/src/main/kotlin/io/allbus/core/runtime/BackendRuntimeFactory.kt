@@ -61,20 +61,20 @@ data class BackendRuntimeInputs(
     /** 后端准备/摄入任务的宿主 scope。 */
     val scope: CoroutineScope,
     val clock: Clock = Clock.systemDefaultZone(),
-    /** 无用户激活记录时的默认后端(主站点回退);null = 无回退(widget 图旧行为)。 */
+    /** 无用户激活记录时的默认后端(主站点回退,BackendId.raw);null = 无回退(widget 图旧行为)。
+     * 保持 String:与 SettingsStore.activeBackendId() 同形,比较发生在 states 的 raw 上。 */
     val defaultBackendId: String? = null,
 )
 
-/** 装配产物:注册表 + 门面。组合根只消费 [TransitClient],设置页另取 [registry]。 */
+/** 装配产物:注册表 + 门面 + 协作件。组合根只消费 [TransitClient];设置页取 [cityDirectories]/[autoCity]。 */
 class BackendRuntime(
     val registry: BackendRegistry,
     val transit: TransitClient,
-) {
-    /** 插件启停/配置变更后:释放旧插件并让注册表重新装载(目录/详情缓存一并清空)。 */
-    suspend fun reload() {
-        transit.reloadBackends()
-    }
-}
+    /** 城市目录仓库(与 transit 同一套缓存;设置页展示目录用)。 */
+    val cityDirectories: CityDirectoryRepository,
+    /** 自动选城器(与 citySelector 同源,设置页展示「自动」结果用)。 */
+    val autoCity: AutoCityResolver,
+)
 
 /**
  * 后端运行时的唯一归属:发现插件 → peek manifest → 协商/声明校验 → 装载 →
@@ -113,17 +113,17 @@ class BackendRuntimeFactory {
         )
         val detailCache = RouteDetailCache(clock)
         val poller = PollEngine(clock, workDispatcher = Dispatchers.Default)
-        autoCity.set(
-            AutoCityResolver(
-                directories = CityDirectoryRepository(
-                    registry = registry,
-                    cache = DataStoreCityDirectoryCache(settings),
-                    clock = clock,
-                ),
-                location = inputs.location,
-                clock = clock,
-            ),
+        val cityDirectories = CityDirectoryRepository(
+            registry = registry,
+            cache = DataStoreCityDirectoryCache(settings),
+            clock = clock,
         )
+        val resolver = AutoCityResolver(
+            directories = cityDirectories,
+            location = inputs.location,
+            clock = clock,
+        )
+        autoCity.set(resolver)
         val transit = TransitClient(
             registry = registry,
             orchestrator = RealtimeOrchestrator(CapabilityResolver(detailCache), poller, clock),
@@ -139,7 +139,7 @@ class BackendRuntimeFactory {
             clock = clock,
             workDispatcher = Dispatchers.Default,
         )
-        return BackendRuntime(registry, transit)
+        return BackendRuntime(registry, transit, cityDirectories, resolver)
     }
 
     /**

@@ -140,7 +140,7 @@ class GtfsStaticDataset(
         if (zipFile.exists()) {
             try {
                 _status.value = GtfsStaticStatus.Parsing("解析静态包")
-                ingestAndSnapshot(readMeta().getProperty("etag", ""))
+                ingestAndSnapshot(readMeta().getProperty("etag", ""), evictOnFail = true)
                 maybeRevalidate()
                 return
             } catch (e: CancellationException) {
@@ -194,19 +194,17 @@ class GtfsStaticDataset(
                 writeMeta(meta.getProperty("etag", ""), clock.millis())
                 _status.value = GtfsStaticStatus.Ready(oldStats ?: "")
             }
-            resp.status == 401 || resp.status == 403 -> {
-                tmp.delete()
-                lastFailure = TransitError.Auth(message = "静态数据认证失败")
-                _status.value = GtfsStaticStatus.Failed("认证失败", retryable = false)
-            }
-            resp.status != 200 -> {
-                tmp.delete()
-                _status.value = GtfsStaticStatus.Ready(oldStats ?: "") // 失败保留旧索引
-            }
             else -> {
-                promoteTemp(tmp)
-                _status.value = GtfsStaticStatus.Parsing("解析静态包")
-                ingestAndSnapshot(resp.etag)
+                val failure = checkFetchStatus(resp.status)
+                if (failure != null) {
+                    tmp.delete()
+                    lastFailure = failure
+                    _status.value = GtfsStaticStatus.Failed("认证失败", retryable = false)
+                } else {
+                    promoteTemp(tmp)
+                    _status.value = GtfsStaticStatus.Parsing("解析静态包")
+                    ingestAndSnapshot(resp.etag, evictOnFail = false)
+                }
             }
         }
     }
@@ -242,23 +240,28 @@ class GtfsStaticDataset(
             tmp.delete()
             throw e
         }
-        when {
-            resp.status == 401 || resp.status == 403 -> {
-                tmp.delete()
-                lastFailure = TransitError.Auth(message = "静态数据认证失败")
-                _status.value = GtfsStaticStatus.Failed("认证失败", retryable = false)
+        // 成功路径(200)与重验共用 acceptFetch;失败语义不同:下载失败=可重试,重验失败=回落缓存
+        val failure = checkFetchStatus(resp.status)
+        if (failure != null) {
+            tmp.delete()
+            lastFailure = failure
+            _status.value = if (failure is TransitError.Auth) {
+                GtfsStaticStatus.Failed("认证失败", retryable = false)
+            } else {
+                GtfsStaticStatus.Failed("HTTP ${resp.status}", retryable = true)
             }
-            resp.status != 200 -> {
-                tmp.delete()
-                lastFailure = TransitError.Network(retryAfterMs = null, message = "静态数据下载失败: HTTP ${resp.status}")
-                _status.value = GtfsStaticStatus.Failed("HTTP ${resp.status}", retryable = true)
-            }
-            else -> {
-                promoteTemp(tmp)
-                _status.value = GtfsStaticStatus.Parsing("解析静态包")
-                ingestAndSnapshot(resp.etag)
-            }
+            return
         }
+        promoteTemp(tmp)
+        _status.value = GtfsStaticStatus.Parsing("解析静态包")
+        ingestAndSnapshot(resp.etag, evictOnFail = true)
+    }
+
+    /** 401/403 → Auth;非 200(且非 304,重验自行处理)→ Network。null = 可接受。 */
+    private fun checkFetchStatus(status: Int): TransitError? = when {
+        status == 401 || status == 403 -> TransitError.Auth(message = "静态数据认证失败")
+        status != 200 && status != 304 -> TransitError.Network(retryAfterMs = null, message = "静态数据下载失败: HTTP $status")
+        else -> null
     }
 
     /** 临时 zip → 原子改名(同分区 rename 失败时先删旧再试一次)。 */
@@ -269,7 +272,12 @@ class GtfsStaticDataset(
         }
     }
 
-    private suspend fun ingestAndSnapshot(etag: String?) {
+    /**
+     * 摄入 + 快照落盘。[evictOnFail]:失败时是否淘汰缓存 zip/快照。
+     * 缓存复用与全量下载传 true(坏包自愈=重下);**重验传 false**——重验失败时
+     * 内存索引与磁盘快照都是先前成功状态,删掉就是工单 11 核对项 1 的回归。
+     */
+    private suspend fun ingestAndSnapshot(etag: String?, evictOnFail: Boolean) {
         val parsed = try {
             val zip = java.util.zip.ZipFile(zipFile)
             try {
@@ -285,8 +293,10 @@ class GtfsStaticDataset(
             // 淘汰坏包(工单 11 核对项 2),否则每次调用都重新摄入一遍
             lastFailure = TransitError.Parse("静态包不可解析: ${e.message}")
             _status.value = GtfsStaticStatus.Failed(lastFailure?.message ?: "数据不可用", retryable = false)
-            runCatching { zipFile.delete() }
-            runCatching { snapshotFile.delete() }
+            if (evictOnFail) {
+                runCatching { zipFile.delete() }
+                runCatching { snapshotFile.delete() }
+            }
             return
         }
         val idx = when (parsed) {
@@ -294,8 +304,10 @@ class GtfsStaticDataset(
             is io.allbus.core.model.TransitOutcome.Err -> {
                 lastFailure = parsed.error
                 _status.value = GtfsStaticStatus.Failed(parsed.error.message ?: "数据不可用", retryable = false)
-                runCatching { zipFile.delete() }
-                runCatching { snapshotFile.delete() }
+                if (evictOnFail) {
+                    runCatching { zipFile.delete() }
+                    runCatching { snapshotFile.delete() }
+                }
                 return
             }
         }

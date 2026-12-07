@@ -8,9 +8,7 @@ import io.allbus.core.alerting.AlertNavigation
 import io.allbus.core.alerting.AlertRuleRepository
 import io.allbus.core.alerting.AlertScheduleCoordinator
 import io.allbus.core.backend.BackendId
-import io.allbus.core.backend.CapabilityResolver
 import io.allbus.core.backend.PluginEngine
-import io.allbus.core.backend.RouteDetailCache
 import io.allbus.core.data.AndroidLocationProvider
 import io.allbus.core.data.AutoCityResolver
 import io.allbus.core.data.BackendRegistry
@@ -19,14 +17,13 @@ import io.allbus.core.data.CityDirectoryRepository
 import io.allbus.core.data.FavoriteRepository
 import io.allbus.core.data.HistoryRepository
 import io.allbus.core.data.LocationProvider
-import io.allbus.core.data.PollEngine
-import io.allbus.core.data.RealtimeOrchestrator
 import io.allbus.core.data.SearchRepository
 import io.allbus.core.data.TransitClient
 import io.allbus.core.data.TransitRowRepository
 import io.allbus.core.database.AllBusDatabase
-import io.allbus.core.datastore.DataStoreCityDirectoryCache
 import io.allbus.core.plugin.PluginContentReader
+import io.allbus.core.runtime.BUNDLED_PLUGINS
+import io.allbus.core.runtime.DEFAULT_BACKEND_ID
 import io.allbus.feature.settings.BackendSettingsGateway
 import io.allbus.plugin.AndroidPluginReader
 import io.allbus.plugin.PluginZipInstaller
@@ -41,9 +38,6 @@ import kotlinx.coroutines.withContext
 import org.koin.android.ext.koin.androidContext
 import org.koin.dsl.module
 
-/** 默认激活:离线演示插件(reference 需 mockserver/LAN)。 */
-const val DEFAULT_BACKEND_ID = "io.allbus.demo"
-
 val appModule = module {
     val clock = Clock.systemDefaultZone()
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -57,7 +51,9 @@ val appModule = module {
 
     // 提醒规则的领域归属(工单 12);调度对账从 App 启动即生效
     single { AlertRuleRepository(get()) }
-    single { AlertScheduleCoordinator(androidContext(), get()).also { it.start(appScope) } }
+    single {
+        AlertScheduleCoordinator(androidContext(), get()).also { it.start(appScope) }
+    }
 
     // 提醒通知点击 → 站点详情深链(allbus://station?stopId=...&routeId=...&backendId=...&cityId=...)
     single<AlertNavigation> {
@@ -82,12 +78,6 @@ val appModule = module {
         }
     }
 
-    // 提醒规则的领域归属(工单 12);调度对账从 App 启动即生效
-    single { AlertRuleRepository(get()) }
-    single {
-        AlertScheduleCoordinator(androidContext(), get()).also { it.start(appScope) }
-    }
-
     single {
         HttpClient(OkHttp) {
             // 沙箱白名单只校验初始 URL:重定向交给插件显式处理,避免 3xx 绕过 net 白名单
@@ -99,25 +89,16 @@ val appModule = module {
     // 必须按接口类型注册:Koin 按精确类型解析,PluginLoader 依赖 PluginEngine 而非 QuickJsEngine
     single<PluginEngine> { io.allbus.core.plugin.QuickJsEngine(get()) }
 
-    single { PollEngine(clock, workDispatcher = Dispatchers.Default) }
-    single { RouteDetailCache(clock) }
-    single { CapabilityResolver(get()) }
-    single { RealtimeOrchestrator(get(), get(), clock) }
     single<LocationProvider> { AndroidLocationProvider(androidContext()) }
-
-    single<CityDirectoryRepository> {
-        CityDirectoryRepository(
-            registry = get(),
-            cache = DataStoreCityDirectoryCache(get()),
-            clock = clock,
-        )
-    }
-    single { AutoCityResolver(directories = get(), location = get(), clock = clock) }
 
     single<TransitClient> { get<io.allbus.core.runtime.BackendRuntime>().transit }
     single<BackendRegistry> {
         get<io.allbus.core.runtime.BackendRuntime>().registry
     }
+    // 城市目录/自动选城与 transit 同源(同一份缓存、同一个选城器;两份实例会让设置页
+    // 展示的目录与实际查询不同步)
+    single<CityDirectoryRepository> { get<io.allbus.core.runtime.BackendRuntime>().cityDirectories }
+    single { get<io.allbus.core.runtime.BackendRuntime>().autoCity }
     single {
         io.allbus.core.runtime.BackendRuntimeFactory().assemble(
             inputs = io.allbus.core.runtime.BackendRuntimeInputs(

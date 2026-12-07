@@ -40,6 +40,8 @@ import kotlinx.coroutines.withContext
  * [workDispatcher] 非空时全部取数/解码经 [withContext] / `flowOn` 移出调用者线程
  * (生产装配传 `Dispatchers.Default`;测试默认 null 保持内联,虚拟时间可控)。
  */
+
+@Suppress("TooManyFunctions") // 消费者门面按能力分组;主站点版与显式引用版都是一等接口(工单 05 重开 §7.3)
 class TransitClient(
     private val registry: BackendRegistry,
     private val orchestrator: RealtimeOrchestrator,
@@ -123,7 +125,7 @@ class TransitClient(
 
     /** 线路详情(主站点)。 */
     suspend fun route(routeId: RouteId): TransitOutcome<RouteDetail> {
-        val site = primarySite()?.site
+        val site = SiteResolution.Primary.resolveSite { primarySite()?.site }
             ?: return TransitOutcome.Err(TransitError.Unsupported(Capability.ROUTE_DETAIL, "无激活后端"))
         return route(RouteRef(site, routeId))
     }
@@ -174,7 +176,7 @@ class TransitClient(
         routeId: RouteId? = null,
         policy: RefreshPolicy? = null,
     ): Flow<Realtime<StopArrivals>> = flow {
-        val site = primarySite()?.site
+        val site = SiteResolution.Primary.resolveSite { primarySite()?.site }
         if (site == null) {
             emit(Realtime.Error<StopArrivals>(TransitError.Unsupported(Capability.STOP_ARRIVALS, "无激活后端")))
             return@flow
@@ -204,7 +206,7 @@ class TransitClient(
         directionId: DirectionId,
         policy: RefreshPolicy? = null,
     ): Flow<Realtime<RouteRealtime>> = flow {
-        val site = primarySite()?.site
+        val site = SiteResolution.Primary.resolveSite { primarySite()?.site }
         if (site == null) {
             emit(Realtime.Error<RouteRealtime>(TransitError.Unsupported(Capability.ROUTE_REALTIME, "无激活后端")))
             return@flow
@@ -223,7 +225,8 @@ class TransitClient(
      * 与订阅同源(订阅时的键在 RealtimeOrchestrator 由同一组参数固定),不再出现调用方
      * 二次解析站点导致键对不上、刷新被悄悄丢弃的问题。
      *
-     * @return false = Primary 解不出主站点(无激活后端)或该键没有订阅者;调用方可提示,不再静默。
+     * @return false = Primary 解不出主站点(无激活后端)。true = 信号已发;**不保证有订阅者**
+     * (无订阅键被静默丢弃——与旧行为一致;确知是否命中需把信号表暴露到接口,不值)。
      */
     suspend fun refreshRouteRealtime(resolution: SiteResolution, routeId: RouteId, directionId: DirectionId): Boolean {
         val site = resolution.resolveSite { primarySite()?.site } ?: return false
@@ -233,6 +236,7 @@ class TransitClient(
         return true
     }
 
+    /** 站点刷新(工单 03):语义同 [refreshRouteRealtime];false = 无激活后端。 */
     suspend fun refreshStopArrivals(resolution: SiteResolution, stopId: StopId, routeId: RouteId?): Boolean {
         val site = resolution.resolveSite { primarySite()?.site } ?: return false
         val key = PollKey.Arrivals(site, stopId, routeId)

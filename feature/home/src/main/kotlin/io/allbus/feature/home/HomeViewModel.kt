@@ -121,7 +121,8 @@ class HomeViewModel(
         }
     }
 
-    /** 扇出结果的 60 秒 TTL 缓存(key = 定位点 + 请求参数;命中即免网络)。 */
+    /** 扇出结果的 60 秒 TTL 缓存(key = 定位点 + 请求参数;命中即免网络)。
+     * 时间取 wall-clock(缓存淘汰语义,不影响调度正确性——stale 只会多算一次网络,不会串数据)。 */
     private class NearbyCache(val center: GeoPoint, val atMs: Long, val fanout: Fanout<StopHit>)
 
     @Volatile

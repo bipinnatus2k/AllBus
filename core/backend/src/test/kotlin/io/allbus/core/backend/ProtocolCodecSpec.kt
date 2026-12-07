@@ -14,6 +14,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+@Suppress("TooManyFunctions") // 测试类按夹具排列组织,函数数自然超限
 class ProtocolCodecSpec {
 
     private val codec = ProtocolCodec()

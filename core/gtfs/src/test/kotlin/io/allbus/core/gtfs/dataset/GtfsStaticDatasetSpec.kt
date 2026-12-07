@@ -1,28 +1,32 @@
 package io.allbus.core.gtfs.dataset
 
+import io.allbus.core.gtfs.ingest.SnapshotZip
 import io.allbus.core.model.TransitError
 import java.io.File
 import java.time.Clock
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 静态数据集生命周期(:core:gtfs,工单 11):假 fetcher + 虚拟时间,
- * 覆盖「中途取消」「坏包淘汰」「超限不可重试」「密钥缺失显式 Auth」。
+ * 静态数据集生命周期(:core:gtfs,工单 11):假 fetcher + runTest 虚拟调度
+ * (dataset 的后台任务跑在测试 scope 上,`runCurrent`/`advanceTimeBy` 推进,无真实等待)。
+ * 覆盖「中途取消」「坏包淘汰」「超限不可重试」「密钥缺失显式 Auth」「重验失败不删快照」。
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class GtfsStaticDatasetSpec {
 
     /** 可控假 fetcher:脚本化响应;挂起点用 [gate] 测中途取消。 */
@@ -49,67 +53,75 @@ class GtfsStaticDatasetSpec {
         }
     }
 
-    /** 有效 GTFS zip(:fixtures/gtfs/mini;单一事实源)。 */
-    private fun miniZip(): ByteArray = io.allbus.core.gtfs.ingest.SnapshotZip.miniBytes()
+    /** 有效 GTFS zip(:fixtures/gtfs/mini;单一事实源,与 GtfsIngestorSpec 同源)。 */
+    private fun miniZip(): ByteArray = SnapshotZip.miniBytes()
 
-    private fun dataset(scope: CoroutineScope, dir: File, fetcher: FakeFetcher, clock: Clock) =
-        GtfsStaticDataset(
-            plan = GtfsStaticPlan(
-                staticUrl = "https://example.org/gtfs.zip",
-                cacheHours = 24,
-                includeRouteTypes = emptySet(),
-                auth = null,
-            ),
-            secrets = { null },
-            fetcher = fetcher,
-            dir = dir,
-            scope = scope,
-            clock = clock,
-        )
+    /** 常量时钟(重验按 fetchedAt 年龄判定;测试需要时用可变时钟)。 */
+    private fun clockAt(epochMs: Long): Clock =
+        Clock.fixed(java.time.Instant.ofEpochMilli(epochMs), ZoneOffset.UTC)
+
+    private fun dataset(
+        scope: kotlinx.coroutines.CoroutineScope,
+        dir: File,
+        fetcher: GtfsFeedFetcher,
+        clock: Clock,
+        auth: GtfsStaticPlan.AuthPlan? = null,
+        secrets: (String) -> String? = { null },
+    ) = GtfsStaticDataset(
+        plan = GtfsStaticPlan(
+            staticUrl = "https://example.org/gtfs.zip",
+            cacheHours = 24,
+            includeRouteTypes = emptySet(),
+            auth = auth,
+        ),
+        secrets = secrets,
+        fetcher = fetcher,
+        dir = dir,
+        scope = scope,
+        clock = clock,
+    )
+
+    /** 等待状态到达(虚拟调度下每轮 runCurrent 推进后台任务)。 */
+    private suspend fun kotlinx.coroutines.test.TestScope.awaitStatus(
+        ds: GtfsStaticDataset,
+        predicate: (GtfsStaticStatus?) -> Boolean,
+    ) {
+        withTimeout(5_000) {
+            while (!predicate(ds.status.value)) {
+                runCurrent()
+                delay(1)
+            }
+        }
+    }
 
     @Test
-    fun `准备中途取消后不留半成品,状态可重试`() = runTest {
+    fun `准备中途取消后不留半成品`() = runTest {
         val dir = java.nio.file.Files.createTempDirectory("gtfs-cancel").toFile()
         val fetcher = FakeFetcher().apply { gate = CompletableDeferred() }
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        val ds = dataset(scope, dir, fetcher, Clock.systemUTC())
-        try {
-            ds.ensureFresh()
-            // fetchToFile 已启动,挂在 gate 上 = 「下载准备到一半」
-            kotlinx.coroutines.withTimeout(5_000) { fetcher.started.await() }
-            scope.cancel()
-            // 取消后:无索引、无残留 tmp(取消路径清 tmp 的守卫在 load 的 mutex 段)
-            org.junit.Assert.assertNull(ds.indexOrNull())
-            assertTrue(dir.listFiles().orEmpty().none { it.name.endsWith(".tmp") })
-        } finally {
-            scope.cancel()
-        }
+        val ds = dataset(backgroundScope, dir, fetcher, Clock.systemUTC())
+        ds.ensureFresh()
+        // fetchToFile 已启动,挂在 gate 上 = 「下载准备到一半」
+        withTimeout(5_000) { fetcher.started.await() }
+        backgroundScope.cancel()
+        runCurrent()
+        assertNull(ds.indexOrNull())
+        assertTrue(dir.listFiles().orEmpty().none { it.name.endsWith(".tmp") })
     }
 
     @Test
     fun `摄入失败的坏包被淘汰,下次重新下载`() = runTest {
         val dir = java.nio.file.Files.createTempDirectory("gtfs-corrupt").toFile()
         val fetcher = FakeFetcher().apply {
-            // 非法的 zip 字节 → 摄入必然失败
             bytes = "not a zip".toByteArray()
             status = 200
             gate = null
         }
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        val ds = dataset(scope, dir, fetcher, Clock.systemUTC())
-        try {
-            ds.ensureFresh()
-            // 等待 Failed(不可重试)
-            kotlinx.coroutines.withTimeout(5_000) {
-                while (ds.status.value !is GtfsStaticStatus.Failed) kotlinx.coroutines.yield()
-            }
-            val failed = ds.status.value as GtfsStaticStatus.Failed
-            assertFalse("摄入失败不可重试", failed.retryable)
-            // 坏 zip 已淘汰
-            assertFalse(File(dir, "static.zip").exists())
-        } finally {
-            scope.cancel()
-        }
+        val ds = dataset(backgroundScope, dir, fetcher, Clock.systemUTC())
+        ds.ensureFresh()
+        awaitStatus(ds) { it is GtfsStaticStatus.Failed }
+        val failed = ds.status.value as GtfsStaticStatus.Failed
+        assertFalse("摄入失败不可重试", failed.retryable)
+        assertFalse(File(dir, "static.zip").exists())
     }
 
     @Test
@@ -122,27 +134,12 @@ class GtfsStaticDatasetSpec {
             override suspend fun fetchToFile(request: FeedRequest, file: File, onProgress: ((Long, Long?) -> Unit)?) =
                 throw FeedTooLargeException(request.maxBytes ?: 0, request.url)
         }
-        val ds = dataset(CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), dir, FakeFetcher(), Clock.systemUTC())
-        // 直接换 fetcher 构造:复用 dataset() 会绑定 FakeFetcher,这里手工建
-        val ds2 = GtfsStaticDataset(
-            plan = GtfsStaticPlan("https://example.org/gtfs.zip", 24, emptySet(), null),
-            secrets = { null },
-            fetcher = fetcher,
-            dir = dir,
-            scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
-            clock = Clock.systemUTC(),
-        )
-        try {
-            ds2.ensureFresh()
-            kotlinx.coroutines.withTimeout(5_000) {
-                while (ds2.status.value !is GtfsStaticStatus.Failed) kotlinx.coroutines.yield()
-            }
-            val failed = ds2.status.value as GtfsStaticStatus.Failed
-            assertFalse(failed.retryable)
-            assertTrue(ds2.lastError() is TransitError.Parse)
-        } finally {
-            Unit
-        }
+        val ds = dataset(backgroundScope, dir, fetcher, Clock.systemUTC())
+        ds.ensureFresh()
+        awaitStatus(ds) { it is GtfsStaticStatus.Failed }
+        val failed = ds.status.value as GtfsStaticStatus.Failed
+        assertFalse(failed.retryable)
+        assertTrue(ds.lastError() is TransitError.Parse)
     }
 
     @Test
@@ -158,56 +155,17 @@ class GtfsStaticDatasetSpec {
                 return FeedResponse(200, null, null, ByteArray(0))
             }
         }
-        val ds = GtfsStaticDataset(
-            plan = GtfsStaticPlan(
-                staticUrl = "https://example.org/gtfs.zip",
-                cacheHours = 24,
-                includeRouteTypes = emptySet(),
-                auth = GtfsStaticPlan.AuthPlan(GtfsStaticPlan.AuthPlan.Location.HEADER, "X-Api-Key", "apikey"),
-            ),
-            secrets = { null }, // 密钥未配置
-            fetcher = fetcher,
-            dir = dir,
-            scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
-            clock = Clock.systemUTC(),
+        val ds = dataset(
+            backgroundScope,
+            dir,
+            fetcher,
+            Clock.systemUTC(),
+            auth = GtfsStaticPlan.AuthPlan(GtfsStaticPlan.AuthPlan.Location.HEADER, "X-Api-Key", "apikey"),
         )
-        try {
-            ds.ensureFresh()
-            kotlinx.coroutines.withTimeout(5_000) {
-                while (ds.status.value !is GtfsStaticStatus.Failed) kotlinx.coroutines.yield()
-            }
-            assertTrue(ds.lastError() is TransitError.Auth)
-            assertFalse("密钥缺失不得发裸请求", requested)
-        } finally {
-            Unit
-        }
-    }
-
-    @Test
-    fun `重验写元数据失败不删已加载快照`() = runTest {
-        val dir = java.nio.file.Files.createTempDirectory("gtfs-meta").toFile()
-        // 快照就绪;metaFile 是目录 → writeMeta 必失败(磁盘满的替身)
-        val metaDir = File(dir, "meta.properties")
-        assertTrue(metaDir.mkdirs())
-        val fetcher = FakeFetcher().apply {
-            bytes = miniZip()
-            status = 200
-            gate = null
-        }
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        val ds = dataset(scope, dir, fetcher, Clock.systemUTC())
-        try {
-            // 无快照 → zip 摄入路径;摄入成功后 writeMeta 失败被 runCatching 吞掉,索引仍在
-            ds.ensureFresh()
-            kotlinx.coroutines.withTimeout(5_000) {
-                while (ds.indexOrNull() == null) kotlinx.coroutines.yield()
-            }
-            assertNotNull(ds.indexOrNull())
-            // 快照落盘被 writeMeta 前的 writeTo 成功与否影响不大;关键是索引已加载且状态 Ready
-            assertTrue(ds.status.value is GtfsStaticStatus.Ready)
-        } finally {
-            scope.cancel()
-        }
+        ds.ensureFresh()
+        awaitStatus(ds) { it is GtfsStaticStatus.Failed }
+        assertTrue(ds.lastError() is TransitError.Auth)
+        assertFalse("密钥缺失不得发裸请求", requested)
     }
 
     @Test
@@ -218,17 +176,54 @@ class GtfsStaticDatasetSpec {
             status = 200
             gate = null
         }
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        val ds = dataset(scope, dir, fetcher, Clock.systemUTC())
-        try {
-            ds.ensureFresh()
-            kotlinx.coroutines.withTimeout(5_000) {
-                while (ds.indexOrNull() == null) kotlinx.coroutines.yield()
+        val ds = dataset(backgroundScope, dir, fetcher, Clock.systemUTC())
+        ds.ensureFresh()
+        withTimeout(5_000) {
+            while (ds.indexOrNull() == null) {
+                runCurrent()
+                delay(1)
             }
-            assertEquals(2, ds.indexOrNull()?.routes?.size)
-            assertTrue(ds.status.value is GtfsStaticStatus.Ready)
-        } finally {
-            scope.cancel()
         }
+        assertEquals(2, ds.indexOrNull()?.routes?.size)
+        assertTrue(ds.status.value is GtfsStaticStatus.Ready)
+    }
+
+    @Test
+    fun `重验摄入失败不删已加载快照(evictOnFail=false)`() = runTest {
+        val dir = java.nio.file.Files.createTempDirectory("gtfs-reval").toFile()
+        // 先全量下载成功(好包),让快照与 meta 落地
+        val goodFetcher = FakeFetcher().apply {
+            bytes = miniZip()
+            status = 200
+            gate = null
+        }
+        val startMs = 1_700_000_000_000L
+        var nowMs = startMs
+        var ds = dataset(backgroundScope, dir, goodFetcher, clockAt(nowMs))
+        ds.ensureFresh()
+        withTimeout(5_000) {
+            while (ds.indexOrNull() == null) {
+                runCurrent()
+                delay(1)
+            }
+        }
+        assertNotNull(ds.indexOrNull())
+        assertTrue(File(dir, "snapshot.bin").exists())
+        assertTrue(File(dir, "static.zip").exists())
+        // 25 小时后重验:返回坏包;已加载快照必须保留
+        nowMs = startMs + 25L * 3_600_000
+        val badFetcher = FakeFetcher().apply {
+            bytes = "not a zip".toByteArray()
+            status = 200
+            gate = null
+        }
+        ds = dataset(backgroundScope, dir, badFetcher, clockAt(nowMs))
+        ds.ensureFresh()
+        awaitStatus(ds) { it is GtfsStaticStatus.Failed }
+        // 快照与 zip 都在(重验失败 = 保留先前成功状态;工单 11 核对项 1/2 的边界)
+        assertTrue("重验失败不得删快照", File(dir, "snapshot.bin").exists())
+        assertTrue("重验失败不得删缓存 zip", File(dir, "static.zip").exists())
+        // 内存索引也仍是旧的好数据
+        assertEquals(2, ds.indexOrNull()?.routes?.size)
     }
 }

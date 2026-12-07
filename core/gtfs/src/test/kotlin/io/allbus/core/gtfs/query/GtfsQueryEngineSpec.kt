@@ -27,6 +27,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 六 op 语义与错误矩阵(docs/gtfs-native.md §7.2);映射决策唯一所在。 */
+@Suppress("TooManyFunctions") // 测试类按夹具排列组织,函数数自然超限
 class GtfsQueryEngineSpec {
 
     private class MutableClock(var nowMs: Long) : Clock() {

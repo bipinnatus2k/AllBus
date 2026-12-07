@@ -9,6 +9,9 @@ package io.allbus.core.runtime
  * 本机可选插件(如 chelaile,目录不入库)也在此登记;资产缺失时装载以 peek 失败跳过,
  * 不影响构建与运行。
  */
+/** 默认激活:离线演示插件(reference 需 mockserver/LAN)。两组合根共用同一回退。 */
+const val DEFAULT_BACKEND_ID = "io.allbus.demo"
+
 val BUNDLED_PLUGINS: List<BundledPlugin> = listOf(
     BundledPlugin("demo", "io.allbus.demo"),
     BundledPlugin("reference", "io.allbus.reference"),
