@@ -62,6 +62,10 @@ class GtfsSpec private constructor(
             if (tables.hasV2 || tables.hasV1) add(Capability.FARE_QUOTE)
         }
 
+        /** 频率制能力同样只能在摄入后派生(frequencies.txt 是否存在):空 feed 不声明。 */
+        fun frequencyCapabilities(hasFrequencies: Boolean): Set<Capability> =
+            if (hasFrequencies) setOf(Capability.FREQUENCY_INFO) else emptySet()
+
         private class SpecFailure(val detail: String) : RuntimeException(detail)
 
         private fun fail(msg: String): Nothing = throw SpecFailure(msg)
@@ -139,7 +143,9 @@ class GtfsSpec private constructor(
                 caps.add(Capability.NOTICE_SCOPES)
             }
             // 到站可信度增强来自 TU/VP(纯 alerts feed 没有);纯静态包不派生。
-            // TRIP_MODIFICATIONS/FREQUENCY_INFO 尚未填充 → 不声明。
+            // FREQUENCY_INFO 由摄入后 frequencies.txt 动态并入(见 frequencyCapabilities)。
+            // TRIP_MODIFICATIONS 是 FeedEntity 级可选实体:任何 VP/TU/ALL feed 都可能携带,
+            // 但实际是否有数据由 UI/引擎按空列表门控(声明只表示有能力)。
             if (feedsResolved.any {
                     it.kind == GtfsFeedKind.VEHICLE_POSITIONS ||
                         it.kind == GtfsFeedKind.TRIP_UPDATES ||
@@ -147,6 +153,7 @@ class GtfsSpec private constructor(
                 }
             ) {
                 caps.add(Capability.ARRIVAL_DETAILS)
+                caps.add(Capability.TRIP_MODIFICATIONS)
             }
             val hints = buildMap {
                 if (Capability.ROUTE_REALTIME in caps) put(Capability.ROUTE_REALTIME, 15)

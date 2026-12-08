@@ -190,6 +190,60 @@ class GtfsRtDecoderSpec {
 
     private fun msgBody(id: String, content: ByteArray) = str(1, id) + content
 
+    // TripModifications 测试侧编码器(官方 proto 字段号)
+    private fun stopSelector(stopSequence: Int? = null, stopId: String? = null): ByteArray {
+        var b = ByteArray(0)
+        stopSequence?.let { b += uint(1, it.toLong()) } // StopSelector.stop_sequence = 1
+        stopId?.let { b += str(2, it) } // StopSelector.stop_id = 2
+        return b
+    }
+
+    private fun replacementStop(travelTimeToStop: Int? = null, stopId: String? = null): ByteArray {
+        var b = ByteArray(0)
+        travelTimeToStop?.let { b += uint(1, it.toLong()) } // ReplacementStop.travel_time_to_stop = 1
+        stopId?.let { b += str(2, it) } // ReplacementStop.stop_id = 2
+        return b
+    }
+
+    private fun selectedTrips(tripIds: List<String>, shapeId: String? = null): ByteArray {
+        var b = ByteArray(0)
+        for (id in tripIds) b += str(1, id) // SelectedTrips.trip_ids = 1(repeated)
+        shapeId?.let { b += str(2, it) } // SelectedTrips.shape_id = 2
+        return b
+    }
+
+    private fun modification(
+        start: ByteArray? = null,
+        end: ByteArray? = null,
+        propagatedDelay: Int? = null,
+        replacementStops: List<ByteArray> = emptyList(),
+        serviceAlertId: String? = null,
+        lastModifiedSec: Long? = null,
+    ): ByteArray {
+        var b = ByteArray(0)
+        start?.let { b += msg(1, it) }
+        end?.let { b += msg(2, it) }
+        propagatedDelay?.let { b += uint(3, it.toLong()) }
+        for (rs in replacementStops) b += msg(4, rs)
+        serviceAlertId?.let { b += str(5, it) }
+        lastModifiedSec?.let { b += uint(6, it) }
+        return b
+    }
+
+    private fun tripModifications(
+        selected: List<ByteArray>,
+        startTimes: List<String> = emptyList(),
+        serviceDates: List<String> = emptyList(),
+        modifications: List<ByteArray> = emptyList(),
+    ): ByteArray {
+        var b = ByteArray(0)
+        for (s in selected) b += msg(1, s)
+        for (t in startTimes) b += str(2, t)
+        for (d in serviceDates) b += str(3, d)
+        for (m in modifications) b += msg(4, m)
+        return b
+    }
+
     private fun feed(vararg entityBodies: ByteArray, headerMsg: ByteArray = header): ByteArray {
         var f = headerMsg
         for (b in entityBodies) f += msg(2, b)
@@ -561,5 +615,55 @@ class GtfsRtDecoderSpec {
         val alert = GtfsRtDecoder.decode(feed(msgBody("a1", msg(5, a)))).getOrNull()!!.alerts.single()
         assertEquals("标题", alert.title)
         assertEquals(1, alert.activePeriods.size)
+    }
+
+    // ── TripModifications(FeedEntity field 8;官方 proto 字段号) ──
+
+    @Test
+    fun `TripModifications_选择行程_实例时间_改动与替换站字段号`() {
+        val mod = modification(
+            start = stopSelector(stopSequence = 1, stopId = "S1"),
+            end = stopSelector(stopSequence = 3, stopId = "S3"),
+            propagatedDelay = 120,
+            replacementStops = listOf(
+                replacementStop(travelTimeToStop = 300, stopId = "S4"),
+                replacementStop(stopId = "S5"),
+            ),
+            serviceAlertId = "a1",
+            lastModifiedSec = 1_700_000_500L,
+        )
+        val tm = tripModifications(
+            selected = listOf(selectedTrips(listOf("T1", "T2"), shapeId = "SH1")),
+            startTimes = listOf("10:00:00", "10:05:00"),
+            serviceDates = listOf("20260701", "20260701"),
+            modifications = listOf(mod),
+        )
+        val decoded = GtfsRtDecoder.decode(feed(msgBody("tm1", msg(8, tm)))).getOrNull()!!
+        val entity = decoded.tripModifications.single()
+        assertEquals(1, entity.selectedTrips.size)
+        assertEquals(listOf("T1", "T2"), entity.selectedTrips[0].tripIds)
+        assertEquals("SH1", entity.selectedTrips[0].shapeId)
+        assertEquals(listOf("10:00:00", "10:05:00"), entity.startTimes)
+        assertEquals(listOf("20260701", "20260701"), entity.serviceDates)
+        val m = entity.modifications.single()
+        assertEquals(1, m.startStopSelector!!.stopSequence)
+        assertEquals("S1", m.startStopSelector.stopId)
+        assertEquals(3, m.endStopSelector!!.stopSequence)
+        assertEquals("S3", m.endStopSelector.stopId)
+        assertEquals(120, m.propagatedModificationDelaySec)
+        assertEquals(2, m.replacementStops.size)
+        assertEquals(300, m.replacementStops[0].travelTimeToStopSec)
+        assertEquals("S4", m.replacementStops[0].stopId)
+        assertEquals("S5", m.replacementStops[1].stopId)
+        assertEquals("a1", m.serviceAlertId)
+        assertEquals(1_700_000_500L * 1000, m.lastModifiedTimeMs)
+    }
+
+    @Test
+    fun `TripModifications_缺失实体_列表为空`() {
+        val bytes = feed(msgBody("v1", msg(4, vehiclePosition("T1", 0, 2, 3, 1, null))))
+        val decoded = GtfsRtDecoder.decode(bytes).getOrNull()!!
+        assertTrue(decoded.tripModifications.isEmpty())
+        assertEquals(1, decoded.vehicles.size)
     }
 }

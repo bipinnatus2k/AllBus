@@ -303,7 +303,7 @@ class GtfsQueryEngine(
 - agency/feed_info → trips（`direction_id` 缺失按 headsign 分组派生 0/1；两者都缺失时按众数 pattern 首末站走向推断双向）→ stop_times 按 trip 分组流式（trip 非连续回退全量分组）→ **pattern 指纹 = 有序 stop_id 序列** → 每 (route, direction) 选**众数 pattern** → `RouteDetail.directions[].stops`（`seq == 下标`）；方向名 = 方向内最常见非空 headsign（兜底「方向 1/2」）。
 - 变体 pattern 按 `stop_id` 投影到众数 pattern（**环线取距 trip 自身下标最近的出现**），投影失败跳过并计数；`stopsAway` 由投影所得。
 - 站点收录 `location_type ∈ {0, 空, 4}` 且出现在某 pattern；stop→(pattern,pos) 倒排 `IntArray`（MBTA 约 28MB，计入预算）。
-- firstBus/lastBus = 众数 pattern 首站 min/max 服务日秒，≥24h 归一 "HH:mm"；frequencies.txt 打标近似。
+- firstBus/lastBus = 众数 pattern 首站 min/max 服务日秒，≥24h 归一 "HH:mm"；frequencies.txt 解析为窗口/headway 紧凑记录，方向级 min/max 摘要挂在 `RouteDirection.frequency`；时刻表回退按 `windowStart + k*headway + 站相对首站偏移` 展开（end 独占，模板 stop_time 不再单列）。
 - 守卫：坏行跳过计数、单文件跳过率超阈值 → Parse；跨机构重复 route_id → Parse；无 trip 线路剔除；zip 条目解压尺寸上限（防 zip bomb）。
 - **性能定案（§17 P0，ingest 内部表示）**：字典驻留 + UTF-8 字节竞技场（id/名称单份存储、引用全 Int）；字节级 CSV 切列（ASCII 快路径、不逐行建 String、stop_times 五列剪枝）；文件级跳过（shapes/transfers 整个不解析）+ `include.routeTypes` 过滤下推到 trips/stop_times 解析期；**票价表（Fares v1/v2 共 13 张，均为可选小表）单独解析并挂到索引**（v1 → `RouteDirection.fareInfo`/旧 `fare` 字符串；v2 → `FareEngine` 起终点试算）；服务日 bitset（每 service_id 有效期预计算 + 例外并入，`operates(date)` O(1)）；routes/stops 小写搜索键 ingest 时预计算。
 - **规模预算（优化后）**：中等城市（5–50MB zip）索引 3–15MB、摄入 **2–6s**；MBTA 级索引 25–40MB（`include.routeTypes=[3]` 下推后处理量约减半）、摄入 **8–20s**（一次性）；快照冷启动 **<1s**（内存映像加载，磁盘读取为主）；超 150MB → 确定性 Parse（detail 说明哪张表超了并建议 include 过滤）。RT 单 feed 解码 <300ms、瞬时内存 ≤3× feed 字节。条件触发优化与触发条款见 §17。
@@ -311,9 +311,10 @@ class GtfsQueryEngine(
 ### 7.2 RT→领域映射（含错误矩阵）
 
 VP→`BusOnRoute`：`current_status` 映射 MOVING/AT_STOP/OFFLINE；occupancy 四档映射、未知→null；`timestamp` 超 10 分钟车辆剔除；label 优先 vehicle.label，缺失用 trip_id 兜底；`current_stop_sequence` 经众数 pattern 投影为 `atStopSeq`。
-TU→`Arrival`：CANCELED/SKIPPED 跳过；预测缺绝对时间用静态时刻+delay；`ceil((t−now)/60)` 钳 ≥0，0 → `Eta.AtStop`；同 trip 同站去重取最早；每组默认 limit 6。
+TU→`Arrival`：CANCELED/SKIPPED 跳过；预测缺绝对时间用静态时刻+delay（服务日取 `TripDescriptor.start_date`，缺省回退今天）；`ceil((t−now)/60)` 钳 ≥0，0 → `Eta.AtStop`；同 trip 同站去重取最早（**start_time/start_date 不同的频率实例分别保留**）；每组默认 limit 6。
 Alerts→`Notice`：TranslatedString 取首个 translation（zh 优先 → en → 首个）、去 HTML/压空白；解码完整 `informed_entity`（agency/route/route_type/trip/stop/direction）为 `NoticeScope`，cause/effect/severity 域化，url/image（首个 localized_image）/image_alt/tts_header/tts_description 富内容透传；**保留全部** active/communication/impact periods，active_period 任一段覆盖 now 即有效（无 active_period → 保留）；SEVERE 置顶；pinned→publishedAt 倒序→id 稳定排序；cursor 内存分页。
-时刻表回退：服务日 D−1/D/D+1 扫描（跨夜 >24h 归一）、horizon 180min、`Eta.Scheduled`。
+TripModifications→`TripModification`：`selected_trips` 解析到静态行程后按线路/方向过滤；selectors → `replacedStopIds`（仅 stop_sequence 时按行程行反查 stop_id），`replacement_stops` 以 `StopOnRoute(seq=顺序)` 映射，`service_alert_id` 关联 feed 内 Alert 的标题/描述，`last_modified_time` → `startsAt`；空实体不产生横幅。
+时刻表回退：服务日 D−1/D/D+1 扫描（跨夜 >24h 归一）、horizon 180min、`Eta.Scheduled`；频率制行程按 frequencies.txt 窗口展开并携带 `FrequencyInfo`。
 
 **错误矩阵**（六 op 固定语义；HTTP 语义平移为 TransitError）：
 
@@ -496,7 +497,7 @@ allbus.gtfsAuth({
 
 评审(两轴)已修复:SECRET 不进钩子可见面(声明式 auth 于钩子后注入)、origin 违规 → 请求失败+日志、钩子异常 → Parse、静态未就绪 notices 拦截已删(公告只依赖 RT,工单 11)、CANCELED 行程跳过、VP label trip_id 兜底、告警文案去 HTML/压空白、环线最近出现投影、stop_sequence 原值列(rowSeq,1 基/非连续安全)、stopArrivals 以 stop_id 严格匹配、快照 CRC 校验和 + 原子 rename 修正、staleAfter=max(3×pollHint,90s)、UA/下载期上限、peek 期原生 validate → Disabled 展示、mapError/topAuth 等死代码清理。
 
-**有意遗留(记录为后续项)**:attribution 页脚与 feed 健康行 UI 未接线(spec/health() 已备);Imported If-Modified-Since 条件请求未做(ETag 已够);frequencies.txt 打标未做;环线 mini fixture 未加;SettingsPreparationSpec/RegistrySpec 回归测试待补;parseTable 全表物化(P0 字节级流式未落地——mini 规模无影响,MBTA 预算实现期验证)。
+**有意遗留(记录为后续项)**:attribution 页脚与 feed 健康行 UI 未接线(spec/health() 已备);Imported If-Modified-Since 条件请求未做(ETag 已够);环线 mini fixture 未加;SettingsPreparationSpec/RegistrySpec 回归测试待补;parseTable 全表物化(P0 字节级流式未落地——mini 规模无影响,MBTA 预算实现期验证)。
 
 ## 15. 实施阶段
 

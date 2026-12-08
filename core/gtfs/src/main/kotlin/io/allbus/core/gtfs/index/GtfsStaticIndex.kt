@@ -4,6 +4,7 @@ import io.allbus.core.gtfs.fare.FareTables
 import io.allbus.core.gtfs.time.ServiceCalendar
 import io.allbus.core.model.DirectionId
 import io.allbus.core.model.FareInfo
+import io.allbus.core.model.FrequencyInfo
 import io.allbus.core.model.GeoBounds
 import io.allbus.core.model.GeoPoint
 import io.allbus.core.model.Pathway
@@ -29,6 +30,7 @@ import java.time.ZoneId
  * 字典 arena + 平行 IntArray + 众数 pattern 预构建 RouteDetail + 服务日 bitset +
  * stop→trip 倒排(CSR) + 小写搜索键预计算。快照编解码(SnapshotCodec)为独立内部件。
  */
+@Suppress("TooManyFunctions") // 查询面(线路/站点/时刻表)+ RT 映射接缝 + 快照写出;语义单点优先
 class GtfsStaticIndex internal constructor(
     val feedInfo: GtfsFeedInfo,
     internal val dict: StringDictionary,
@@ -54,7 +56,17 @@ class GtfsStaticIndex internal constructor(
     internal val invPos: IntArray,
     /** GTFS Fares v1/v2 原始表;null = feed 完全没有票价文件(旧行为逐位不变)。 */
     val fareTables: FareTables? = null,
+    /** frequencies.txt 紧凑记录(按 tripIdx/startSec 排序);空 = 非频率制 feed。 */
+    internal val frequencies: Array<FrequencyRec> = emptyArray(),
 ) {
+
+    /** feed 是否含任何有效频率行(能力派生/UI 门控用);不参与快照格式,由记录推导。 */
+    val hasFrequencies: Boolean get() = frequencies.isNotEmpty()
+
+    /** tripIdx → 频率行;懒构建一次(频率表通常很小;无频率 feed 零分配)。 */
+    private val frequenciesByTrip: Map<Int, List<FrequencyRec>> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        frequencies.groupBy { it.tripIdx }
+    }
 
     /** stopIdx → 编码后的 (routeIdx, dirIdx) 列表;倒排去重结果按需构建并缓存。 */
     private val stopRouteKeys = arrayOfNulls<IntArray>(stops.size)
@@ -316,15 +328,51 @@ class GtfsStaticIndex internal constructor(
     /**
      * 时刻表回退:扫描 [now-1d, now+1d] 的服务日,该站出发时刻落在 [now, now+horizon] 的班次,
      * 按 [at] 升序、[limit] 截断;跨夜(>24h)随服务日归一(§17 L5 bitset O(1))。
+     * 频率制行程(frequencies.txt)按窗口展开:windowStart + k*headway + 该站相对首站偏移,
+     * 模板 stop_time 不再作为单班次出现。
      */
-    @Suppress("NestedBlockDepth") // 服务日 × 班次的嵌套扫描
     fun scheduledDepartures(stopId: StopId, now: Instant, horizon: Duration, limit: Int): List<ScheduledDeparture> {
         val stopIdx = stopIdxByRawId[stopId.raw] ?: return emptyList()
+        val out = ArrayList<ScheduledDeparture>()
+        scanDepartures(stopIdx, now, horizon) { atSec, routeIdx, dirIdx, frequency ->
+            out.add(
+                ScheduledDeparture(
+                    route = routeSummary(routeIdx),
+                    directionId = DirectionId(directionLabel(routeIdx, dirIdx)),
+                    at = Instant.ofEpochSecond(atSec),
+                    frequency = frequency,
+                ),
+            )
+            false
+        }
+        out.sortBy { it.at }
+        return if (out.size > limit) out.subList(0, limit).toList() else out
+    }
+
+    /**
+     * 同窗口内是否还有班次(收班裁定):首个命中即返回,不排序、不构造 [ScheduledDeparture]。
+     * 语义与 `scheduledDepartures(..., limit = 1).isNotEmpty()` 相同(含频率展开)。
+     */
+    fun hasDeparture(stopId: StopId, now: Instant, horizon: Duration): Boolean {
+        val stopIdx = stopIdxByRawId[stopId.raw] ?: return false
+        return scanDepartures(stopIdx, now, horizon) { _, _, _, _ -> true }
+    }
+
+    /**
+     * 服务日 × 站倒排 × 班次扫描;[onDeparture] 返回 true 表示提前终止。
+     * 普通行程用模板 stop_time;有频率行的行程只展开窗口(模板单班次被抑制)。
+     */
+    @Suppress("NestedBlockDepth") // 服务日 × 班次 × 频率窗口的嵌套扫描
+    private fun scanDepartures(
+        stopIdx: Int,
+        now: Instant,
+        horizon: Duration,
+        onDeparture: (atSec: Long, routeIdx: Int, dirIdx: Int, frequency: FrequencyInfo?) -> Boolean,
+    ): Boolean {
         val zone = feedInfo.timezone
         val today = now.atZone(zone).toLocalDate()
         val nowSec = now.epochSecond
         val endSec = now.plus(horizon).epochSecond
-        val out = ArrayList<ScheduledDeparture>()
         var d = today.minusDays(1)
         val last = today.plusDays(1)
         while (!d.isAfter(last)) {
@@ -340,16 +388,30 @@ class GtfsStaticIndex internal constructor(
                     val row = tripStart[tripIdx] + pos
                     val sec = if (rowDep[row] >= 0) rowDep[row] else rowArr[row]
                     if (sec >= 0) {
-                        val atSec = dayStartSec + sec.toLong()
-                        if (atSec in nowSec..endSec) {
-                            val r = routes[rec.routeIdx]
-                            out.add(
-                                ScheduledDeparture(
-                                    route = RouteSummary(RouteId(dict[r.idRef]), r.name, r.longName),
-                                    directionId = DirectionId(directionLabel(rec.routeIdx, rec.directionIdx)),
-                                    at = Instant.ofEpochSecond(atSec),
-                                ),
-                            )
+                        val frequencyRows = frequenciesByTrip[tripIdx]
+                        if (frequencyRows == null) {
+                            val atSec = dayStartSec + sec.toLong()
+                            if (atSec in nowSec..endSec) {
+                                val hit = onDeparture(atSec, rec.routeIdx, rec.directionIdx, null)
+                                if (hit) return true
+                            }
+                        } else {
+                            val firstSec = firstDepartureSec(tripIdx)
+                            val offset = if (firstSec >= 0) (sec - firstSec).coerceAtLeast(0) else 0
+                            for (f in frequencyRows) {
+                                if (f.headwaySec <= 0 || f.endSec <= f.startSec) continue
+                                if (scanFrequencyWindow(f, offset, dayStartSec, nowSec, endSec) { atSec ->
+                                        onDeparture(
+                                            atSec,
+                                            rec.routeIdx,
+                                            rec.directionIdx,
+                                            FrequencyInfo(headwaySeconds = f.headwaySec),
+                                        )
+                                    }
+                                ) {
+                                    return true
+                                }
+                            }
                         }
                     }
                 }
@@ -357,43 +419,38 @@ class GtfsStaticIndex internal constructor(
             }
             d = d.plusDays(1)
         }
-        out.sortBy { it.at }
-        return if (out.size > limit) out.subList(0, limit).toList() else out
+        return false
     }
 
-    /**
-     * 同窗口内是否还有班次(收班裁定):首个命中即返回,不排序、不构造 [ScheduledDeparture]。
-     * 语义与 `scheduledDepartures(..., limit = 1).isNotEmpty()` 相同。
-     */
-    @Suppress("NestedBlockDepth")
-    fun hasDeparture(stopId: StopId, now: Instant, horizon: Duration): Boolean {
-        val stopIdx = stopIdxByRawId[stopId.raw] ?: return false
-        val zone = feedInfo.timezone
-        val today = now.atZone(zone).toLocalDate()
-        val nowSec = now.epochSecond
-        val endSec = now.plus(horizon).epochSecond
-        var d = today.minusDays(1)
-        val last = today.plusDays(1)
-        while (!d.isAfter(last)) {
-            val dayStartSec = d.atStartOfDay(zone).toEpochSecond()
-            var i = invOffsets[stopIdx]
-            val e = invOffsets[stopIdx + 1]
-            while (i < e) {
-                val tripIdx = invTrip[i]
-                val rec = trips[tripIdx]
-                if (calendar.operates(rec.serviceIdx, d)) {
-                    val row = tripStart[tripIdx] + invPos[i]
-                    val sec = if (rowDep[row] >= 0) rowDep[row] else rowArr[row]
-                    if (sec >= 0) {
-                        val atSec = dayStartSec + sec.toLong()
-                        if (atSec in nowSec..endSec) return true
-                    }
-                }
-                i++
-            }
-            d = d.plusDays(1)
+    /** 频率窗口内 [now, horizonEnd] 的班次;返回 true 表示被 [emit] 提前终止。 */
+    private fun scanFrequencyWindow(
+        f: FrequencyRec,
+        offset: Int,
+        dayStartSec: Long,
+        nowSec: Long,
+        endSec: Long,
+        emit: (atSec: Long) -> Boolean,
+    ): Boolean {
+        val headway = f.headwaySec.toLong()
+        val base = dayStartSec + f.startSec + offset
+        val windowEnd = dayStartSec + f.endSec // end 独占
+        if (base >= windowEnd) return false
+        var k = if (nowSec <= base) 0L else (nowSec - base + headway - 1) / headway
+        while (true) {
+            val at = base + k * headway
+            if (at >= windowEnd || at > endSec) return false
+            if (at >= nowSec && emit(at)) return true
+            k++
         }
+        @Suppress("UNREACHABLE_CODE")
         return false
+    }
+
+    /** 行程首站出发秒(可 >86400);无时刻 → -1。 */
+    private fun firstDepartureSec(tripIdx: Int): Int {
+        val row = tripStart[tripIdx]
+        if (row >= tripStart[tripIdx + 1]) return -1
+        return if (rowDep[row] >= 0) rowDep[row] else rowArr[row]
     }
 
     // ── 供 RT 映射使用的内部接缝(query 引擎同模块,不外泄) ──
@@ -404,6 +461,10 @@ class GtfsStaticIndex internal constructor(
 
     internal fun routeSummary(routeIdx: Int): RouteSummary =
         RouteSummary(RouteId(dict[routes[routeIdx].idRef]), routes[routeIdx].name, routes[routeIdx].longName)
+
+    /** 原始 stop_id → 静态 platform_code(站台变更时 RT assigned_stop_id 的展示解析);无则 null。 */
+    internal fun stopPlatformCode(rawStopId: String): String? =
+        stopIdxByRawId[rawStopId]?.let { stops[it].platformCode }
 
     // ── 快照编解码(docs/gtfs-native.md §17 L4 内存映像;SnapshotCodec 同模块内部件) ──
 
@@ -493,6 +554,7 @@ internal fun buildRouteDetail(dict: StringDictionary, routeRec: RouteRec, stops:
                     io.allbus.core.gtfs.fare.FareEngine.legacyFareText(it.amountText, it.amount, it.currency)
                 },
                 fareInfo = fareInfo,
+                frequency = d.frequency,
                 stops = d.modalStops.mapIndexed { seq, stopIdx ->
                     val s = stops[stopIdx]
                     StopOnRoute(
@@ -576,6 +638,8 @@ data class ScheduledDeparture(
     val route: RouteSummary,
     val directionId: DirectionId,
     val at: Instant,
+    /** 频率制班次的 headway;null = 普通模板班次。 */
+    val frequency: FrequencyInfo? = null,
 )
 
 data class RouteDirectionKey(
@@ -603,6 +667,8 @@ internal class DirectionRec(
     val lastSec: Int, // max
     /** 与线路级摘要一致;保留独立字段以便将来方向级票价规则。 */
     val fareInfo: FareInfo? = null,
+    /** 方向内频率行的 headway 摘要(单一 headway 或 min/max);null = 无频率制行程。 */
+    val frequency: FrequencyInfo? = null,
 ) {
     /** stopIdx → 众数 pattern 下标;首次查询时构建(方向总量小,热路径免 indexOf 线性扫)。 */
     private val stopPositions: Map<Int, Int> by lazy(LazyThreadSafetyMode.PUBLICATION) {
@@ -667,4 +733,12 @@ internal data class TripRec(
     val routeIdx: Int,
     val directionIdx: Int, // 指向 routes[routeIdx].directions
     val serviceIdx: Int, // 服务日历稠密索引(-1 = 无服务;ingest 期暂存 service_id 字典引用)
+)
+
+/** frequencies.txt 单行(服务日秒可 >86400;end 独占;exact_times 无消费方,按 headway 语义)。 */
+internal class FrequencyRec(
+    val tripIdx: Int,
+    val startSec: Int,
+    val endSec: Int,
+    val headwaySec: Int,
 )

@@ -99,7 +99,12 @@ class ProtocolCodec {
         envelope(Capability.ROUTE_REALTIME, pluginId, raw).flatMap { data ->
             decode(Capability.ROUTE_REALTIME, pluginId) {
                 val d = json.decodeFromJsonElement<RealtimeData>(data)
-                RouteRealtime(RouteId(d.routeId), DirectionId(d.directionId), d.vehicles.map { it.toVehicle() })
+                RouteRealtime(
+                    RouteId(d.routeId),
+                    DirectionId(d.directionId),
+                    d.vehicles.map { it.toVehicle() },
+                    modifications = d.modifications.map { it.toModification() },
+                )
             }
         }
 
@@ -116,6 +121,7 @@ class ProtocolCodec {
                             arrivals = r.arrivals.map { it.toArrival() },
                         )
                     },
+                    modifications = d.modifications.map { it.toModification() },
                 )
             }
         }
@@ -353,6 +359,8 @@ internal data class RealtimeData(
     val routeId: String,
     val directionId: String,
     val vehicles: List<VehicleWire>,
+    /** 可选:实时改道/甩站/替换站点;缺省 = 空(旧后端逐位不变)。 */
+    val modifications: List<TripModificationWire> = emptyList(),
 )
 
 @Serializable
@@ -383,7 +391,11 @@ internal data class CarriageWire(
 )
 
 @Serializable
-internal data class ArrivalsData(val stop: StopWire, val routes: List<RouteArrivalsWire>)
+internal data class ArrivalsData(
+    val stop: StopWire,
+    val routes: List<RouteArrivalsWire>,
+    val modifications: List<TripModificationWire> = emptyList(),
+)
 
 @Serializable
 internal data class StopWire(

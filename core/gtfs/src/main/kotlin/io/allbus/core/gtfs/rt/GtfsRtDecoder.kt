@@ -12,7 +12,7 @@ import java.util.zip.GZIPInputStream
  *
 * 字段号以官方 gtfs-realtime.proto v2.0 为准(见各 decode* 注释):
  * FeedMessage{1 header, 2 entity}; FeedHeader{1 gtfs_realtime_version, 2 incrementality, 3 timestamp, 4 feed_version};
- * FeedEntity{1 id, 2 is_deleted, 3 trip_update, 4 vehicle, 5 alert};
+ * FeedEntity{1 id, 2 is_deleted, 3 trip_update, 4 vehicle, 5 alert, 8 trip_modifications};
  * TripDescriptor{1 trip_id, 2 start_time, 3 start_date, 4 schedule_relationship, 5 route_id, 6 direction_id, 7 modified_trip};
  * TripUpdate{1 trip, 2 stop_time_update, 3 vehicle, 4 timestamp, 5 delay, 6 trip_properties};
  * StopTimeUpdate{1 stop_sequence, 2 arrival, 3 departure, 4 stop_id, 5 schedule_relationship,
@@ -31,6 +31,11 @@ import java.util.zip.GZIPInputStream
  *   14 severity_level, 15 image(TranslatedImage), 16 image_alternative_text,
  *   17 cause_detail, 18 effect_detail};
  * TranslatedString{1 translation{1 text, 2 language}};TranslatedImage 同构(translation.text=URL)。
+ * TripModifications{1 selected_trips, 2 start_times, 3 service_dates, 4 modifications};
+ * SelectedTrips{1 trip_ids, 2 shape_id};
+ * Modification{1 start_stop_selector, 2 end_stop_selector, 3 propagated_modification_delay,
+ *   4 replacement_stops, 5 service_alert_id, 6 last_modified_time};
+ * StopSelector{1 stop_sequence, 2 stop_id}; ReplacementStop{1 travel_time_to_stop, 2 stop_id}。
  */
 object GtfsRtDecoder {
 
@@ -59,6 +64,7 @@ private class Parser(val bytes: ByteArray) {
         val vehicles = ArrayList<RtVehicle>()
         val tripUpdates = ArrayList<RtTripUpdate>()
         val alerts = ArrayList<RtAlert>()
+        val tripModifications = ArrayList<RtTripModifications>()
         var unknownEntities = 0
         var deletedEntities = 0
         var sawField = false
@@ -81,6 +87,7 @@ private class Parser(val bytes: ByteArray) {
                             entity.vehicle != null -> vehicles.add(entity.vehicle)
                             entity.tripUpdate != null -> tripUpdates.add(entity.tripUpdate)
                             entity.alert != null -> alerts.add(entity.alert)
+                            entity.tripModifications != null -> tripModifications.add(entity.tripModifications)
                             else -> unknownEntities++
                         }
                     }
@@ -98,6 +105,7 @@ private class Parser(val bytes: ByteArray) {
             incrementalityRaw = incrementalityRaw,
             feedVersion = feedVersion,
             deletedEntities = deletedEntities,
+            tripModifications = tripModifications,
         )
     }
 
@@ -207,6 +215,7 @@ private class Parser(val bytes: ByteArray) {
         val tripUpdate: RtTripUpdate?,
         val alert: RtAlert?,
         val deleted: Boolean,
+        val tripModifications: RtTripModifications?,
     )
 
     private fun decodeEntity(entity: ByteArray): EntityResult {
@@ -215,6 +224,7 @@ private class Parser(val bytes: ByteArray) {
         var vehicle: RtVehicle? = null
         var tripUpdate: RtTripUpdate? = null
         var alert: RtAlert? = null
+        var tripModifications: RtTripModifications? = null
         fields(entity) { field, wire, value, payload ->
             when (field) {
                 1 -> if (wire == 2) id = String(payload, Charsets.UTF_8)
@@ -222,9 +232,10 @@ private class Parser(val bytes: ByteArray) {
                 3 -> if (wire == 2) tripUpdate = decodeTripUpdate(payload)
                 4 -> if (wire == 2) vehicle = decodeVehicle(payload)
                 5 -> if (wire == 2) alert = decodeAlert(id, payload)
+                8 -> if (wire == 2) tripModifications = decodeTripModifications(payload) // trip_modifications
             }
         }
-        return EntityResult(vehicle, tripUpdate, alert, deleted)
+        return EntityResult(vehicle, tripUpdate, alert, deleted, tripModifications)
     }
 
     private fun decodeTrip(bytes: ByteArray): RtTrip {
@@ -536,6 +547,80 @@ private class Parser(val bytes: ByteArray) {
             }
         }
         return RtEntitySelector(agencyId, routeId, routeType, trip, stopId, directionId)
+    }
+
+    // ── TripModifications(FeedEntity field 8) ──
+
+    private fun decodeSelectedTrips(bytes: ByteArray): RtSelectedTrips {
+        val tripIds = ArrayList<String>()
+        var shapeId: String? = null
+        fields(bytes) { f, w, _, p ->
+            when (f) {
+                1 -> if (w == 2) tripIds.add(String(p, Charsets.UTF_8)) // trip_ids(repeated)
+                2 -> if (w == 2) shapeId = String(p, Charsets.UTF_8) // shape_id
+            }
+        }
+        return RtSelectedTrips(tripIds, shapeId)
+    }
+
+    private fun decodeStopSelector(bytes: ByteArray): RtStopSelector {
+        var stopSequence: Int? = null
+        var stopId: String? = null
+        fields(bytes) { f, w, v, p ->
+            when (f) {
+                1 -> if (w == 0) stopSequence = v.toInt() // stop_sequence
+                2 -> if (w == 2) stopId = String(p, Charsets.UTF_8) // stop_id
+            }
+        }
+        return RtStopSelector(stopSequence, stopId)
+    }
+
+    private fun decodeReplacementStop(bytes: ByteArray): RtReplacementStop {
+        var travelTime: Int? = null
+        var stopId: String? = null
+        fields(bytes) { f, w, v, p ->
+            when (f) {
+                1 -> if (w == 0) travelTime = v.toInt() // travel_time_to_stop(int32)
+                2 -> if (w == 2) stopId = String(p, Charsets.UTF_8) // stop_id
+            }
+        }
+        return RtReplacementStop(travelTime, stopId)
+    }
+
+    private fun decodeModification(bytes: ByteArray): RtModification {
+        var start: RtStopSelector? = null
+        var end: RtStopSelector? = null
+        var propagatedDelay: Int? = null
+        var serviceAlertId: String? = null
+        var lastModifiedMs: Long? = null
+        val replacementStops = ArrayList<RtReplacementStop>()
+        fields(bytes) { f, w, v, p ->
+            when (f) {
+                1 -> if (w == 2) start = decodeStopSelector(p)
+                2 -> if (w == 2) end = decodeStopSelector(p)
+                3 -> if (w == 0) propagatedDelay = v.toInt() // int32,负值 → 10 字节 varint 截断
+                4 -> if (w == 2) replacementStops.add(decodeReplacementStop(p))
+                5 -> if (w == 2) serviceAlertId = String(p, Charsets.UTF_8)
+                6 -> if (w == 0) lastModifiedMs = v * 1000 // epoch 秒 → 毫秒
+            }
+        }
+        return RtModification(start, end, propagatedDelay, replacementStops, serviceAlertId, lastModifiedMs)
+    }
+
+    private fun decodeTripModifications(bytes: ByteArray): RtTripModifications {
+        val selectedTrips = ArrayList<RtSelectedTrips>()
+        val startTimes = ArrayList<String>()
+        val serviceDates = ArrayList<String>()
+        val modifications = ArrayList<RtModification>()
+        fields(bytes) { f, w, _, p ->
+            when (f) {
+                1 -> if (w == 2) selectedTrips.add(decodeSelectedTrips(p)) // selected_trips
+                2 -> if (w == 2) startTimes.add(String(p, Charsets.UTF_8)) // start_times(repeated)
+                3 -> if (w == 2) serviceDates.add(String(p, Charsets.UTF_8)) // service_dates(repeated)
+                4 -> if (w == 2) modifications.add(decodeModification(p)) // modifications
+            }
+        }
+        return RtTripModifications(selectedTrips, startTimes, serviceDates, modifications)
     }
 
     @Suppress("CyclomaticComplexMethod") // Alert protobuf 字段分派

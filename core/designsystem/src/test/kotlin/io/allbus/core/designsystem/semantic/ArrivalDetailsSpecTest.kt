@@ -5,6 +5,7 @@ import io.allbus.core.model.BusOnRoute
 import io.allbus.core.model.CarriageOccupancy
 import io.allbus.core.model.Congestion
 import io.allbus.core.model.Eta
+import io.allbus.core.model.FrequencyInfo
 import io.allbus.core.model.VehicleId
 import io.allbus.core.model.VehicleStatus
 import io.allbus.core.model.WheelchairAccessibility
@@ -141,6 +142,7 @@ class ArrivalDetailsSpecTest {
                 TransitDetailSpec.Wheelchair(accessible = false),
                 TransitDetailSpec.OccupancyPercent(72),
                 TransitDetailSpec.CongestionLevel(Congestion.HEAVY),
+                TransitDetailSpec.Carriage("1", 30),
             ),
             vehicleDetailSpecs(vehicle),
         )
@@ -150,5 +152,59 @@ class ArrivalDetailsSpecTest {
                 BusOnRoute(vehicleId = VehicleId("v2"), atStopSeq = 0, status = VehicleStatus.AT_STOP),
             ).isEmpty(),
         )
+    }
+
+    // ── 频率制班次与多车厢(有数据才出现) ──
+
+    @Test
+    fun `频率制_headway区间与单一headway映射_chip缺省隐藏`() {
+        assertEquals(
+            TransitDetailSpec.Frequency(600, 600),
+            arrivalDetailSpecs(
+                Arrival(eta = Eta.In(3), frequency = FrequencyInfo(headwaySeconds = 600)),
+            ).single(),
+        )
+        assertEquals(
+            TransitDetailSpec.Frequency(300, 900),
+            arrivalDetailSpecs(
+                Arrival(
+                    eta = Eta.In(3),
+                    frequency = FrequencyInfo(headwayMinSeconds = 300, headwayMaxSeconds = 900),
+                ),
+            ).single(),
+        )
+        assertTrue(arrivalDetailSpecs(Arrival(eta = Eta.In(3), frequency = null)).isEmpty())
+        assertTrue(
+            arrivalDetailSpecs(Arrival(eta = Eta.In(3), frequency = FrequencyInfo())).isEmpty(),
+        )
+    }
+
+    @Test
+    fun `多车厢拥挤度映射_空列表不产生chip`() {
+        val arrival = Arrival(
+            eta = Eta.In(3),
+            carriages = listOf(
+                CarriageOccupancy("1", 30),
+                CarriageOccupancy("2", null),
+                CarriageOccupancy(null, 80),
+            ),
+        )
+        assertEquals(
+            listOf(
+                TransitDetailSpec.Carriage("1", 30),
+                TransitDetailSpec.Carriage("2", null),
+                TransitDetailSpec.Carriage(null, 80),
+            ),
+            arrivalDetailSpecs(arrival),
+        )
+        assertTrue(arrivalDetailSpecs(Arrival(eta = Eta.In(3))).isEmpty())
+
+        val vehicle = BusOnRoute(
+            vehicleId = VehicleId("v1"),
+            atStopSeq = 1,
+            status = VehicleStatus.MOVING,
+            carriages = listOf(CarriageOccupancy("1", 30)),
+        )
+        assertEquals(listOf(TransitDetailSpec.Carriage("1", 30)), vehicleDetailSpecs(vehicle))
     }
 }

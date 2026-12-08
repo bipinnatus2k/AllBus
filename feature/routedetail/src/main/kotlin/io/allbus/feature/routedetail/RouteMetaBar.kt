@@ -27,8 +27,10 @@ import androidx.compose.ui.unit.dp
 import io.allbus.core.designsystem.theme.AllBusTheme
 import io.allbus.core.model.FareInfo
 import io.allbus.core.model.FarePaymentMethod
+import io.allbus.core.model.FrequencyInfo
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import kotlin.math.ceil
 import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiIconButton
@@ -59,6 +61,8 @@ fun RouteMetaBar(
     modifier: Modifier = Modifier,
     /** 结构化票价(GTFS Fares);null 时回退旧 [fare] 字符串。 */
     fareInfo: FareInfo? = null,
+    /** 方向级频率摘要(frequencies.txt);null = 非频率制,不渲染胶囊。 */
+    frequency: FrequencyInfo? = null,
 ) {
     Column(modifier = modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 10.dp)) {
         Row(verticalAlignment = Alignment.Top) {
@@ -113,6 +117,7 @@ fun RouteMetaBar(
             if (firstText != null && lastText != null) {
                 MetaPill(text = stringResource(R.string.route_first_last, firstText, lastText))
             }
+            frequencyHeadwayText(frequency)?.let { MetaPill(text = it) }
             val headline = fareHeadline(fare, fareInfo)
             if (headline != null) {
                 Text(
@@ -146,9 +151,24 @@ fun RouteMetaBar(
     }
 }
 
+/** 方向级 headway 文案:单一值「每 N 分钟一班」,区间「N–M 分钟一班」;缺省/非法 → null。 */
 @Composable
-private fun MetaPill(text: String, modifier: Modifier = Modifier) {
-    // 玻璃语境:胶囊底改读 Mochi 分组卡槽(§2.2),透明页底上与玻璃关的分组卡同色系。
+private fun frequencyHeadwayText(info: FrequencyInfo?): String? {
+    if (info == null) return null
+    val single = info.headwaySeconds?.takeIf { it > 0 }
+    val minSeconds = info.headwayMinSeconds?.takeIf { it > 0 } ?: single ?: return null
+    val maxSeconds = info.headwayMaxSeconds?.takeIf { it > 0 } ?: single ?: return null
+    val minMinutes = ceil(minSeconds / 60.0).toInt().coerceAtLeast(1)
+    val maxMinutes = ceil(maxSeconds / 60.0).toInt().coerceAtLeast(1)
+    return if (minMinutes == maxMinutes) {
+        stringResource(R.string.route_frequency_minutes, minMinutes)
+    } else {
+        stringResource(R.string.route_frequency_range, minMinutes, maxMinutes)
+    }
+}
+
+@Composable
+private fun MetaPill(text: String, modifier: Modifier = Modifier) { // 玻璃语境:胶囊底改读 Mochi 分组卡槽(§2.2),透明页底上与玻璃关的分组卡同色系。
     Box(
         modifier = modifier
             .clip(MochiTheme.shapes.small)
@@ -206,6 +226,25 @@ private fun RouteMetaBarStructuredFarePreview() {
                 riderCategory = "成人",
                 media = "交通卡",
             ),
+            onToggleDirection = {},
+            onOpenSchedule = {},
+        )
+    }
+}
+
+/** 频率制方向:信息条出现「每 N 分钟一班」胶囊。 */
+@Preview(showBackground = true)
+@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun RouteMetaBarFrequencyPreview() {
+    AllBusTheme(isDynamicColor = false) {
+        RouteMetaBar(
+            startName = "火车站",
+            endName = "科技园区",
+            firstBus = LocalTime.of(6, 0),
+            lastBus = LocalTime.of(22, 30),
+            fare = "¥2",
+            frequency = FrequencyInfo(headwaySeconds = 600),
             onToggleDirection = {},
             onOpenSchedule = {},
         )

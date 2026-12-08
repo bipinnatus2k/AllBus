@@ -115,6 +115,9 @@ class GtfsSpecSpec {
         assertTrue(Capability.NOTICES !in s.derivedCaps)
         // TU 是到站质量增强:声明了 TU/VP feed 即具备 ARRIVAL_DETAILS(数据仍可能缺省)
         assertTrue(Capability.ARRIVAL_DETAILS in s.derivedCaps)
+        // TripModifications 是 FeedEntity 级可选实体,RT feed 有能力携带
+        assertTrue(Capability.TRIP_MODIFICATIONS in s.derivedCaps)
+        assertTrue(Capability.TRIP_MODIFICATIONS !in spec(minimal).derivedCaps)
     }
 
     @Test
@@ -130,6 +133,12 @@ class GtfsSpecSpec {
         assertTrue(Capability.ARRIVAL_DETAILS in vp.derivedCaps)
         // 纯静态包没有实时可信度数据 → 不声明
         assertTrue(Capability.ARRIVAL_DETAILS !in spec(minimal).derivedCaps)
+    }
+
+    @Test
+    fun `频率能力只能在摄入后派生_无频率不声明`() {
+        assertEquals(emptySet<Capability>(), GtfsSpec.frequencyCapabilities(false))
+        assertEquals(setOf(Capability.FREQUENCY_INFO), GtfsSpec.frequencyCapabilities(true))
     }
 
     @Test

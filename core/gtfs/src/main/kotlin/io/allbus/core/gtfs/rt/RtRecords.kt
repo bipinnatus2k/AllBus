@@ -20,6 +20,8 @@ class RtFeed(
     val feedVersion: String? = null,
     /** FeedEntity.is_deleted=1 的实体数(已安全跳过,不参与分类)。 */
     val deletedEntities: Int = 0,
+    /** FeedEntity.trip_modifications(field 8);null/空 = 未提供。 */
+    val tripModifications: List<RtTripModifications> = emptyList(),
 )
 
 class RtTrip(
@@ -124,6 +126,47 @@ class RtTripUpdate(
     val vehicle: RtVehicleDescriptor? = null,
     /** TripUpdate.trip_properties(field 6)。 */
     val tripProperties: RtTripProperties? = null,
+)
+
+/** TripModifications.SelectedTrips(field 1):一组被改动的行程 + 可选 shape。 */
+class RtSelectedTrips(
+    val tripIds: List<String>,
+    val shapeId: String?,
+)
+
+/** TripModifications.Modification.StopSelector:按站序或 stop_id 选择区段端点。 */
+class RtStopSelector(
+    val stopSequence: Int? = null,
+    val stopId: String? = null,
+)
+
+/** TripModifications.Modification.ReplacementStop:替换站与到下一站的行驶时间(秒)。 */
+class RtReplacementStop(
+    val travelTimeToStopSec: Int? = null,
+    val stopId: String? = null,
+)
+
+/** TripModifications.Modification(field 4):一段甩站/改道及其替换站点。 */
+class RtModification(
+    val startStopSelector: RtStopSelector?,
+    val endStopSelector: RtStopSelector?,
+    /** int32,负值表示提前。 */
+    val propagatedModificationDelaySec: Int?,
+    val replacementStops: List<RtReplacementStop>,
+    val serviceAlertId: String?,
+    /** epoch 毫秒(proto 秒 × 1000)。 */
+    val lastModifiedTimeMs: Long?,
+)
+
+/**
+ * GTFS-RT FeedEntity.trip_modifications(field 8):
+ * selected_trips/start_times/service_dates 描述作用实例,modifications 描述具体改动。
+ */
+class RtTripModifications(
+    val selectedTrips: List<RtSelectedTrips>,
+    val startTimes: List<String>,
+    val serviceDates: List<String>,
+    val modifications: List<RtModification>,
 )
 
 /** GTFS-RT TimeRange(active/communication/impact period);start/end 均可缺省。 */

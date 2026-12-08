@@ -18,6 +18,14 @@
     <string name="route_stop_count">%1$d 站</string>
     <string name="route_platform_code">站台 %1$s</string>
 
+    <!-- 临时改道/站点调整(TripModifications;无数据整块隐藏) -->
+    <string name="route_modification_title">临时改道/站点调整</string>
+    <string name="route_modification_replacement">调整停靠 %1$s</string>
+
+    <!-- 频率制发车间隔(方向级摘要) -->
+    <string name="route_frequency_minutes">每 %1$d 分钟一班</string>
+    <string name="route_frequency_range">%1$d–%2$d 分钟一班</string>
+
     <!-- 票价详情(GTFS Fares v1/v2;无数据时整区不渲染) -->
     <string name="route_fare_detail_title">票价明细</string>
     <string name="route_fare_payment">支付方式</string>

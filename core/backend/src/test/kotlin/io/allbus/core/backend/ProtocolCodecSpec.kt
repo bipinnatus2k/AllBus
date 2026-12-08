@@ -103,6 +103,7 @@ class ProtocolCodecSpec {
         val rt = out.getOrNull()!!
         assertEquals("r-101.outbound", rt.directionId.raw)
         assertEquals(4, rt.vehicles.size)
+        assertTrue(rt.modifications.isEmpty()) // 旧后端/旧 fixture 缺省 → 空
         val v2041 = rt.vehicles[0]
         assertEquals(VehicleStatus.AT_STOP, v2041.status)
         assertEquals(Eta.AtStop, v2041.eta)
@@ -113,6 +114,56 @@ class ProtocolCodecSpec {
         // 无 eta 字段 → BusOnRoute.eta = null(推导时落 Unknown)
         assertNull(rt.vehicles[2].eta)
         assertEquals(VehicleStatus.OFFLINE, rt.vehicles[3].status)
+    }
+
+    @Test
+    fun `routeRealtime_可选modifications映射`() {
+        val data = buildJsonObject {
+            put("routeId", "r-1")
+            put("directionId", "d1")
+            put("vehicles", buildJsonArray { })
+            put(
+                "modifications",
+                buildJsonArray {
+                    add(
+                        buildJsonObject {
+                            put("id", "m-1")
+                            put("routeId", "r-1")
+                            put("directionId", "d1")
+                            put("tripIds", buildJsonArray { add(JsonPrimitive("t-1")) })
+                            put("title", "临时改道")
+                            put("description", "施工")
+                            put("replacedStopIds", buildJsonArray { add(JsonPrimitive("s-1")) })
+                            put(
+                                "replacementStops",
+                                buildJsonArray {
+                                    add(
+                                        buildJsonObject {
+                                            put("id", "s-2")
+                                            put("name", "站2")
+                                            put("seq", 0)
+                                            put("travelTimeToStopSeconds", 120)
+                                        },
+                                    )
+                                },
+                            )
+                            put("startsAt", "2026-07-01T08:00:00+08:00")
+                        },
+                    )
+                },
+            )
+        }
+        val m = codec.routeRealtime(envelope(data = data), pluginId).getOrNull()!!.modifications.single()
+        assertEquals("m-1", m.id)
+        assertEquals(RouteId("r-1"), m.routeId)
+        assertEquals(listOf("t-1"), m.tripIds)
+        assertEquals("临时改道", m.title)
+        assertEquals("施工", m.description)
+        assertEquals(listOf(StopId("s-1")), m.replacedStopIds)
+        assertEquals(StopId("s-2"), m.replacementStops.single().stop.stopId)
+        assertEquals(0, m.replacementStops.single().stop.seq)
+        assertEquals(120, m.replacementStops.single().travelTimeToStopSeconds)
+        assertTrue(m.startsAt != null)
     }
 
     @Test

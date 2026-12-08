@@ -17,6 +17,7 @@ import io.allbus.core.gtfs.fare.RouteNetworkRow
 import io.allbus.core.gtfs.fare.StopAreaRow
 import io.allbus.core.gtfs.fare.TimeframeRow
 import io.allbus.core.gtfs.index.DirectionRec
+import io.allbus.core.gtfs.index.FrequencyRec
 import io.allbus.core.gtfs.index.GtfsFeedInfo
 import io.allbus.core.gtfs.index.GtfsStaticIndex
 import io.allbus.core.gtfs.index.IntList
@@ -28,6 +29,7 @@ import io.allbus.core.gtfs.index.StringDictionary
 import io.allbus.core.gtfs.index.TripRec
 import io.allbus.core.gtfs.time.GtfsTime
 import io.allbus.core.gtfs.time.ServiceCalendar
+import io.allbus.core.model.FrequencyInfo
 import io.allbus.core.model.GeoPoint
 import io.allbus.core.model.RouteDetail
 import io.allbus.core.model.RouteDirection
@@ -51,8 +53,8 @@ private class IngestFailure(val detail: String) : RuntimeException(detail)
 /**
  * GTFS 静态包单遍摄入 → 不可变紧凑索引(docs/gtfs-native.md §7/§17):
  * - ZipFile 中央目录随机访问:按依赖序解析(agency/feed_info → routes → stops → trips →
- *   calendar(+dates) → stop_times),include.routeTypes 在 trips/stop_times 解析期**下推**;
- * - 文件级跳过:shapes/transfers/fares/frequencies 不解析(域模型无坐标);
+ *   frequencies → calendar(+dates) → stop_times),include.routeTypes 在 trips/stop_times 解析期**下推**;
+ * - 文件级跳过:shapes/transfers 不解析(域模型无坐标);frequencies 只留 trip/窗口/headway 三列;
  * - 字典驻留 + 字节级 CSV;嵌套根目录自动定位;坏行计数、单文件跳过率超阈值 → Parse;
  * - 众数 pattern → 预构建 RouteDetail;direction_id 缺失按 headsign 分组派生 "0"/"1"。
  */
@@ -532,6 +534,29 @@ class GtfsIngestor(private val limits: IngestLimits = IngestLimits()) {
             }
         }
 
+        // ── frequencies.txt(可选;逐行宽容:未知 trip/非法时刻/headway<=0/空窗口跳过) ──
+        val frequencies = ArrayList<FrequencyRec>()
+        val freqRowsByTrip = HashMap<Int, MutableList<FrequencyRec>>()
+        parseTable(zip, files, "frequencies.txt")?.let { t ->
+            val tripC = t.col("trip_id")
+            val startC = t.col("start_time")
+            val endC = t.col("end_time")
+            val headwayC = t.col("headway_secs")
+            t.rows.forEach { r ->
+                val rawTripId = r.getOrNull(tripC)?.trim()?.takeIf { it.isNotEmpty() } ?: return@forEach
+                val tripIdx = tripIdxByIdRef[dict.intern(rawTripId)] ?: return@forEach
+                val start = r.getOrNull(startC)?.let { GtfsTime.seconds(it.trim()) } ?: return@forEach
+                val end = r.getOrNull(endC)?.let { GtfsTime.seconds(it.trim()) } ?: return@forEach
+                val headway = r.getOrNull(headwayC)?.trim()?.toIntOrNull() ?: return@forEach
+                // exact_times 无消费方:频率制按 headway 语义展开(end 独占,非法窗口跳过)
+                if (headway <= 0 || end <= start) return@forEach
+                val rec = FrequencyRec(tripIdx = tripIdx, startSec = start, endSec = end, headwaySec = headway)
+                frequencies.add(rec)
+                freqRowsByTrip.getOrPut(tripIdx) { mutableListOf() }.add(rec)
+            }
+        }
+        frequencies.sortWith(compareBy({ it.tripIdx }, { it.startSec }))
+
         // ── calendar + calendar_dates(bitset 预计算,docs §17 L5) ──
         val calBuilder = ServiceCalendar.builder()
         parseTable(zip, files, "calendar.txt")?.let { t ->
@@ -766,6 +791,17 @@ class GtfsIngestor(private val limits: IngestLimits = IngestLimits()) {
                         }
                     }
                 }
+                // 方向级 headway 摘要:方向内所有频率行的 min/max(单一值直接给 headwaySeconds)
+                var freqMin = Int.MAX_VALUE
+                var freqMax = Int.MIN_VALUE
+                for (t in tripIdxs) {
+                    if (dirLabelOf[t] != label) continue
+                    val rows = freqRowsByTrip[t] ?: continue
+                    for (f in rows) {
+                        if (f.headwaySec < freqMin) freqMin = f.headwaySec
+                        if (f.headwaySec > freqMax) freqMax = f.headwaySec
+                    }
+                }
                 routeRec.directions.add(
                     DirectionRec(
                         label = label,
@@ -774,6 +810,15 @@ class GtfsIngestor(private val limits: IngestLimits = IngestLimits()) {
                         firstSec = if (firstSec == Int.MAX_VALUE) -1 else firstSec,
                         lastSec = if (lastSec == Int.MIN_VALUE) -1 else lastSec,
                         fareInfo = routeRec.fareInfo,
+                        frequency = if (freqMin == Int.MAX_VALUE) {
+                            null
+                        } else {
+                            FrequencyInfo(
+                                headwaySeconds = freqMin.takeIf { freqMin == freqMax },
+                                headwayMinSeconds = freqMin,
+                                headwayMaxSeconds = freqMax,
+                            )
+                        },
                     ),
                 )
             }
@@ -855,6 +900,7 @@ class GtfsIngestor(private val limits: IngestLimits = IngestLimits()) {
             invTrip = invTrip,
             invPos = invPos,
             fareTables = fareTables.takeUnless { it.isEmpty },
+            frequencies = frequencies.toTypedArray(),
         )
     }
 
