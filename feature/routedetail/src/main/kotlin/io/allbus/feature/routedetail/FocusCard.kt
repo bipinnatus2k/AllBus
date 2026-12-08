@@ -24,11 +24,14 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import io.allbus.core.designsystem.R as DsR
 import io.allbus.core.designsystem.semantic.ArrivalBadgeSpec
+import io.allbus.core.designsystem.semantic.ArrivalDetailChips
 import io.allbus.core.designsystem.semantic.arrivalBadgeSpec
 import io.allbus.core.designsystem.theme.AllBusTheme
 import io.allbus.core.model.Arrival
+import io.allbus.core.model.Congestion
 import io.allbus.core.model.Eta
 import io.allbus.core.model.Occupancy
+import io.allbus.core.model.WheelchairAccessibility
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import ui.feice.mochi.basic.MochiButtonStyle
@@ -167,6 +170,8 @@ private fun FirstArrivalRow(arrival: Arrival) {
                     color = MochiTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            // 可信度增强(不确定区间/延误/站台/headsign/车牌/无障碍/拥挤度/路况):有数据才占位
+            ArrivalDetailChips(arrival, Modifier.padding(top = 4.dp))
         }
     }
 }
@@ -174,20 +179,23 @@ private fun FirstArrivalRow(arrival: Arrival) {
 @Composable
 private fun NextArrivalRow(arrival: Arrival) {
     val spec = arrivalBadgeSpec(arrival.eta, arrival.stopsAway)
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(
-            text = stringResource(R.string.route_next_bus, badgeText(spec)),
-            style = MochiTheme.textStyles.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-            color = MochiTheme.colorScheme.primary,
-            modifier = Modifier.weight(1f),
-        )
-        arrival.stopsAway?.let { stops ->
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Text(
-                text = stopsAwayText(stops),
-                style = MochiTheme.textStyles.bodySmall,
-                color = MochiTheme.colorScheme.onSurfaceVariant,
+                text = stringResource(R.string.route_next_bus, badgeText(spec)),
+                style = MochiTheme.textStyles.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MochiTheme.colorScheme.primary,
+                modifier = Modifier.weight(1f),
             )
+            arrival.stopsAway?.let { stops ->
+                Text(
+                    text = stopsAwayText(stops),
+                    style = MochiTheme.textStyles.bodySmall,
+                    color = MochiTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
+        ArrivalDetailChips(arrival, Modifier.padding(top = 4.dp))
     }
 }
 
@@ -239,6 +247,49 @@ private fun FocusCardPreview() {
                     onOpenStop = {},
                 )
             }
+        }
+    }
+}
+
+/** 焦点卡可信度增强态:不确定区间/延误/站台/headsign/车牌/无障碍/拥挤度/路况。 */
+@Preview(showBackground = true)
+@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun FocusCardDetailsPreview() {
+    AllBusTheme(isDynamicColor = false) {
+        Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
+            FocusCard(
+                stopName = "天安门西",
+                arrivals = listOf(
+                    Arrival(
+                        vehicleLabel = "K1",
+                        eta = Eta.In(4),
+                        stopsAway = 2,
+                        uncertaintyMinutes = 1,
+                        vehiclePlate = "沪A·12345",
+                        wheelchairAccessible = WheelchairAccessibility.ACCESSIBLE,
+                        occupancyPercent = 65,
+                        congestion = Congestion.MODERATE,
+                        platformCode = "P2",
+                        headsign = "科技园",
+                        tripShortName = "S1",
+                        delaySeconds = 120,
+                    ),
+                    Arrival(
+                        vehicleLabel = "K2",
+                        eta = Eta.In(11),
+                        stopsAway = 6,
+                        occupancyPercent = 82,
+                        congestion = Congestion.HEAVY,
+                        delaySeconds = -60,
+                    ),
+                ),
+                firstBus = LocalTime.of(5, 0),
+                favorite = true,
+                onToggleFavorite = {},
+                onOpenStop = {},
+                modifier = Modifier.padding(12.dp),
+            )
         }
     }
 }

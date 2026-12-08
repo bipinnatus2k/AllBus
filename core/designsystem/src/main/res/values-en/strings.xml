@@ -8,6 +8,22 @@
     </plurals>
     <string name="arrival_badge_no_info">—</string>
 
+    <string name="arrival_uncertainty_range">%1$d–%2$d min</string>
+    <string name="arrival_delay_minutes">%1$d min late</string>
+    <string name="arrival_early_minutes">%1$d min early</string>
+    <string name="arrival_platform_code">Platform %1$s</string>
+    <string name="arrival_headsign_to">To %1$s</string>
+    <string name="arrival_trip_short_name">Trip %1$s</string>
+    <string name="arrival_plate">Plate %1$s</string>
+    <string name="arrival_vehicle_label">Vehicle %1$s</string>
+    <string name="arrival_wheelchair_yes">Accessible</string>
+    <string name="arrival_wheelchair_no">Not accessible</string>
+    <string name="arrival_occupancy_percent">%1$d%% crowded</string>
+    <string name="congestion_low">Clear</string>
+    <string name="congestion_moderate">Slow</string>
+    <string name="congestion_heavy">Congested</string>
+    <string name="congestion_severe">Severe congestion</string>
+
     <string name="occupancy_empty">Empty</string>
     <string name="occupancy_few">Seats available</string>
     <string name="occupancy_many">Standing room</string>

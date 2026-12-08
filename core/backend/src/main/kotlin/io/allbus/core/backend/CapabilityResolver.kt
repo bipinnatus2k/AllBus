@@ -136,6 +136,12 @@ class CapabilityResolver(
                     eta = eta,
                     stopsAway = v.atStopSeq - stopSeq,
                     occupancy = v.occupancy,
+                    // 推导路径同样携带增强字段,否则 routeRealtime → stopArrivals 会静默丢失
+                    congestion = v.congestion,
+                    occupancyPercent = v.occupancyPercent,
+                    vehiclePlate = v.licensePlate,
+                    wheelchairAccessible = v.wheelchairAccessible,
+                    carriages = v.carriages,
                 )
             }
             .let { if (limit != null) it.take(limit) else it }

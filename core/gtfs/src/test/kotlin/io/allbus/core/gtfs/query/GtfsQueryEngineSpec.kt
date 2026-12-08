@@ -4,16 +4,22 @@ import io.allbus.core.gtfs.index.GtfsStaticIndex
 import io.allbus.core.gtfs.ingest.GtfsIngestor
 import io.allbus.core.gtfs.ingest.SnapshotZip
 import io.allbus.core.gtfs.rt.RtAlert
+import io.allbus.core.gtfs.rt.RtCarriage
+import io.allbus.core.gtfs.rt.RtPosition
 import io.allbus.core.gtfs.rt.RtStopTime
 import io.allbus.core.gtfs.rt.RtTrip
+import io.allbus.core.gtfs.rt.RtTripProperties
 import io.allbus.core.gtfs.rt.RtTripUpdate
 import io.allbus.core.gtfs.rt.RtVehicle
+import io.allbus.core.gtfs.rt.RtVehicleDescriptor
+import io.allbus.core.model.Congestion
 import io.allbus.core.model.DirectionId
 import io.allbus.core.model.Eta
 import io.allbus.core.model.GeoPoint
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.StopId
 import io.allbus.core.model.TransitError
+import io.allbus.core.model.WheelchairAccessibility
 import io.allbus.core.model.distanceMetersTo
 import java.time.Clock
 import java.time.Duration
@@ -366,5 +372,174 @@ class GtfsQueryEngineSpec {
             stale = true,
         )
         assertEquals(1, engine(index(), staleSnap).notices(0, 20).getOrNull()!!.items.size)
+    }
+
+    // ── 到站可信度增强:uncertainty / 车辆身份 / 拥挤度 / 站台 / headsign ──
+
+    @Test
+    fun `stopArrivals_uncertainty_车辆身份_站台_headsign_延误`() = runTest {
+        val st = RtStopTime(
+            stopSequence = 1,
+            stopId = "S2",
+            arrivalTimeMs = now + 4 * 60_000,
+            departureTimeMs = null,
+            arrivalDelaySec = null,
+            departureDelaySec = null,
+            scheduleRelationshipRaw = 0,
+            arrivalUncertaintySec = 120, // 2 分钟
+            assignedStopId = "P2",
+            stopHeadsign = "科技园",
+        )
+        val tu = RtTripUpdate(
+            trip = RtTrip("T1", "R1", 0, 0, startTime = "08:04:00", startDate = "20260701"),
+            delaySec = null,
+            timestampMs = null,
+            stopTimes = listOf(st),
+            vehicle = RtVehicleDescriptor("V9", "K1", "沪A·12345", 1),
+            tripProperties = RtTripProperties(
+                tripId = "T1",
+                startDate = "20260701",
+                startTime = "08:04:00",
+                tripHeadsign = "科技园",
+                tripShortName = "S1",
+            ),
+        )
+        val snap = GtfsRtSnapshot(emptyList(), listOf(tu), emptyList(), now, stale = false)
+        val a = engine(index(), snap).stopArrivals(StopId("S2"), RouteId("R1"), limit = 10)
+            .getOrNull()!!.routes.single().arrivals.single()
+        assertEquals("V9", a.vehicleId?.raw) // TU.vehicle.id 优先于 tripId
+        assertEquals("K1", a.vehicleLabel)
+        assertEquals("沪A·12345", a.vehiclePlate)
+        assertEquals(WheelchairAccessibility.ACCESSIBLE, a.wheelchairAccessible)
+        assertEquals(2, a.uncertaintyMinutes)
+        assertEquals("P2", a.platformCode)
+        assertEquals("科技园", a.headsign)
+        assertEquals("S1", a.tripShortName)
+        assertEquals(-360, a.delaySeconds) // 预测 08:04 vs 静态 T1@S2 08:10(+08)
+        assertNull(a.frequency)
+    }
+
+    @Test
+    fun `stopArrivals_地点拥挤度与车厢来自VP_发车满载度兜底`() = runTest {
+        val vp = RtVehicle(
+            trip = RtTrip("T1", "R1", 0, 0),
+            vehicleId = "V9",
+            vehicleLabel = "K1",
+            currentStopSeq = 1,
+            statusRaw = 2,
+            occupancyRaw = null,
+            timestampMs = now,
+            licensePlate = "沪A·12345",
+            wheelchairRaw = 2,
+            stopId = "S2",
+            congestionRaw = 3, // CONGESTION
+            occupancyPercent = 65,
+            carriages = listOf(RtCarriage("1", 40), RtCarriage("2", 80)),
+        )
+        val st = RtStopTime(
+            stopSequence = 1,
+            stopId = "S2",
+            arrivalTimeMs = now + 4 * 60_000,
+            departureTimeMs = null,
+            arrivalDelaySec = 120,
+            departureDelaySec = null,
+            scheduleRelationshipRaw = 0,
+            departureUncertaintySec = 60, // arrival 缺省 → departure 兜底
+            departureOccupancyRaw = 4, // FULL
+        )
+        val tu = RtTripUpdate(
+            trip = RtTrip("T1", "R1", 0, 0),
+            delaySec = null,
+            timestampMs = null,
+            stopTimes = listOf(st),
+        )
+        val snap = GtfsRtSnapshot(listOf(vp), listOf(tu), emptyList(), now, stale = false)
+        val a = engine(index(), snap).stopArrivals(StopId("S2"), RouteId("R1"), limit = 10)
+            .getOrNull()!!.routes.single().arrivals.single()
+        assertEquals("V9", a.vehicleId?.raw) // TU 无 vehicle → VP 身份兜底
+        assertEquals("K1", a.vehicleLabel)
+        assertEquals("沪A·12345", a.vehiclePlate)
+        assertEquals(WheelchairAccessibility.NOT_ACCESSIBLE, a.wheelchairAccessible)
+        assertEquals(io.allbus.core.model.Occupancy.FULL, a.occupancy) // departure_occupancy_status
+        assertEquals(65, a.occupancyPercent)
+        assertEquals(Congestion.HEAVY, a.congestion)
+        assertEquals(2, a.carriages.size)
+        assertEquals(40, a.carriages[0].occupancyPercent)
+        assertEquals(1, a.uncertaintyMinutes)
+        assertEquals(120, a.delaySeconds)
+    }
+
+    @Test
+    fun `routeRealtime_VehiclePosition坐标_路况_拥挤度_车牌_无障碍_车厢`() = runTest {
+        val vp = RtVehicle(
+            trip = RtTrip("T1", "R1", 0, 0),
+            vehicleId = "V9",
+            vehicleLabel = "K1",
+            currentStopSeq = 1,
+            statusRaw = 1,
+            occupancyRaw = 2,
+            timestampMs = now,
+            licensePlate = "沪B·98765",
+            wheelchairRaw = 1,
+            stopId = "S2",
+            position = RtPosition(latitude = 31.22f, longitude = 121.42f, bearing = 45f, odometer = 1200.0, speed = 5.5f),
+            congestionRaw = 2, // STOP_AND_GO
+            occupancyPercent = 55,
+            carriages = listOf(RtCarriage("1", 30), RtCarriage("2", 70)),
+        )
+        val snap = GtfsRtSnapshot(listOf(vp), emptyList(), emptyList(), now, stale = false)
+        val v = engine(index(), snap).routeRealtime(RouteId("R1"), DirectionId("0"))
+            .getOrNull()!!.vehicles.single()
+        assertEquals(1, v.atStopSeq)
+        assertEquals(31.22, v.position!!.lat, 0.0001)
+        assertEquals(121.42, v.position!!.lon, 0.0001)
+        assertEquals(45f, v.bearing!!, 0.0001f)
+        assertEquals(5.5f, v.speedMps!!, 0.0001f)
+        assertEquals(StopId("S2"), v.stopId)
+        assertEquals(Congestion.MODERATE, v.congestion)
+        assertEquals(55, v.occupancyPercent)
+        assertEquals("沪B·98765", v.licensePlate)
+        assertEquals(WheelchairAccessibility.ACCESSIBLE, v.wheelchairAccessible)
+        assertEquals(2, v.carriages.size)
+        assertEquals(70, v.carriages[1].occupancyPercent)
+        assertEquals(io.allbus.core.model.Occupancy.FEW, v.occupancy)
+    }
+
+    @Test
+    fun `routeRealtime_仅stop_id无current_stop_sequence_按静态索引投影`() = runTest {
+        // 部分 feed 只给 stop_id;不能因此丢车。
+        val vp = RtVehicle(
+            trip = RtTrip("T1", "R1", 0, 0),
+            vehicleId = "V9",
+            vehicleLabel = null,
+            currentStopSeq = null,
+            statusRaw = 1,
+            occupancyRaw = null,
+            timestampMs = now,
+            stopId = "S2",
+        )
+        val snap = GtfsRtSnapshot(listOf(vp), emptyList(), emptyList(), now, stale = false)
+        val v = engine(index(), snap).routeRealtime(RouteId("R1"), DirectionId("0"))
+            .getOrNull()!!.vehicles.single()
+        assertEquals(1, v.atStopSeq) // S2 在 R1/0 众数 pattern [S1,S2,S3] 的位置 1
+        assertEquals(io.allbus.core.model.VehicleStatus.AT_STOP, v.status)
+        assertEquals("V9", v.vehicleId.raw)
+    }
+
+    @Test
+    fun `routeRealtime_缺stop_sequence且stop_id不在pattern_仍跳过`() = runTest {
+        val vp = RtVehicle(
+            trip = RtTrip("T1", "R1", 0, 0),
+            vehicleId = "V9",
+            vehicleLabel = null,
+            currentStopSeq = null,
+            statusRaw = 1,
+            occupancyRaw = null,
+            timestampMs = now,
+            stopId = "S4", // S4 不在 R1/0 众数 pattern
+        )
+        val snap = GtfsRtSnapshot(listOf(vp), emptyList(), emptyList(), now, stale = false)
+        val rt = engine(index(), snap).routeRealtime(RouteId("R1"), DirectionId("0")).getOrNull()!!
+        assertTrue(rt.vehicles.isEmpty())
     }
 }

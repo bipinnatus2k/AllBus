@@ -8,6 +8,23 @@
     </plurals>
     <string name="arrival_badge_no_info">—</string>
 
+    <!-- 到站可信度增强(有数据才渲染;缺省隐藏) -->
+    <string name="arrival_uncertainty_range">%1$d–%2$d 分钟</string>
+    <string name="arrival_delay_minutes">晚点 %1$d 分钟</string>
+    <string name="arrival_early_minutes">提前 %1$d 分钟</string>
+    <string name="arrival_platform_code">站台 %1$s</string>
+    <string name="arrival_headsign_to">开往 %1$s</string>
+    <string name="arrival_trip_short_name">车次 %1$s</string>
+    <string name="arrival_plate">车牌 %1$s</string>
+    <string name="arrival_vehicle_label">车辆 %1$s</string>
+    <string name="arrival_wheelchair_yes">无障碍</string>
+    <string name="arrival_wheelchair_no">非无障碍</string>
+    <string name="arrival_occupancy_percent">拥挤 %1$d%%</string>
+    <string name="congestion_low">畅通</string>
+    <string name="congestion_moderate">缓行</string>
+    <string name="congestion_heavy">拥堵</string>
+    <string name="congestion_severe">严重拥堵</string>
+
     <!-- 满载度(无障碍语义) -->
     <string name="occupancy_empty">空车</string>
     <string name="occupancy_few">乘客较少</string>

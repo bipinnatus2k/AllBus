@@ -120,6 +120,16 @@ class GtfsSpec private constructor(
                 caps.add(Capability.ROUTE_REALTIME)
             }
             if (feedsResolved.any { it.kind == GtfsFeedKind.ALERTS || it.kind == GtfsFeedKind.ALL }) caps.add(Capability.NOTICES)
+            // 到站可信度增强来自 TU/VP(纯 alerts feed 没有);纯静态包不派生。
+            // TRIP_MODIFICATIONS/FREQUENCY_INFO 尚未填充 → 不声明。
+            if (feedsResolved.any {
+                    it.kind == GtfsFeedKind.VEHICLE_POSITIONS ||
+                        it.kind == GtfsFeedKind.TRIP_UPDATES ||
+                        it.kind == GtfsFeedKind.ALL
+                }
+            ) {
+                caps.add(Capability.ARRIVAL_DETAILS)
+            }
             val hints = buildMap {
                 if (Capability.ROUTE_REALTIME in caps) put(Capability.ROUTE_REALTIME, 15)
                 put(Capability.STOP_ARRIVALS, 15)

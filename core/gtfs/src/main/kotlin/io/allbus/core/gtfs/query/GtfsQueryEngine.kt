@@ -3,12 +3,18 @@ package io.allbus.core.gtfs.query
 import io.allbus.core.gtfs.index.GtfsStaticIndex
 import io.allbus.core.gtfs.index.ScheduledDeparture
 import io.allbus.core.gtfs.rt.RtAlert
+import io.allbus.core.gtfs.rt.RtStopTime
+import io.allbus.core.gtfs.rt.RtTrip
 import io.allbus.core.gtfs.rt.RtTripUpdate
 import io.allbus.core.gtfs.rt.RtVehicle
 import io.allbus.core.gtfs.time.GtfsTime
 import io.allbus.core.model.Arrival
+import io.allbus.core.model.BusOnRoute
+import io.allbus.core.model.CarriageOccupancy
+import io.allbus.core.model.Congestion
 import io.allbus.core.model.DirectionId
 import io.allbus.core.model.Eta
+import io.allbus.core.model.GeoPoint
 import io.allbus.core.model.Notice
 import io.allbus.core.model.Occupancy
 import io.allbus.core.model.Page
@@ -23,6 +29,7 @@ import io.allbus.core.model.StopSummary
 import io.allbus.core.model.TransitError
 import io.allbus.core.model.TransitOutcome
 import io.allbus.core.model.VehicleStatus
+import io.allbus.core.model.WheelchairAccessibility
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -83,7 +90,7 @@ class GtfsQueryEngine(
     private fun errRealtimeUnavailable(): TransitOutcome<RouteRealtime> =
         TransitOutcome.Err(TransitError.Network(retryAfterMs = 30_000))
 
-    private fun mapVehicle(v: RtVehicle, routeId: String, directionId: String, nowMs: Long): io.allbus.core.model.BusOnRoute? {
+    private fun mapVehicle(v: RtVehicle, routeId: String, directionId: String, nowMs: Long): BusOnRoute? {
         val trip = v.trip ?: return null
         val tripId = trip.tripId ?: return null
         val tripIdx = index.tripIdxByRawId[tripId] ?: return null
@@ -102,15 +109,37 @@ class GtfsQueryEngine(
             0, 2, null -> VehicleStatus.MOVING // INCOMING_AT / IN_TRANSIT_TO(proto 缺省)
             else -> VehicleStatus.OFFLINE
         }
-        val atStopSeq = projectToPattern(tripId, v.currentStopSeq) ?: return null // 未提供 stop_sequence/投影未命中 → 跳过
-        return io.allbus.core.model.BusOnRoute(
+        // 优先 current_stop_sequence;只有 stop_id 的 feed 经静态索引投影到众数 pattern
+        val atStopSeq = projectToPattern(tripId, v.currentStopSeq)
+            ?: v.stopId?.let { projectStopIdToPattern(tripId, it) }
+            ?: return null // 两种定位都缺失/未命中 → 跳过
+        val position = v.position
+        return BusOnRoute(
             vehicleId = io.allbus.core.model.VehicleId(v.vehicleId ?: tripId),
             label = v.vehicleLabel ?: tripId,
             atStopSeq = atStopSeq,
             status = status,
             occupancy = mapOccupancy(v.occupancyRaw),
             eta = null,
+            position = position?.let { GeoPoint(it.latitude.toDouble(), it.longitude.toDouble()) },
+            bearing = position?.bearing,
+            speedMps = position?.speed,
+            stopId = v.stopId?.let(::StopId),
+            congestion = mapCongestion(v.congestionRaw),
+            occupancyPercent = v.occupancyPercent?.coerceIn(0, 100),
+            licensePlate = v.licensePlate,
+            wheelchairAccessible = mapWheelchair(v.wheelchairRaw),
+            carriages = v.carriages.map { CarriageOccupancy(it.label, it.occupancyPercent?.coerceIn(0, 100)) },
         )
+    }
+
+    /** feed stop_id → 众数 pattern 下标(无 current_stop_sequence 的 feed;不在 pattern → null)。 */
+    private fun projectStopIdToPattern(tripId: String, stopId: String): Int? {
+        val tripIdx = index.tripIdxByRawId[tripId] ?: return null
+        val rec = index.trips[tripIdx]
+        if (rec.directionIdx < 0) return null
+        val stopIdx = index.stopIdxByRawId[stopId] ?: return null
+        return index.routes[rec.routeIdx].directions[rec.directionIdx].positionOf(stopIdx).takeIf { it >= 0 }
     }
 
     /** feed stop_sequence → 众数 pattern 下标(输入序 = seq 序;环线取最近出现,v1 文档口径)。 */
@@ -155,9 +184,26 @@ class GtfsQueryEngine(
         else -> null // 6/7/8/未知 → null
     }
 
+    /** CongestionLevel{0 UNKNOWN,1 RUNNING_SMOOTHLY,2 STOP_AND_GO,3 CONGESTION,4 SEVERE}。 */
+    private fun mapCongestion(raw: Int?): Congestion? = when (raw) {
+        1 -> Congestion.LOW
+        2 -> Congestion.MODERATE
+        3 -> Congestion.HEAVY
+        4 -> Congestion.SEVERE
+        else -> null
+    }
+
+    /** VehicleDescriptor.wheelchair_accessible{0 UNKNOWN,1 ACCESSIBLE,2 NOT_ACCESSIBLE}。 */
+    private fun mapWheelchair(raw: Int?): WheelchairAccessibility? = when (raw) {
+        0 -> WheelchairAccessibility.UNKNOWN
+        1 -> WheelchairAccessibility.ACCESSIBLE
+        2 -> WheelchairAccessibility.NOT_ACCESSIBLE
+        else -> null
+    }
+
     // ── stopArrivals:TU 预测 → 降级时刻表 → 空/收班裁定 ──
 
-    @Suppress("CyclomaticComplexMethod") // 预测/时刻表/收班三段降级的集中判定
+    @Suppress("CyclomaticComplexMethod", "LongMethod") // 预测/时刻表/收班三段降级的集中判定
     suspend fun stopArrivals(stopId: StopId, routeId: RouteId?, limit: Int?): TransitOutcome<StopArrivals> {
         val stopIdx = index.stopIdxByRawId[stopId.raw] ?: return TransitOutcome.Err(TransitError.Empty)
         val now = clock.instant()
@@ -178,10 +224,14 @@ class GtfsQueryEngine(
 
         val snap = rt.snapshot(setOf(RtNeed.TRIP_UPDATES))
         if (snap != null && !snap.stale) {
+            val vByTrip = HashMap<String, RtVehicle>()
             val vPosByTrip = HashMap<String, Int>()
             for (v in snap.vehicles) {
                 val tid = v.trip?.tripId ?: continue
+                vByTrip[tid] = v
+                // 位置投影:current_stop_sequence 优先;只有 stop_id 的 feed 按静态索引解析
                 val pos = projectToPattern(tid, v.currentStopSeq)
+                    ?: v.stopId?.let { projectStopIdToPattern(tid, it) }
                 if (pos != null) vPosByTrip[tid] = pos
             }
             for (tu in snap.tripUpdates) {
@@ -215,6 +265,8 @@ class GtfsQueryEngine(
                 val route = index.routeSummary(routeIdx)
                 val dir = DirectionId(index.routes[routeIdx].directions[dirIdx].label)
                 val g = groupFor(route, dir)
+                // TU.vehicle 优先;缺失时用同一 trip 的 VP 补车辆身份/拥挤度(L8 快照可能同时含 VP)
+                val vp = tripId?.let { vByTrip[it] }
                 for (st in tu.stopTimes) {
                     if (st.scheduleRelationshipRaw == 1) continue // SKIPPED 跳过
                     // 站点匹配:stop_id 优先;仅给 stop_sequence 的 feed(Ełk)按行程行映射
@@ -227,7 +279,8 @@ class GtfsQueryEngine(
                         else -> false
                     }
                     if (!matches) continue
-                    val eta = etaOf(st, trip, nowMs, now) ?: continue
+                    val predictedMs = predictedTimeMs(st, trip, now) ?: continue
+                    val eta = etaFrom(predictedMs, nowMs)
                     // 命中后才查 pattern 位置(方向内 O(1) 预计算表),不匹配的 TU 零成本
                     val stopPatternPos = index.routes[routeIdx].directions[dirIdx].positionOf(stopIdx)
                         .takeIf { it >= 0 }
@@ -235,10 +288,26 @@ class GtfsQueryEngine(
                     val existing = g.arrivals[key]
                     if (existing == null || etaOrder(eta) < etaOrder(existing.eta)) {
                         g.arrivals[key] = Arrival(
-                            vehicleId = tripId?.let { io.allbus.core.model.VehicleId(it) },
+                            vehicleId = (tu.vehicle?.vehicleId ?: vp?.vehicleId ?: tripId)
+                                ?.let { io.allbus.core.model.VehicleId(it) },
+                            vehicleLabel = tu.vehicle?.vehicleLabel ?: vp?.vehicleLabel,
                             eta = eta,
                             stopsAway = stopsAway(tripId, stopPatternPos, vPosByTrip),
-                            occupancy = null,
+                            occupancy = mapOccupancy(st.departureOccupancyRaw) ?: mapOccupancy(vp?.occupancyRaw),
+                            uncertaintyMinutes = uncertaintyMinutesOf(st),
+                            vehiclePlate = tu.vehicle?.licensePlate ?: vp?.licensePlate,
+                            wheelchairAccessible = mapWheelchair(tu.vehicle?.wheelchairRaw)
+                                ?: mapWheelchair(vp?.wheelchairRaw),
+                            occupancyPercent = vp?.occupancyPercent?.coerceIn(0, 100),
+                            congestion = mapCongestion(vp?.congestionRaw),
+                            carriages = vp?.carriages.orEmpty().map {
+                                CarriageOccupancy(it.label, it.occupancyPercent?.coerceIn(0, 100))
+                            },
+                            platformCode = st.assignedStopId, // 静态索引未存 platform_code → 原始 id
+                            headsign = st.stopHeadsign ?: tu.tripProperties?.tripHeadsign,
+                            tripShortName = tu.tripProperties?.tripShortName,
+                            delaySeconds = delaySecondsOf(st, tripIdx, stopIdx, predictedMs, now),
+                            frequency = null, // 仅 TripDescriptor.start_time 无法还原 headway
                         )
                     }
                 }
@@ -272,20 +341,58 @@ class GtfsQueryEngine(
         return TransitOutcome.Ok(StopArrivals(stop, routeArrivals))
     }
 
-    private fun etaOf(
-        st: io.allbus.core.gtfs.rt.RtStopTime,
-        trip: io.allbus.core.gtfs.rt.RtTrip,
-        nowMs: Long,
-        now: Instant,
-    ): Eta? {
-        val predMs = st.arrivalTimeMs ?: st.departureTimeMs ?: predictedFromDelay(st, trip, now)
-            ?: return null
-        val minutes = ceil((predMs - nowMs) / 60_000.0).toInt().coerceAtLeast(0)
+    private fun predictedTimeMs(st: RtStopTime, trip: RtTrip, now: Instant): Long? =
+        st.arrivalTimeMs ?: st.departureTimeMs ?: predictedFromDelay(st, trip, now)
+
+    private fun etaFrom(predictedMs: Long, nowMs: Long): Eta {
+        val minutes = ceil((predictedMs - nowMs) / 60_000.0).toInt().coerceAtLeast(0)
         return if (minutes <= 0) Eta.AtStop else Eta.In(minutes)
     }
 
+    /** StopTimeEvent.uncertainty 为秒;领域用 ±分钟(向上取整)。 */
+    private fun uncertaintyMinutesOf(st: RtStopTime): Int? {
+        val sec = st.arrivalUncertaintySec ?: st.departureUncertaintySec ?: return null
+        return ceil(sec / 60.0).toInt().coerceAtLeast(0)
+    }
+
+    /**
+     * 延误秒数:StopTimeEvent.delay 优先;缺失时用预测绝对时刻与静态时刻之差(docs §7.2 同源)。
+     * 静态未知 trip / 非服务日 / 无时刻 → null。
+     */
+    private fun delaySecondsOf(
+        st: RtStopTime,
+        tripIdx: Int?,
+        stopIdx: Int,
+        predictedMs: Long,
+        now: Instant,
+    ): Int? {
+        st.arrivalDelaySec?.let { return it }
+        st.departureDelaySec?.let { return it }
+        if (tripIdx == null) return null
+        val rec = index.trips[tripIdx]
+        if (rec.serviceIdx < 0) return null
+        val row = st.stopSequence?.let { tripRowForSequence(tripIdx, it) }
+            ?: tripRowForStop(tripIdx, stopIdx)
+            ?: return null
+        val sec = index.rowDep[row].takeIf { it >= 0 } ?: index.rowArr[row]
+        if (sec < 0) return null
+        val zone = index.feedInfo.timezone
+        val day = now.atZone(zone).toLocalDate()
+        if (!index.calendar.operates(rec.serviceIdx, day)) return null
+        val scheduledMs = GtfsTime.instant(day, sec, zone).toEpochMilli()
+        return ((predictedMs - scheduledMs) / 1000).toInt()
+    }
+
+    /** 行程内按站点行查找(仅给 stop_id 的 TripUpdate 从未知 stop_sequence 时用)。 */
+    private fun tripRowForStop(tripIdx: Int, stopIdx: Int): Int? {
+        val from = index.tripStart[tripIdx]
+        val to = index.tripStart[tripIdx + 1]
+        for (r in from until to) if (index.rowStop[r] == stopIdx) return r
+        return null
+    }
+
     /** 预测缺绝对时间 → 静态时刻 + delay(docs §7.2);无服务日/无时刻 → null。 */
-    private fun predictedFromDelay(st: io.allbus.core.gtfs.rt.RtStopTime, trip: io.allbus.core.gtfs.rt.RtTrip, now: Instant): Long? {
+    private fun predictedFromDelay(st: RtStopTime, trip: RtTrip, now: Instant): Long? {
         val delay = st.arrivalDelaySec ?: st.departureDelaySec ?: return null
         val tripId = trip.tripId ?: return null
         val tripIdx = index.tripIdxByRawId[tripId] ?: return null

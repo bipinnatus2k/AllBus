@@ -366,4 +366,165 @@ class ProtocolCodecSpec {
         }
         assertTrue(codec.routeCatalog(raw, pluginId).errorOrNull() is TransitError.Parse)
     }
+
+    // ── 到站可信度增强可选字段(allbus.transit/1 自定义后端) ─────────────────────
+
+    private fun arrivalsWith(arrival: kotlinx.serialization.json.JsonObject): JsonObject = buildJsonObject {
+        put("stop", buildJsonObject { put("id", "s-1"); put("name", "火车站") })
+        put(
+            "routes",
+            buildJsonArray {
+                add(
+                    buildJsonObject {
+                        put("route", buildJsonObject { put("id", "r-1"); put("name", "1路") })
+                        put("directionId", "d1")
+                        put("arrivals", buildJsonArray { add(arrival) })
+                    },
+                )
+            },
+        )
+    }
+
+    @Test
+    fun `arrivals_可选增强字段全部映射`() {
+        val data = arrivalsWith(
+            buildJsonObject {
+                put("id", "v-1")
+                put("label", "K1")
+                put("etaMinutes", 4)
+                put("stopsAway", 2)
+                put("occupancy", "few")
+                put("uncertaintyMinutes", 1)
+                put("plate", "沪A·12345")
+                put("wheelchairAccessible", "accessible")
+                put("occupancyPercent", 65)
+                put("congestion", "moderate")
+                put(
+                    "carriages",
+                    buildJsonArray {
+                        add(buildJsonObject { put("label", "1"); put("occupancyPercent", 40) })
+                        add(buildJsonObject { put("label", "2"); put("occupancyPercent", 80) })
+                    },
+                )
+                put("platformCode", "P2")
+                put("headsign", "科技园")
+                put("tripShortName", "S1")
+                put("delaySeconds", -120)
+                put("frequency", buildJsonObject { put("headwaySeconds", 600) })
+            },
+        )
+        val a = codec.stopArrivals(envelope(data = data), pluginId).getOrNull()!!
+            .routes.single().arrivals.single()
+        assertEquals("K1", a.vehicleLabel)
+        assertEquals(1, a.uncertaintyMinutes)
+        assertEquals("沪A·12345", a.vehiclePlate)
+        assertEquals(io.allbus.core.model.WheelchairAccessibility.ACCESSIBLE, a.wheelchairAccessible)
+        assertEquals(65, a.occupancyPercent)
+        assertEquals(io.allbus.core.model.Congestion.MODERATE, a.congestion)
+        assertEquals(2, a.carriages.size)
+        assertEquals(80, a.carriages[1].occupancyPercent)
+        assertEquals("P2", a.platformCode)
+        assertEquals("科技园", a.headsign)
+        assertEquals("S1", a.tripShortName)
+        assertEquals(-120, a.delaySeconds)
+        assertEquals(600, a.frequency!!.headwaySeconds)
+    }
+
+    @Test
+    fun `arrivals_增强字段缺省_全部null空集合`() {
+        val data = arrivalsWith(buildJsonObject { put("etaMinutes", 3) })
+        val a = codec.stopArrivals(envelope(data = data), pluginId).getOrNull()!!
+            .routes.single().arrivals.single()
+        assertNull(a.uncertaintyMinutes)
+        assertNull(a.vehiclePlate)
+        assertEquals(io.allbus.core.model.WheelchairAccessibility.UNKNOWN, a.wheelchairAccessible)
+        assertNull(a.occupancyPercent)
+        assertNull(a.congestion)
+        assertTrue(a.carriages.isEmpty())
+        assertNull(a.platformCode)
+        assertNull(a.headsign)
+        assertNull(a.tripShortName)
+        assertNull(a.delaySeconds)
+        assertNull(a.frequency)
+    }
+
+    @Test
+    fun `arrivals_未知枚举与越界值降级`() {
+        val data = arrivalsWith(
+            buildJsonObject {
+                put("etaMinutes", 5)
+                put("uncertaintyMinutes", -3)
+                put("wheelchairAccessible", "maybe")
+                put("occupancyPercent", 140)
+                put("congestion", "gridlock")
+                put("carriages", buildJsonArray { add(buildJsonObject { put("occupancyPercent", -10) }) })
+            },
+        )
+        val a = codec.stopArrivals(envelope(data = data), pluginId).getOrNull()!!
+            .routes.single().arrivals.single()
+        assertEquals(0, a.uncertaintyMinutes) // 负数钳 0(不是 null:后端明确给了值)
+        assertEquals(io.allbus.core.model.WheelchairAccessibility.UNKNOWN, a.wheelchairAccessible)
+        assertEquals(100, a.occupancyPercent) // coerceIn(0,100)
+        assertNull(a.congestion) // 未知枚举 → null(隐藏)
+        assertEquals(0, a.carriages.single().occupancyPercent)
+    }
+
+    @Test
+    fun `vehicle_可选增强字段全部映射与缺省`() {
+        val data = buildJsonObject {
+            put("routeId", "r-1")
+            put("directionId", "d1")
+            put(
+                "vehicles",
+                buildJsonArray {
+                    add(
+                        buildJsonObject {
+                            put("id", "v-1")
+                            put("atStopSeq", 2)
+                            put("status", "moving")
+                            put("stopId", "s-2")
+                            put("lat", 31.22)
+                            put("lon", 121.42)
+                            put("bearing", 45.5)
+                            put("speedMps", 5.5)
+                            put("congestion", "heavy")
+                            put("occupancyPercent", 72)
+                            put("licensePlate", "沪B·98765")
+                            put("wheelchairAccessible", "not_accessible")
+                            put(
+                                "carriages",
+                                buildJsonArray { add(buildJsonObject { put("label", "1"); put("occupancyPercent", 30) }) },
+                            )
+                        },
+                    )
+                    add(
+                        buildJsonObject {
+                            put("id", "v-2")
+                            put("atStopSeq", 0)
+                            put("status", "at_stop")
+                        },
+                    )
+                },
+            )
+        }
+        val vehicles = codec.routeRealtime(envelope(data = data), pluginId).getOrNull()!!.vehicles
+        val v = vehicles[0]
+        assertEquals("s-2", v.stopId?.raw)
+        assertEquals(io.allbus.core.model.GeoPoint(31.22, 121.42), v.position)
+        assertEquals(45.5f, v.bearing!!, 0.0001f)
+        assertEquals(5.5f, v.speedMps!!, 0.0001f)
+        assertEquals(io.allbus.core.model.Congestion.HEAVY, v.congestion)
+        assertEquals(72, v.occupancyPercent)
+        assertEquals("沪B·98765", v.licensePlate)
+        assertEquals(io.allbus.core.model.WheelchairAccessibility.NOT_ACCESSIBLE, v.wheelchairAccessible)
+        assertEquals(1, v.carriages.size)
+        val bare = vehicles[1]
+        assertNull(bare.stopId)
+        assertNull(bare.position)
+        assertNull(bare.congestion)
+        assertNull(bare.occupancyPercent)
+        assertNull(bare.licensePlate)
+        assertEquals(io.allbus.core.model.WheelchairAccessibility.UNKNOWN, bare.wheelchairAccessible)
+        assertTrue(bare.carriages.isEmpty())
+    }
 }

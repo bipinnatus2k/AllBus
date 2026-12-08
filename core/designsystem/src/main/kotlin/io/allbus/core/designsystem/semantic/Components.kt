@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import io.allbus.core.designsystem.R
 import io.allbus.core.designsystem.theme.AllBusTheme
 import io.allbus.core.model.Arrival
+import io.allbus.core.model.Congestion
 import io.allbus.core.model.DirectionId
 import io.allbus.core.model.Eta
 import io.allbus.core.model.Occupancy
@@ -41,6 +42,7 @@ import io.allbus.core.model.StopId
 import io.allbus.core.model.StopOnRoute
 import io.allbus.core.model.TransitError
 import io.allbus.core.model.VehicleId
+import io.allbus.core.model.WheelchairAccessibility
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.delay
 import ui.feice.mochi.basic.MochiActivityIndicator
@@ -95,6 +97,9 @@ fun ArrivalCard(
                     color = MochiTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            // 可选增强信息:uncertainty/延误/站台/headsign/车牌/无障碍/拥挤度/路况。
+            // 无数据时组件零布局,旧后端观感逐字节不变。
+            ArrivalDetailChips(arrival, Modifier.padding(top = 4.dp))
         }
         OccupancyDot(arrival.occupancy)
         Spacer(Modifier.width(12.dp))
@@ -297,6 +302,50 @@ private fun ArrivalCardPreview() {
                 )
                 ArrivalCard(
                     arrival = Arrival(eta = Eta.AtStop, occupancy = Occupancy.FULL),
+                    routeLabel = "3路 行政中心 → 客运站",
+                )
+            }
+        }
+    }
+}
+
+/** 到站卡片可信度增强态:不确定区间/延误/站台/headsign/车牌/无障碍/拥挤度/路况。 */
+@Preview(showBackground = true)
+@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun ArrivalCardDetailsPreview() {
+    AllBusTheme(isDynamicColor = false) {
+        Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
+            Column {
+                ArrivalCard(
+                    arrival = Arrival(
+                        vehicleId = VehicleId("v1"),
+                        vehicleLabel = "K1",
+                        eta = Eta.In(4),
+                        stopsAway = 2,
+                        uncertaintyMinutes = 1,
+                        vehiclePlate = "沪A·12345",
+                        wheelchairAccessible = WheelchairAccessibility.ACCESSIBLE,
+                        occupancyPercent = 65,
+                        congestion = Congestion.MODERATE,
+                        platformCode = "P2",
+                        headsign = "科技园",
+                        tripShortName = "S1",
+                        delaySeconds = 120,
+                    ),
+                    routeLabel = "1路 火车站 → 科技园",
+                )
+                ArrivalCard(
+                    arrival = Arrival(
+                        vehicleLabel = "K2",
+                        eta = Eta.In(9),
+                        stopsAway = 5,
+                        vehiclePlate = "沪B·98765",
+                        wheelchairAccessible = WheelchairAccessibility.NOT_ACCESSIBLE,
+                        occupancyPercent = 82,
+                        congestion = Congestion.HEAVY,
+                        delaySeconds = -60,
+                    ),
                     routeLabel = "3路 行政中心 → 客运站",
                 )
             }

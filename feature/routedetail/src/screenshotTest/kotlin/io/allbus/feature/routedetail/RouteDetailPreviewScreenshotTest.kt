@@ -16,6 +16,7 @@ import io.allbus.core.designsystem.semantic.StopRealtimeView
 import io.allbus.core.designsystem.theme.AllBusTheme
 import io.allbus.core.model.Arrival
 import io.allbus.core.model.BusOnRoute
+import io.allbus.core.model.Congestion
 import io.allbus.core.model.DirectionId
 import io.allbus.core.model.Eta
 import io.allbus.core.model.RouteDirection
@@ -26,6 +27,7 @@ import io.allbus.core.model.StopId
 import io.allbus.core.model.StopOnRoute
 import io.allbus.core.model.VehicleId
 import io.allbus.core.model.VehicleStatus
+import io.allbus.core.model.WheelchairAccessibility
 import java.time.LocalTime
 import ui.feice.mochi.theme.MochiTheme
 
@@ -56,6 +58,68 @@ private fun RouteDetailComponentsPreviewDark() {
             RouteDetailSamples()
         }
     }
+}
+
+/** 焦点卡可信度增强态(浅色):不确定区间/延误/站台/headsign/车牌/无障碍/拥挤度/路况。 */
+@PreviewTest
+@Preview(showBackground = true)
+@Suppress("UnusedPrivateFunction") // PreviewTest 由截图框架引用,detekt 不识别
+@Composable
+private fun RouteDetailFocusDetailsPreview() {
+    AllBusTheme(isDynamicColor = false) {
+        Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
+            FocusCardDetailsSample()
+        }
+    }
+}
+
+/** 焦点卡可信度增强态(深色)。 */
+@PreviewTest
+@Preview(showBackground = true)
+@Suppress("UnusedPrivateFunction") // PreviewTest 由截图框架引用,detekt 不识别
+@Composable
+private fun RouteDetailFocusDetailsPreviewDark() {
+    AllBusTheme(isDarkTheme = true, isDynamicColor = false) {
+        Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
+            FocusCardDetailsSample()
+        }
+    }
+}
+
+@Composable
+private fun FocusCardDetailsSample() {
+    FocusCard(
+        stopName = "天安门西",
+        arrivals = listOf(
+            Arrival(
+                vehicleLabel = "K1",
+                eta = Eta.In(4),
+                stopsAway = 2,
+                uncertaintyMinutes = 1,
+                vehiclePlate = "沪A·12345",
+                wheelchairAccessible = WheelchairAccessibility.ACCESSIBLE,
+                occupancyPercent = 65,
+                congestion = Congestion.MODERATE,
+                platformCode = "P2",
+                headsign = "科技园",
+                tripShortName = "S1",
+                delaySeconds = 120,
+            ),
+            Arrival(
+                vehicleLabel = "K2",
+                eta = Eta.In(11),
+                stopsAway = 6,
+                occupancyPercent = 82,
+                congestion = Congestion.HEAVY,
+                delaySeconds = -60,
+            ),
+        ),
+        firstBus = LocalTime.of(5, 0),
+        favorite = true,
+        onToggleFavorite = {},
+        onOpenStop = {},
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+    )
 }
 
 @Composable
