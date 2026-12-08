@@ -60,7 +60,7 @@ class GtfsIngestorSpec {
         assertEquals("mini-2026-07-01", index.feedInfo.feedVersion)
         assertEquals("示例公交", index.feedInfo.agencyName)
         assertEquals(2, index.feedInfo.routeCount)
-        assertEquals(5, index.feedInfo.stopCount) // S0 location_type=1 被滤,S1-S5 保留
+        assertEquals(6, index.feedInfo.stopCount) // S0 车站与 S1-S5 全部保留(location_type 0..4)
         assertEquals(6, index.feedInfo.tripCount)
     }
 
@@ -255,5 +255,90 @@ class GtfsIngestorSpec {
     fun `未知trip的stop_times行_跳过不崩`() {
         val index = ingest(overrides = mapOf("stop_times.txt" to readResource("stop_times.txt") + "T999,08:00:00,08:00:00,S1,0\n"))
         assertEquals(6, index.feedInfo.tripCount)
+    }
+
+    // ── 站点层级 / 路径 / 楼层 ──
+
+    @Test
+    fun `全部location_type收录_扩展字段解析`() {
+        val index = StationHierarchyFixtures.index()
+        assertEquals(9, index.feedInfo.stopCount)
+
+        val station = index.stopByRawId(io.allbus.core.model.StopId("S0"))!!
+        assertEquals(io.allbus.core.model.StopLocationType.STATION, station.locationType)
+        assertNull(station.parentStationId)
+        assertEquals(io.allbus.core.model.WheelchairAccessibility.ACCESSIBLE, station.wheelchairBoarding)
+
+        val platform = index.stopByRawId(io.allbus.core.model.StopId("S1"))!!
+        assertEquals(io.allbus.core.model.StopLocationType.STOP, platform.locationType)
+        assertEquals(io.allbus.core.model.StopId("S0"), platform.parentStationId)
+        assertEquals("A", platform.platformCode)
+        assertEquals("1001", platform.stopCode)
+        assertEquals("东侧广场", platform.description)
+        assertEquals("https://example.org/s1", platform.url)
+        assertEquals("东广场", platform.ttsName)
+        assertEquals("zone-a", platform.zoneId)
+        assertEquals("L1", platform.levelId)
+        assertEquals(io.allbus.core.model.WheelchairAccessibility.ACCESSIBLE, platform.wheelchairBoarding)
+        assertEquals(
+            io.allbus.core.model.WheelchairAccessibility.NOT_ACCESSIBLE,
+            index.stopByRawId(io.allbus.core.model.StopId("S2"))!!.wheelchairBoarding,
+        )
+
+        assertEquals(
+            io.allbus.core.model.StopLocationType.ENTRANCE,
+            index.stopByRawId(io.allbus.core.model.StopId("E1"))!!.locationType,
+        )
+        assertEquals(
+            io.allbus.core.model.StopLocationType.GENERIC_NODE,
+            index.stopByRawId(io.allbus.core.model.StopId("N1"))!!.locationType,
+        )
+        assertEquals(
+            io.allbus.core.model.StopLocationType.BOARDING_AREA,
+            index.stopByRawId(io.allbus.core.model.StopId("S5"))!!.locationType,
+        )
+    }
+
+    @Test
+    fun `parent_station未知_保留原始id回退`() {
+        val index = StationHierarchyFixtures.index()
+        val orphan = index.stopByRawId(io.allbus.core.model.StopId("P9"))!!
+        assertEquals(io.allbus.core.model.StopId("MISSING"), orphan.parentStationId)
+        val info = index.stationDetail(io.allbus.core.model.StopId("P9"))!!
+        assertEquals(io.allbus.core.model.StopId("P9"), info.station.id)
+        assertTrue(info.platforms.isEmpty())
+    }
+
+    @Test
+    fun `站点搜索_包含stop_code_车站与站台都可搜`() {
+        val index = StationHierarchyFixtures.index()
+        assertEquals("S1", index.stops("1001").single().id.raw)
+        val station = index.stops("枢纽").single()
+        assertEquals("S0", station.id.raw)
+        assertEquals(io.allbus.core.model.StopLocationType.STATION, station.locationType)
+        // 去重语义不变:同名/同编号只出现一次
+        assertEquals(1, index.stops("1001").count { it.id.raw == "S1" })
+    }
+
+    @Test
+    fun `pattern携带父站_站台码_站牌号_层级与无障碍`() {
+        val index = StationHierarchyFixtures.index()
+        val stop = index.routeDetail(io.allbus.core.model.RouteId("R1"))!!
+            .directions.first { it.id.raw == "0" }
+            .stops.first { it.stopId.raw == "S1" }
+        assertEquals(io.allbus.core.model.StopId("S0"), stop.parentStationId)
+        assertEquals("A", stop.platformCode)
+        assertEquals("1001", stop.stopCode)
+        assertEquals(io.allbus.core.model.StopLocationType.STOP, stop.locationType)
+        assertEquals(io.allbus.core.model.WheelchairAccessibility.ACCESSIBLE, stop.wheelchairBoarding)
+    }
+
+    @Test
+    fun `pathways_levels缺失_解析为空`() {
+        val index = StationHierarchyFixtures.index(parentStation = false)
+        val info = index.stationDetail(io.allbus.core.model.StopId("S1"))!!
+        assertTrue(info.pathways.isEmpty())
+        assertTrue(info.levels.isEmpty())
+        assertEquals(0, index.feedInfo.stopCount - 6) // 默认 mini 包不受层级夹具影响
     }
 }

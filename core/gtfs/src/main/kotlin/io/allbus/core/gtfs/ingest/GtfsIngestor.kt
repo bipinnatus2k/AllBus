@@ -5,6 +5,8 @@ import io.allbus.core.gtfs.index.DirectionRec
 import io.allbus.core.gtfs.index.GtfsFeedInfo
 import io.allbus.core.gtfs.index.GtfsStaticIndex
 import io.allbus.core.gtfs.index.IntList
+import io.allbus.core.gtfs.index.LevelRec
+import io.allbus.core.gtfs.index.PathwayRec
 import io.allbus.core.gtfs.index.RouteRec
 import io.allbus.core.gtfs.index.StopRec
 import io.allbus.core.gtfs.index.StringDictionary
@@ -154,8 +156,8 @@ class GtfsIngestor(private val limits: IngestLimits = IngestLimits()) {
             routeTypeByIdx[idx] = type
         }
 
-        // ── stops(location_type ∈ {空,0,4} 保留) ──
-        val stops = ArrayList<StopRec>()
+        // ── stops(location_type 0..4 全收;层级/站台/无障碍字段解析) ──
+        val stopDrafts = ArrayList<StopDraft>()
         val stopIdxByIdRef = HashMap<Int, Int>()
         parseTable(zip, files, "stops.txt")?.let { t ->
             val idC = t.col("stop_id")
@@ -163,24 +165,135 @@ class GtfsIngestor(private val limits: IngestLimits = IngestLimits()) {
             val latC = t.col("stop_lat")
             val lonC = t.col("stop_lon")
             val locC = t.col("location_type")
+            val parentC = t.col("parent_station")
+            val platformC = t.col("platform_code")
+            val codeC = t.col("stop_code")
+            val descC = t.col("stop_desc")
+            val urlC = t.col("stop_url")
+            val ttsC = t.col("tts_stop_name")
+            val zoneC = t.col("zone_id")
+            val tzC = t.col("stop_timezone")
+            val wheelchairC = t.col("wheelchair_boarding")
+            val levelC = t.col("level_id")
+            val accessC = t.col("stop_access")
             t.rows.forEach { r ->
-                val id = r.getOrNull(idC) ?: return@forEach
+                val id = r.getOrNull(idC)?.takeIf { it.isNotBlank() } ?: return@forEach
                 val loc = r.getOrNull(locC)?.toIntOrNull() ?: 0
-                if (loc != 0 && loc != 4) return@forEach
+                if (loc !in 0..4) return@forEach // GTFS 0..4 之外的 location_type 视为坏行
                 val idRef = dict.intern(id)
                 if (stopIdxByIdRef.containsKey(idRef)) return@forEach // 重复 stop_id 跳过计数
                 val name = r.getOrNull(nameC)?.takeIf { it.isNotBlank() } ?: id
                 val lat = r.getOrNull(latC)?.toDoubleOrNull()
                 val lon = r.getOrNull(lonC)?.toDoubleOrNull()
-                stops.add(
-                    StopRec(
+                val stopCode = r.getOrNull(codeC)?.takeIf { it.isNotBlank() }
+                val parentRaw = r.getOrNull(parentC)?.takeIf { it.isNotBlank() }
+                stopDrafts.add(
+                    StopDraft(
                         idRef = idRef,
                         name = name,
-                        searchKey = "${id.lowercase()} ${name.lowercase()}".trim(),
+                        searchKey = listOfNotNull(id, name, stopCode)
+                            .joinToString(" ") { it.lowercase() },
                         position = if (lat != null && lon != null) GeoPoint(lat, lon) else null,
+                        locationType = loc,
+                        parentIdRef = parentRaw?.let { dict.intern(it) } ?: -1,
+                        platformCode = r.getOrNull(platformC)?.takeIf { it.isNotBlank() },
+                        stopCode = stopCode,
+                        description = r.getOrNull(descC)?.takeIf { it.isNotBlank() },
+                        url = r.getOrNull(urlC)?.takeIf { it.isNotBlank() },
+                        ttsName = r.getOrNull(ttsC)?.takeIf { it.isNotBlank() },
+                        zoneId = r.getOrNull(zoneC)?.takeIf { it.isNotBlank() },
+                        timezone = r.getOrNull(tzC)?.takeIf { it.isNotBlank() },
+                        wheelchair = r.getOrNull(wheelchairC)?.toIntOrNull()?.coerceIn(0, 2) ?: 0,
+                        levelId = r.getOrNull(levelC)?.takeIf { it.isNotBlank() },
+                        stopAccess = r.getOrNull(accessC)?.takeIf { it.isNotBlank() },
                     ),
                 )
-                stopIdxByIdRef[idRef] = stops.size - 1
+                stopIdxByIdRef[idRef] = stopDrafts.size - 1
+            }
+        }
+        // parent_station 在全部 stops 解析后解析为父站下标;父站缺失时保留原始 id(回退展示)
+        val stops = Array(stopDrafts.size) { i ->
+            val d = stopDrafts[i]
+            StopRec(
+                idRef = d.idRef,
+                name = d.name,
+                searchKey = d.searchKey,
+                position = d.position,
+                locationType = d.locationType,
+                parentRef = if (d.parentIdRef >= 0) stopIdxByIdRef[d.parentIdRef] ?: -1 else -1,
+                parentRawRef = d.parentIdRef,
+                platformCode = d.platformCode,
+                stopCode = d.stopCode,
+                description = d.description,
+                url = d.url,
+                ttsName = d.ttsName,
+                zoneId = d.zoneId,
+                timezone = d.timezone,
+                wheelchair = d.wheelchair,
+                levelId = d.levelId,
+                stopAccess = d.stopAccess,
+            )
+        }
+
+        // ── pathways.txt / levels.txt(可缺省;坏行/空 id 跳过) ──
+        val pathways = ArrayList<PathwayRec>()
+        parseTable(zip, files, "pathways.txt")?.let { t ->
+            val idC = t.col("pathway_id")
+            val fromC = t.col("from_stop_id")
+            val toC = t.col("to_stop_id")
+            val modeC = t.col("pathway_mode")
+            val bidirC = t.col("is_bidirectional")
+            val lengthC = t.col("length")
+            val timeC = t.col("traversal_time")
+            val stairC = t.col("stair_count")
+            val slopeC = t.col("max_slope")
+            val widthC = t.col("min_width")
+            val signC = t.col("signposted_as")
+            val revSignC = t.col("reversed_signposted_as")
+            val seen = HashSet<String>()
+            t.rows.forEach { r ->
+                val id = r.getOrNull(idC)?.takeIf { it.isNotBlank() } ?: return@forEach
+                if (!seen.add(id)) return@forEach
+                val fromRaw = r.getOrNull(fromC)?.takeIf { it.isNotBlank() } ?: return@forEach
+                val toRaw = r.getOrNull(toC)?.takeIf { it.isNotBlank() } ?: return@forEach
+                val fromRef = dict.intern(fromRaw)
+                val toRef = dict.intern(toRaw)
+                pathways.add(
+                    PathwayRec(
+                        id = id,
+                        fromIdRef = fromRef,
+                        toIdRef = toRef,
+                        fromStopIdx = stopIdxByIdRef[fromRef] ?: -1,
+                        toStopIdx = stopIdxByIdRef[toRef] ?: -1,
+                        mode = r.getOrNull(modeC)?.toIntOrNull()?.takeIf { it in 1..7 } ?: 0,
+                        isBidirectional = r.getOrNull(bidirC)?.trim() == "1",
+                        lengthMeters = r.getOrNull(lengthC)?.toDoubleOrNull()?.takeIf { it >= 0 },
+                        traversalTimeSeconds = r.getOrNull(timeC)?.toIntOrNull()?.takeIf { it >= 0 },
+                        stairCount = r.getOrNull(stairC)?.toIntOrNull()?.takeIf { it >= 0 },
+                        maxSlope = r.getOrNull(slopeC)?.toDoubleOrNull(),
+                        minWidth = r.getOrNull(widthC)?.toDoubleOrNull()?.takeIf { it >= 0 },
+                        signpostedAs = r.getOrNull(signC)?.takeIf { it.isNotBlank() },
+                        reversedSignpostedAs = r.getOrNull(revSignC)?.takeIf { it.isNotBlank() },
+                    ),
+                )
+            }
+        }
+        val levels = ArrayList<LevelRec>()
+        parseTable(zip, files, "levels.txt")?.let { t ->
+            val idC = t.col("level_id")
+            val indexC = t.col("level_index")
+            val nameC = t.col("level_name")
+            val seen = HashSet<String>()
+            t.rows.forEach { r ->
+                val id = r.getOrNull(idC)?.takeIf { it.isNotBlank() } ?: return@forEach
+                if (!seen.add(id)) return@forEach
+                levels.add(
+                    LevelRec(
+                        id = id,
+                        index = r.getOrNull(indexC)?.toDoubleOrNull(),
+                        name = r.getOrNull(nameC)?.takeIf { it.isNotBlank() },
+                    ),
+                )
             }
         }
 
@@ -462,7 +575,7 @@ class GtfsIngestor(private val limits: IngestLimits = IngestLimits()) {
             }
             // 预构建 RouteDetail(与快照加载共用同一构建函数)
             detailByRoute[routeIdx] =
-                io.allbus.core.gtfs.index.buildRouteDetail(dict, routeRec, stops.toTypedArray())
+                io.allbus.core.gtfs.index.buildRouteDetail(dict, routeRec, stops)
         }
 
         // ── stop → trip 倒排 CSR ──
@@ -484,7 +597,8 @@ class GtfsIngestor(private val limits: IngestLimits = IngestLimits()) {
 
         // ── 内存守卫 ──
         val estimated = dict.estimatedBytes() +
-            (rowCount * 16L) + (routes.size * 128L) + (stops.size * 96L) + (trips.size * 64L) +
+            (rowCount * 16L) + (routes.size * 128L) + (stops.size * 160L) + (trips.size * 64L) +
+            (pathways.size * 128L) + (levels.size * 64L) +
             (invTrip.size * 8L)
         if (estimated > limits.maxIndexBytes) {
             fail("索引内存估算 ${estimated / 1024 / 1024}MB 超出上限 ${limits.maxIndexBytes / 1024 / 1024}MB;建议 include 过滤或使用桌面端 Dev Server")
@@ -513,7 +627,9 @@ class GtfsIngestor(private val limits: IngestLimits = IngestLimits()) {
             ),
             dict = dict,
             routes = routes.toTypedArray(),
-            stops = stops.toTypedArray(),
+            stops = stops,
+            pathways = pathways.toTypedArray(),
+            levels = levels.toTypedArray(),
             trips = trips.toTypedArray(),
             routeDetailByRawId = routeDetailMap,
             routeIdxByRawId = routeIdxMap,
@@ -542,6 +658,26 @@ class GtfsIngestor(private val limits: IngestLimits = IngestLimits()) {
 
 private const val FNV_OFFSET = -0x61c88647
 private const val FNV_PRIME = 16777619
+
+/** stops.txt 单行原始值;parent_station 待全表解析后再落父站下标。 */
+private class StopDraft(
+    val idRef: Int,
+    val name: String,
+    val searchKey: String,
+    val position: GeoPoint?,
+    val locationType: Int,
+    val parentIdRef: Int,
+    val platformCode: String?,
+    val stopCode: String?,
+    val description: String?,
+    val url: String?,
+    val ttsName: String?,
+    val zoneId: String?,
+    val timezone: String?,
+    val wheelchair: Int,
+    val levelId: String?,
+    val stopAccess: String?,
+)
 
 /** FNV-1a 风格哈希(rowStopF[from until to]);碰撞由 [patternEquals] 兜底。 */
 private fun patternHash(values: IntArray, from: Int, to: Int): Int {

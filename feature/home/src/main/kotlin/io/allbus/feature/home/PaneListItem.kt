@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -34,6 +36,8 @@ import io.allbus.core.data.RowRealtime
 import io.allbus.core.data.StopArrivalRow
 import io.allbus.core.designsystem.R as DesignsystemR
 import io.allbus.core.designsystem.semantic.ArrivalBadge
+import io.allbus.core.designsystem.semantic.StopBadgeSpec
+import io.allbus.core.designsystem.semantic.StopBadges
 import io.allbus.core.designsystem.theme.AllBusTheme
 import io.allbus.core.model.Arrival
 import io.allbus.core.model.Eta
@@ -203,6 +207,7 @@ fun StopCard(
     stopName: String,
     modifier: Modifier = Modifier,
     meta: String? = null,
+    badges: List<StopBadgeSpec> = emptyList(),
     onOpenStop: () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -223,8 +228,16 @@ fun StopCard(
                 Text(
                     text = stopName,
                     style = MochiTheme.textStyles.subhead.copy(fontWeight = FontWeight.SemiBold),
-                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
+                if (badges.isNotEmpty()) {
+                    StopBadges(
+                        specs = badges,
+                        modifier = Modifier.padding(start = 8.dp),
+                    )
+                }
+                Spacer(Modifier.weight(1f))
                 if (meta != null) {
                     Text(
                         text = meta,
@@ -256,12 +269,14 @@ fun NearbyStopCard(
     routes: List<StopArrivalRow>,
     showClockButton: Boolean,
     modifier: Modifier = Modifier,
+    badges: List<StopBadgeSpec> = emptyList(),
     onOpenStop: () -> Unit = {},
     onNavigateRoute: ((RouteId, String) -> Unit)? = null,
     onClickClock: ((StopArrivalRow) -> Unit)? = null,
 ) = StopCard(
     stopName = stopName,
     meta = meta,
+    badges = badges,
     onOpenStop = onOpenStop,
     modifier = modifier,
 ) {
@@ -384,6 +399,10 @@ private fun NearbyStopCardPreview() {
                     loading = false,
                     routes = emptyList(),
                     showClockButton = true,
+                    badges = listOf(
+                        io.allbus.core.designsystem.semantic.StopBadgeSpec.Platform("A"),
+                        io.allbus.core.designsystem.semantic.StopBadgeSpec.Wheelchair(accessible = true),
+                    ),
                 )
                 NearbyStopCard(
                     stopName = "科技园站",

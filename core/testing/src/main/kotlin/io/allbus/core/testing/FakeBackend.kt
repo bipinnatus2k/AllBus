@@ -20,6 +20,7 @@ import io.allbus.core.model.RouteDetail
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.RouteRealtime
 import io.allbus.core.model.RouteSummary
+import io.allbus.core.model.StationInfo
 import io.allbus.core.model.StopArrivals
 import io.allbus.core.model.StopArrivalsQuery
 import io.allbus.core.model.StopId
@@ -62,6 +63,7 @@ class FakeBackend(manifest: BackendManifest) : AbstractBackend(manifest), Covera
     var nearbyCalls = 0
     var noticesCalls = 0
     var cityDirectoryCalls = 0
+    var stationDetailCalls = 0
 
     /** 覆盖元数据:null = 不实现(按无覆盖信息处理)。可直接赋值以驱动路由测试。 */
     var coverageHandler: BackendCoverage? = null
@@ -97,6 +99,9 @@ class FakeBackend(manifest: BackendManifest) : AbstractBackend(manifest), Covera
     var noticesHandler: (Int, Int) -> TransitOutcome<Page<Notice>> = { _, _ ->
         TransitOutcome.Err(io.allbus.core.model.TransitError.Unsupported(Capability.NOTICES))
     }
+    var stationDetailHandler: (StopId) -> TransitOutcome<StationInfo> = {
+        TransitOutcome.Err(io.allbus.core.model.TransitError.Unsupported(Capability.STATION_DETAIL))
+    }
 
     override suspend fun routeCatalog(query: String?): TransitOutcome<List<RouteSummary>> =
         catalogHandler(query).also { catalogCalls++ }
@@ -118,6 +123,9 @@ class FakeBackend(manifest: BackendManifest) : AbstractBackend(manifest), Covera
 
     override suspend fun notices(cursor: Int, pageSize: Int): TransitOutcome<Page<Notice>> =
         noticesHandler(cursor, pageSize).also { noticesCalls++ }
+
+    override suspend fun stationDetail(stopId: StopId): TransitOutcome<StationInfo> =
+        stationDetailHandler(stopId).also { stationDetailCalls++ }
 }
 
 /**

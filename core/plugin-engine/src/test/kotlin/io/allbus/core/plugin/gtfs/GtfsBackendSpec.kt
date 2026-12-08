@@ -10,6 +10,7 @@ import io.allbus.core.gtfs.dataset.FeedRequest
 import io.allbus.core.gtfs.dataset.FeedResponse
 import io.allbus.core.gtfs.dataset.GtfsFeedFetcher
 import io.allbus.core.gtfs.ingest.SnapshotZip
+import io.allbus.core.gtfs.ingest.StationHierarchyFixtures
 import io.allbus.core.model.Capability
 import io.allbus.core.model.DirectionId
 import io.allbus.core.model.RouteId
@@ -149,6 +150,31 @@ class GtfsBackendSpec {
         // rtFeedBytes 只有 trip_update,无 vehicle_position → 线路实时 Ok 空(合并 feed 里 VP 缺)
         assertTrue(backend.routeRealtime(RouteId("R1"), DirectionId("0")).getOrNull()?.vehicles?.isEmpty() == true)
         assertEquals(0, backend.notices(0, 20).getOrNull()!!.items.size) // 无 alert 实体 → Ok 空页
+
+        scope.cancel()
+        (backend as AutoCloseable).close()
+    }
+
+    @Test
+    fun `stationDetail_层级站点_平台路径楼层`() = runTest {
+        val fetcher = FakeFetcher().apply {
+            scripts["https://feed.example/gtfs.zip"] =
+                { FeedResponse(200, null, null, StationHierarchyFixtures.bytes()) }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val factory = GtfsBackendFactory(fetcher, { tempDir() }, scope, MutableClock())
+        val backend = factory.create(manifest(gtfsJson), io.allbus.core.backend.ProviderConfig(), null).getOrNull()!!
+        awaitPrep(backend as PreparationReporter)
+
+        // 站台 → 父车站;平台/出入口/路径/楼层全部可见
+        val info = backend.stationDetail(StopId("S2")).getOrNull()!!
+        assertEquals("S0", info.station.id.raw)
+        assertEquals(listOf("S1", "S2", "S3", "S4"), info.platforms.map { it.id.raw })
+        assertEquals(listOf("E1"), info.entrances.map { it.id.raw })
+        assertEquals(3, info.pathways.size)
+        assertEquals(listOf("L0", "L1", "L2"), info.levels.map { it.id })
+        // 未知站点 → Empty(与 routeDetail 同语义)
+        assertTrue(backend.stationDetail(StopId("NOPE")).errorOrNull() is TransitError.Empty)
 
         scope.cancel()
         (backend as AutoCloseable).close()

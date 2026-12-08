@@ -92,6 +92,7 @@ private object BusLineMetrics {
     val markerArrowSize = 11.dp
     val metroIconSize = 16.dp
     val numberFontSize = 12.sp
+    val platformFontSize = 9.sp
     val nameFont = 18.sp
     val nameFontSelected = 20.sp
     val nameFontMin = 9.sp
@@ -350,6 +351,15 @@ private fun StationColumn(
             selected = selected,
             color = if (selected) accent else contentColor,
         )
+        // 站台码(GTFS platform_code):有值才出现;窄列单行小字,不改变站名竖排布局
+        stop.platformCode?.takeIf { it.isNotBlank() }?.let { code ->
+            BasicText(
+                text = code,
+                style = TextStyle(fontSize = BusLineMetrics.platformFontSize, color = mutedColor),
+                maxLines = 1,
+                modifier = Modifier.testTag("route/timeline/platform"),
+            )
+        }
         if (railway) {
             MochiIonicon(
                 name = "train",
@@ -557,7 +567,7 @@ private fun previewDirection(): RouteDirection = RouteDirection(
     stops = listOf(
         StopOnRoute(StopId("s1"), "客运站", 0),
         StopOnRoute(StopId("s2"), "人民广场", 1),
-        StopOnRoute(StopId("s3"), "行政中心", 2),
+        StopOnRoute(StopId("s3"), "行政中心", 2, platformCode = "A"),
         StopOnRoute(StopId("s4"), "中心医院", 3),
         StopOnRoute(StopId("s5"), "科技园区", 4),
     ),

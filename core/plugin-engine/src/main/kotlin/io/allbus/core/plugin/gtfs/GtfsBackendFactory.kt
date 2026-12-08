@@ -168,6 +168,12 @@ internal class GtfsBackend(
     ): TransitOutcome<List<io.allbus.core.model.StopSummary>> =
         requireStatic().map { it.nearby(center, limit) }
 
+    /** 站点层级/站台/站内路径:未知站点 → Empty(与 routeDetail 同语义)。 */
+    override suspend fun stationDetail(stopId: io.allbus.core.model.StopId): TransitOutcome<io.allbus.core.model.StationInfo> =
+        requireStatic().flatMap { idx ->
+            idx.stationDetail(stopId)?.let { TransitOutcome.Ok(it) } ?: TransitOutcome.Err(TransitError.Empty)
+        }
+
     override suspend fun routeRealtime(
         routeId: io.allbus.core.model.RouteId,
         directionId: io.allbus.core.model.DirectionId,

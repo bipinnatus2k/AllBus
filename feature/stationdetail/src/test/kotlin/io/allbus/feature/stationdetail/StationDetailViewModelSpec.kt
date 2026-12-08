@@ -19,6 +19,7 @@ import io.allbus.core.model.Realtime
 import io.allbus.core.model.RouteArrivals
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.RouteSummary
+import io.allbus.core.model.StationInfo
 import io.allbus.core.model.StopArrivals
 import io.allbus.core.model.StopId
 import io.allbus.core.model.StopSummary
@@ -138,6 +139,70 @@ class StationDetailViewModelSpec {
                 vm.refresh()
                 awaitUntil { fake.arrivalsCalls > before }
                 assertTrue(fake.arrivalsCalls > before)
+                cancelAndIgnoreRemainingEvents()
+            }
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun `stationDetail非阻塞加载_到站先可用`() = runTest(dispatcher) {
+        val fake = FakeBackend(
+            fakeManifest(capabilities = setOf(Capability.STOP_ARRIVALS, Capability.STATION_DETAIL))
+                .copy(pollHintSeconds = mapOf(Capability.STOP_ARRIVALS to 60)),
+        )
+        fake.arrivalsHandler = { stopId, _, _ -> TransitOutcome.Ok(arrivals(stopId)) }
+        fake.stationDetailHandler = { stopId ->
+            TransitOutcome.Ok(
+                StationInfo(
+                    station = StopSummary(stopId, "中心站", locationType = io.allbus.core.model.StopLocationType.STATION),
+                    platforms = listOf(StopSummary(StopId("p1"), "1站台", platformCode = "A")),
+                ),
+            )
+        }
+        val vm = StationDetailViewModel(
+            transit = client(fake),
+            favorites = FavoriteRepository(FakeFavoriteDao()),
+            stopId = StopId("s1"),
+            routeId = null,
+        )
+
+        try {
+            vm.state.test {
+                val loaded = awaitUntil { it.arrivals is Realtime.Ready && it.station != null }
+                val ready = loaded.arrivals as Realtime.Ready<StopArrivals>
+                assertEquals("s1", ready.data.stop.id.raw)
+                assertEquals("中心站", loaded.station!!.station.name)
+                assertEquals("A", loaded.station!!.platforms.single().platformCode)
+                assertEquals(1, fake.stationDetailCalls)
+                cancelAndIgnoreRemainingEvents()
+            }
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun `stationDetail失败_到站仍可用且无站内区块`() = runTest(dispatcher) {
+        val fake = FakeBackend(
+            fakeManifest(capabilities = setOf(Capability.STOP_ARRIVALS, Capability.STATION_DETAIL))
+                .copy(pollHintSeconds = mapOf(Capability.STOP_ARRIVALS to 60)),
+        )
+        fake.arrivalsHandler = { stopId, _, _ -> TransitOutcome.Ok(arrivals(stopId)) }
+        fake.stationDetailHandler = { TransitOutcome.Err(io.allbus.core.model.TransitError.Empty) }
+        val vm = StationDetailViewModel(
+            transit = client(fake),
+            favorites = FavoriteRepository(FakeFavoriteDao()),
+            stopId = StopId("s1"),
+            routeId = null,
+        )
+
+        try {
+            vm.state.test {
+                val loaded = awaitUntil { it.arrivals is Realtime.Ready }
+                assertEquals(null, loaded.station)
+                assertTrue((loaded.arrivals as Realtime.Ready<StopArrivals>).data.routes.isNotEmpty())
                 cancelAndIgnoreRemainingEvents()
             }
         } finally {
