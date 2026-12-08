@@ -1,6 +1,7 @@
 package io.allbus.core.plugin.gtfs
 
 import io.allbus.core.backend.BackendManifest
+import io.allbus.core.gtfs.fare.FareTables
 import io.allbus.core.model.Capability
 import io.allbus.core.model.TransitError
 import io.allbus.core.model.TransitOutcome
@@ -48,6 +49,17 @@ class GtfsSpec private constructor(
             TransitOutcome.Ok(ofInner(manifest))
         } catch (e: SpecFailure) {
             TransitOutcome.Err(TransitError.Parse(e.detail))
+        }
+
+        /**
+         * 票价能力只能在摄入后派生(manifest 无法预知 zip 内容):
+         * 任一票价文件存在 → FARE_INFO;v2 产品/leg 规则或 v1 票价存在 → FARE_QUOTE。
+         * 由 GtfsBackend 在静态索引就绪时并入 manifest.capabilities。
+         */
+        fun fareCapabilities(tables: FareTables?): Set<Capability> = buildSet {
+            if (tables == null) return@buildSet
+            if (tables.hasAnyFareFile || tables.hasV1 || tables.hasV2) add(Capability.FARE_INFO)
+            if (tables.hasV2 || tables.hasV1) add(Capability.FARE_QUOTE)
         }
 
         private class SpecFailure(val detail: String) : RuntimeException(detail)

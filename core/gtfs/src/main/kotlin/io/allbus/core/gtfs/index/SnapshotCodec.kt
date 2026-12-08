@@ -1,6 +1,22 @@
 package io.allbus.core.gtfs.index
 
+import io.allbus.core.gtfs.fare.AreaRow
+import io.allbus.core.gtfs.fare.FareAttribute
+import io.allbus.core.gtfs.fare.FareLegJoinRuleRow
+import io.allbus.core.gtfs.fare.FareLegRuleRow
+import io.allbus.core.gtfs.fare.FareMediaRow
+import io.allbus.core.gtfs.fare.FareProductRow
+import io.allbus.core.gtfs.fare.FareRule
+import io.allbus.core.gtfs.fare.FareTables
+import io.allbus.core.gtfs.fare.FareTransferRuleRow
+import io.allbus.core.gtfs.fare.NetworkRow
+import io.allbus.core.gtfs.fare.RiderCategoryRow
+import io.allbus.core.gtfs.fare.RouteNetworkRow
+import io.allbus.core.gtfs.fare.StopAreaRow
+import io.allbus.core.gtfs.fare.TimeframeRow
 import io.allbus.core.gtfs.time.ServiceCalendar
+import io.allbus.core.model.FareInfo
+import io.allbus.core.model.FarePaymentMethod
 import java.io.DataInput
 import java.io.DataOutput
 
@@ -13,7 +29,7 @@ import java.io.DataOutput
 internal object SnapshotCodec {
 
     private const val MAGIC = 0x4147534E // "AGSN"
-    private const val VERSION = 2 // v2:stop 层级字段 + pathways/levels(旧快照拒收 → 从 zip 重摄入)
+private const val VERSION = 3 // v3:stop 层级/pathways/levels + 票价表/FareInfo(旧快照拒收 → 从 zip 重摄入)
     private const val HEADER_PAYLOAD_OFFSET = 8L // magic + version
     private const val WRITE_BUFFER_BYTES = 64 * 1024
     private const val MAX_SNAPSHOT_BYTES = 256 * 1024 * 1024
@@ -71,7 +87,7 @@ internal object SnapshotCodec {
         out.writeInt(index.feedInfo.stopCount)
         out.writeInt(index.feedInfo.tripCount)
 
-        // routes + directions(含众数 pattern stopIdx 序列)
+        // routes + directions(含众数 pattern stopIdx 序列 + v1 票价摘要)
         out.writeInt(index.routes.size)
         for (r in index.routes) {
             out.writeInt(r.idRef)
@@ -79,12 +95,14 @@ internal object SnapshotCodec {
             out.writeBoolean(r.longName != null)
             r.longName?.let { out.writeUTF(it) }
             out.writeUTF(r.searchKey)
+            writeFareInfo(out, r.fareInfo)
             out.writeInt(r.directions.size)
             for (d in r.directions) {
                 out.writeUTF(d.label)
                 out.writeUTF(d.name)
                 out.writeInt(d.firstSec)
                 out.writeInt(d.lastSec)
+                writeFareInfo(out, d.fareInfo)
                 out.writeInt(d.modalStops.size)
                 for (s in d.modalStops) out.writeInt(s)
             }
@@ -150,6 +168,7 @@ internal object SnapshotCodec {
         writeIntArray(out, index.invOffsets)
         writeIntArray(out, index.invTrip)
         writeIntArray(out, index.invPos)
+        writeFareTables(out, index.fareTables)
     }
 
     /** stops 段(v2:层级/站台/无障碍字段;可空字符串空串 = null)。 */
@@ -218,14 +237,15 @@ internal object SnapshotCodec {
             val name = inner.readUTF()
             val longName = if (inner.readBoolean()) inner.readUTF() else null
             val searchKey = inner.readUTF()
-            val rec = RouteRec(idRef, name, longName, searchKey)
+            val rec = RouteRec(idRef, name, longName, searchKey, readFareInfo(inner))
             repeat(inner.readInt()) {
                 val label = inner.readUTF()
                 val dirName = inner.readUTF()
                 val firstSec = inner.readInt()
                 val lastSec = inner.readInt()
+                val fareInfo = readFareInfo(inner)
                 val stops = IntArray(inner.readInt()) { inner.readInt() }
-                rec.directions.add(DirectionRec(label, dirName, stops, firstSec, lastSec))
+                rec.directions.add(DirectionRec(label, dirName, stops, firstSec, lastSec, fareInfo))
             }
             rec
         }
@@ -319,6 +339,7 @@ internal object SnapshotCodec {
         val invOffsets = readIntArray(inner)
         val invTrip = readIntArray(inner)
         val invPos = readIntArray(inner)
+        val fareTables = readFareTables(inner)
 
         // 重建视图映射
         val detailByRawId = HashMap<String, io.allbus.core.model.RouteDetail>(routes.size)
@@ -354,6 +375,7 @@ internal object SnapshotCodec {
             invOffsets = invOffsets,
             invTrip = invTrip,
             invPos = invPos,
+            fareTables = fareTables,
         )
     }
 
@@ -377,6 +399,285 @@ internal object SnapshotCodec {
     }
 
     private fun readOptInt(src: DataInput): Int? = if (src.readBoolean()) src.readInt() else null
+    private fun writeNullableString(out: DataOutput, value: String?) {
+        out.writeBoolean(value != null)
+        value?.let { out.writeUTF(it) }
+    }
+
+    private fun readNullableString(src: DataInput): String? = if (src.readBoolean()) src.readUTF() else null
+
+    private fun writeNullableInt(out: DataOutput, value: Int?) {
+        out.writeBoolean(value != null)
+        value?.let { out.writeInt(it) }
+    }
+
+    private fun readNullableInt(src: DataInput): Int? = if (src.readBoolean()) src.readInt() else null
+
+    private fun writeFareInfo(out: DataOutput, info: FareInfo?) {
+        out.writeBoolean(info != null)
+        if (info == null) return
+        writeNullableString(out, info.productName)
+        out.writeBoolean(info.amount != null)
+        info.amount?.let { out.writeDouble(it) }
+        writeNullableString(out, info.amountText)
+        writeNullableString(out, info.currency)
+        writeNullableString(out, info.description)
+        out.writeBoolean(info.paymentMethod != null)
+        info.paymentMethod?.let { out.writeUTF(it.name) }
+        writeNullableInt(out, info.transfers)
+        writeNullableInt(out, info.transferDurationMinutes)
+        writeNullableString(out, info.riderCategory)
+        writeNullableString(out, info.media)
+    }
+
+    private fun readFareInfo(src: DataInput): FareInfo? {
+        if (!src.readBoolean()) return null
+        val productName = readNullableString(src)
+        val amount = if (src.readBoolean()) src.readDouble() else null
+        val amountText = readNullableString(src)
+        val currency = readNullableString(src)
+        val description = readNullableString(src)
+        val paymentMethod = if (src.readBoolean()) {
+            when (val name = src.readUTF()) {
+                FarePaymentMethod.ON_BOARD.name -> FarePaymentMethod.ON_BOARD
+                FarePaymentMethod.BEFORE_BOARDING.name -> FarePaymentMethod.BEFORE_BOARDING
+                FarePaymentMethod.UNKNOWN.name -> FarePaymentMethod.UNKNOWN
+                else -> null
+            }
+        } else {
+            null
+        }
+        return FareInfo(
+            productName = productName,
+            amount = amount,
+            amountText = amountText,
+            currency = currency,
+            description = description,
+            paymentMethod = paymentMethod,
+            transfers = readNullableInt(src),
+            transferDurationMinutes = readNullableInt(src),
+            riderCategory = readNullableString(src),
+            media = readNullableString(src),
+        )
+    }
+
+    @Suppress("LongMethod") // 与 readFareTables 逐字段镜像
+    private fun writeFareTables(out: DataOutput, tables: FareTables?) {
+        out.writeBoolean(tables != null)
+        if (tables == null) return
+        // v1
+        out.writeInt(tables.v1Attributes.size)
+        for (a in tables.v1Attributes) {
+            out.writeUTF(a.fareId)
+            writeNullableString(out, a.priceText)
+            out.writeBoolean(a.price != null)
+            a.price?.let { out.writeDouble(it) }
+            writeNullableString(out, a.currency)
+            writeNullableInt(out, a.paymentMethod)
+            writeNullableInt(out, a.transfers)
+            writeNullableString(out, a.agencyId)
+            writeNullableInt(out, a.transferDurationSeconds)
+        }
+        out.writeInt(tables.v1Rules.size)
+        for (r in tables.v1Rules) {
+            out.writeUTF(r.fareId)
+            writeNullableString(out, r.routeId)
+            writeNullableString(out, r.originId)
+            writeNullableString(out, r.destinationId)
+            writeNullableString(out, r.containsId)
+        }
+        // v2
+        out.writeInt(tables.media.size)
+        for (m in tables.media) {
+            out.writeUTF(m.id)
+            writeNullableString(out, m.name)
+            writeNullableInt(out, m.type)
+        }
+        out.writeInt(tables.products.size)
+        for (p in tables.products) {
+            out.writeUTF(p.id)
+            writeNullableString(out, p.name)
+            writeNullableString(out, p.riderCategoryId)
+            writeNullableString(out, p.mediaId)
+            writeNullableString(out, p.amountText)
+            out.writeBoolean(p.amount != null)
+            p.amount?.let { out.writeDouble(it) }
+            writeNullableString(out, p.currency)
+        }
+        out.writeInt(tables.legRules.size)
+        for (r in tables.legRules) {
+            writeNullableString(out, r.legGroupId)
+            writeNullableString(out, r.networkId)
+            writeNullableString(out, r.fromAreaId)
+            writeNullableString(out, r.toAreaId)
+            writeNullableString(out, r.fromTimeframeGroupId)
+            writeNullableString(out, r.toTimeframeGroupId)
+            out.writeUTF(r.fareProductId)
+            writeNullableInt(out, r.rulePriority)
+        }
+        out.writeInt(tables.transferRules.size)
+        for (r in tables.transferRules) {
+            writeNullableString(out, r.fromLegGroupId)
+            writeNullableString(out, r.toLegGroupId)
+            writeNullableInt(out, r.transferCount)
+            writeNullableInt(out, r.durationLimitSeconds)
+            writeNullableInt(out, r.durationLimitType)
+            writeNullableInt(out, r.fareTransferType)
+            writeNullableString(out, r.fareProductId)
+        }
+        out.writeInt(tables.legJoinRules.size)
+        for (r in tables.legJoinRules) {
+            writeNullableString(out, r.fromNetworkId)
+            writeNullableString(out, r.toNetworkId)
+            writeNullableString(out, r.fromStopId)
+            writeNullableString(out, r.toStopId)
+        }
+        out.writeInt(tables.areas.size)
+        for (a in tables.areas) {
+            out.writeUTF(a.id)
+            writeNullableString(out, a.name)
+        }
+        out.writeInt(tables.stopAreas.size)
+        for (s in tables.stopAreas) {
+            out.writeUTF(s.areaId)
+            out.writeUTF(s.stopId)
+        }
+        out.writeInt(tables.networks.size)
+        for (n in tables.networks) {
+            out.writeUTF(n.id)
+            writeNullableString(out, n.name)
+        }
+        out.writeInt(tables.routeNetworks.size)
+        for (r in tables.routeNetworks) {
+            out.writeUTF(r.networkId)
+            out.writeUTF(r.routeId)
+        }
+        out.writeInt(tables.riderCategories.size)
+        for (r in tables.riderCategories) {
+            out.writeUTF(r.id)
+            writeNullableString(out, r.name)
+            out.writeBoolean(r.isDefault != null)
+            r.isDefault?.let { out.writeBoolean(it) }
+            writeNullableString(out, r.eligibilityUrl)
+        }
+        out.writeInt(tables.timeframes.size)
+        for (t in tables.timeframes) {
+            out.writeUTF(t.groupId)
+            writeNullableInt(out, t.startSeconds)
+            writeNullableInt(out, t.endSeconds)
+            writeNullableString(out, t.serviceId)
+        }
+        out.writeInt(tables.presentFiles.size)
+        for (name in tables.presentFiles) out.writeUTF(name)
+    }
+
+    @Suppress("LongMethod") // 与 writeFareTables 逐字段镜像
+    private fun readFareTables(src: DataInput): FareTables? {
+        if (!src.readBoolean()) return null
+        val v1Attributes = List(src.readInt()) {
+            FareAttribute(
+                fareId = src.readUTF(),
+                priceText = readNullableString(src),
+                price = if (src.readBoolean()) src.readDouble() else null,
+                currency = readNullableString(src),
+                paymentMethod = readNullableInt(src),
+                transfers = readNullableInt(src),
+                agencyId = readNullableString(src),
+                transferDurationSeconds = readNullableInt(src),
+            )
+        }
+        val v1Rules = List(src.readInt()) {
+            FareRule(
+                fareId = src.readUTF(),
+                routeId = readNullableString(src),
+                originId = readNullableString(src),
+                destinationId = readNullableString(src),
+                containsId = readNullableString(src),
+            )
+        }
+        val media = List(src.readInt()) {
+            FareMediaRow(src.readUTF(), readNullableString(src), readNullableInt(src))
+        }
+        val products = List(src.readInt()) {
+            FareProductRow(
+                id = src.readUTF(),
+                name = readNullableString(src),
+                riderCategoryId = readNullableString(src),
+                mediaId = readNullableString(src),
+                amountText = readNullableString(src),
+                amount = if (src.readBoolean()) src.readDouble() else null,
+                currency = readNullableString(src),
+            )
+        }
+        val legRules = List(src.readInt()) {
+            FareLegRuleRow(
+                legGroupId = readNullableString(src),
+                networkId = readNullableString(src),
+                fromAreaId = readNullableString(src),
+                toAreaId = readNullableString(src),
+                fromTimeframeGroupId = readNullableString(src),
+                toTimeframeGroupId = readNullableString(src),
+                fareProductId = src.readUTF(),
+                rulePriority = readNullableInt(src),
+            )
+        }
+        val transferRules = List(src.readInt()) {
+            FareTransferRuleRow(
+                fromLegGroupId = readNullableString(src),
+                toLegGroupId = readNullableString(src),
+                transferCount = readNullableInt(src),
+                durationLimitSeconds = readNullableInt(src),
+                durationLimitType = readNullableInt(src),
+                fareTransferType = readNullableInt(src),
+                fareProductId = readNullableString(src),
+            )
+        }
+        val legJoinRules = List(src.readInt()) {
+            FareLegJoinRuleRow(
+                fromNetworkId = readNullableString(src),
+                toNetworkId = readNullableString(src),
+                fromStopId = readNullableString(src),
+                toStopId = readNullableString(src),
+            )
+        }
+        val areas = List(src.readInt()) { AreaRow(src.readUTF(), readNullableString(src)) }
+        val stopAreas = List(src.readInt()) { StopAreaRow(src.readUTF(), src.readUTF()) }
+        val networks = List(src.readInt()) { NetworkRow(src.readUTF(), readNullableString(src)) }
+        val routeNetworks = List(src.readInt()) { RouteNetworkRow(src.readUTF(), src.readUTF()) }
+        val riderCategories = List(src.readInt()) {
+            RiderCategoryRow(
+                id = src.readUTF(),
+                name = readNullableString(src),
+                isDefault = if (src.readBoolean()) src.readBoolean() else null,
+                eligibilityUrl = readNullableString(src),
+            )
+        }
+        val timeframes = List(src.readInt()) {
+            TimeframeRow(
+                groupId = src.readUTF(),
+                startSeconds = readNullableInt(src),
+                endSeconds = readNullableInt(src),
+                serviceId = readNullableString(src),
+            )
+        }
+        val presentFiles = List(src.readInt()) { src.readUTF() }.toSet()
+        return FareTables(
+            v1Attributes = v1Attributes,
+            v1Rules = v1Rules,
+            media = media,
+            products = products,
+            legRules = legRules,
+            transferRules = transferRules,
+            legJoinRules = legJoinRules,
+            areas = areas,
+            stopAreas = stopAreas,
+            networks = networks,
+            routeNetworks = routeNetworks,
+            riderCategories = riderCategories,
+            timeframes = timeframes,
+            presentFiles = presentFiles,
+        )
+    }
 
     private fun writeIntArray(out: DataOutput, arr: IntArray) {
         out.writeInt(arr.size)

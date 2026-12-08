@@ -18,6 +18,24 @@
     <string name="route_stop_count">%1$d 站</string>
     <string name="route_platform_code">站台 %1$s</string>
 
+    <!-- 票价详情(GTFS Fares v1/v2;无数据时整区不渲染) -->
+    <string name="route_fare_detail_title">票价明细</string>
+    <string name="route_fare_payment">支付方式</string>
+    <string name="route_fare_transfers">换乘</string>
+    <string name="route_fare_transfer_window">换乘时限</string>
+    <string name="route_fare_rider_category">票种</string>
+    <string name="route_fare_media">介质</string>
+    <string name="route_fare_quote">起终点票价</string>
+    <string name="route_fare_products">票价产品</string>
+    <string name="route_fare_payment_on_board">上车购票</string>
+    <string name="route_fare_payment_before_boarding">上车前购票</string>
+    <string name="route_fare_transfers_zero">不可换乘</string>
+    <string name="route_fare_transfers_one">可免费换乘 1 次</string>
+    <string name="route_fare_transfers_many">可免费换乘 %1$d 次</string>
+    <string name="route_fare_transfer_window_value">%1$d 分钟内换乘有效</string>
+    <string name="route_fare_rider_category_chip">票种 %1$s</string>
+    <string name="route_fare_media_chip">介质 %1$s</string>
+
     <!-- 选中站到站预报卡(FocusCard) -->
     <string name="route_eta_minutes_unit">分</string>
     <string name="route_wait_bus">等待发车</string>

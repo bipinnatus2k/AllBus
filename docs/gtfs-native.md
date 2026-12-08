@@ -305,7 +305,7 @@ class GtfsQueryEngine(
 - 站点收录 `location_type ∈ {0, 空, 4}` 且出现在某 pattern；stop→(pattern,pos) 倒排 `IntArray`（MBTA 约 28MB，计入预算）。
 - firstBus/lastBus = 众数 pattern 首站 min/max 服务日秒，≥24h 归一 "HH:mm"；frequencies.txt 打标近似。
 - 守卫：坏行跳过计数、单文件跳过率超阈值 → Parse；跨机构重复 route_id → Parse；无 trip 线路剔除；zip 条目解压尺寸上限（防 zip bomb）。
-- **性能定案（§17 P0，ingest 内部表示）**：字典驻留 + UTF-8 字节竞技场（id/名称单份存储、引用全 Int）；字节级 CSV 切列（ASCII 快路径、不逐行建 String、stop_times 五列剪枝）；文件级跳过（shapes/transfers/fares 整个不解析）+ `include.routeTypes` 过滤下推到 trips/stop_times 解析期；服务日 bitset（每 service_id 有效期预计算 + 例外并入，`operates(date)` O(1)）；routes/stops 小写搜索键 ingest 时预计算。
+- **性能定案（§17 P0，ingest 内部表示）**：字典驻留 + UTF-8 字节竞技场（id/名称单份存储、引用全 Int）；字节级 CSV 切列（ASCII 快路径、不逐行建 String、stop_times 五列剪枝）；文件级跳过（shapes/transfers 整个不解析）+ `include.routeTypes` 过滤下推到 trips/stop_times 解析期；**票价表（Fares v1/v2 共 13 张，均为可选小表）单独解析并挂到索引**（v1 → `RouteDirection.fareInfo`/旧 `fare` 字符串；v2 → `FareEngine` 起终点试算）；服务日 bitset（每 service_id 有效期预计算 + 例外并入，`operates(date)` O(1)）；routes/stops 小写搜索键 ingest 时预计算。
 - **规模预算（优化后）**：中等城市（5–50MB zip）索引 3–15MB、摄入 **2–6s**；MBTA 级索引 25–40MB（`include.routeTypes=[3]` 下推后处理量约减半）、摄入 **8–20s**（一次性）；快照冷启动 **<1s**（内存映像加载，磁盘读取为主）；超 150MB → 确定性 Parse（detail 说明哪张表超了并建议 include 过滤）。RT 单 feed 解码 <300ms、瞬时内存 ≤3× feed 字节。条件触发优化与触发条款见 §17。
 
 ### 7.2 RT→领域映射（含错误矩阵）
@@ -527,7 +527,7 @@ allbus.gtfsAuth({
 |---|---|---|---|---|
 | L1 | 字典驻留 + UTF-8 字节竞技场 | 全部 id/名称单份 UTF-8 存于单个大 `ByteArray`（arena+offset），引用一律 `Int`；行解析字节→字典 Int，不 materialize String；stop_id 数百万次重复 → Int 索引 | 字符串开销 −60–70%，比较走 Int | CGTFS（C 纯内存索引）、MOTIS（low memory 大时刻表） |
 | L2 | 字节级 CSV + 列剪枝 | inflate 后字节上直接切字段（ASCII 快路径）；stop_times 只读 trip_id/stop_id/stop_sequence/arrival_time/departure_time 五列，其余列跳边界 | 解析吞吐 3–10× | just_gtfs（C++ fast reading） |
-| L3 | 文件级跳过 + 过滤下推 | `shapes.txt`（常为第二大文件，域模型无坐标）/transfers/fares 整个不解析；`include.routeTypes` 下推到解析期——ZipFile 按依赖序先解析 routes→trips→stops 小表建过滤集，stop_times 解析时按 trip 字典直接跳行 | MBTA bus-only 处理量约减半；比摄入后过滤强一个量级 | gtfstidy/partridge 的按需读取取向 |
+| L3 | 文件级跳过 + 过滤下推 | `shapes.txt`（常为第二大文件，域模型无坐标）/transfers 整个不解析；`include.routeTypes` 下推到解析期——ZipFile 按依赖序先解析 routes→trips→stops 小表建过滤集，stop_times 解析时按 trip 字典直接跳行；票价表虽解析但都是小表，不进入 stop_times 热路径 | MBTA bus-only 处理量约减半；比摄入后过滤强一个量级 | gtfstidy/partridge 的按需读取取向 |
 | L4 | 快照 = 内存映像（format-first） | 磁盘格式扁平分节：`[header][字典 arena][routes][trips][patterns][按 trip 分段 stop_times][日历 bitset][预构建 detail]`；加载 = 整读 `ByteArray` + 视图化，不做对象图反序列化 | 冷启动 2–4s → <1s（瓶颈变磁盘读取） | CGTFS 存储布局、MOTIS 二进制时刻表 |
 | L5 | 服务日 bitset | 每 `service_id` ingest 时预计算有效期内每日 bitset（一年 ≈ 6 long/service）+ calendar_dates 例外并入；`operates(date)` 由周掩码+例外惰性判定变 O(1) 位与 | 时刻表回退每轮询必碰，查询 O(1) | RRRR/RAPTOR 生态标准技巧 |
 | L8 | 按 PollKey 取 feed | RT Store 按当前查询需求拉：`stopArrivals`→仅 TU、`routeRealtime`→仅 VP、`notices`→仅 Alerts、`kind: all` 合并 feed 恒拉 | 站点页网络减半；后台提醒只拉 TU（电量） | OneBusAway 实际负载形态 |

@@ -20,6 +20,8 @@ import io.allbus.core.model.BusOnRoute
 import io.allbus.core.model.Capability
 import io.allbus.core.model.DirectionId
 import io.allbus.core.model.Eta
+import io.allbus.core.model.FareQuery
+import io.allbus.core.model.FareQuote
 import io.allbus.core.model.Realtime
 import io.allbus.core.model.RouteArrivals
 import io.allbus.core.model.RouteDetail
@@ -109,6 +111,44 @@ class RouteDetailViewModelSpec {
                 // 旧方向轮询已被 flatMapLatest 取消,不再增长
                 assertEquals(oldDirectionCalls, calls.getOrDefault("0", 0))
                 assertTrue(calls.getOrDefault("1", 0) >= 1)
+                cancelAndIgnoreRemainingEvents()
+            }
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun `fare quote loads for first to last stop and reloads on direction switch`() = runTest(dispatcher) {
+        val fake = FakeBackend(
+            fakeManifest(capabilities = setOf(Capability.ROUTE_DETAIL, Capability.FARE_QUOTE)),
+        )
+        fake.detailHandler = { TransitOutcome.Ok(detail()) }
+        val queries = mutableListOf<FareQuery>()
+        fake.fareQuoteHandler = { q ->
+            queries += q
+            TransitOutcome.Ok(FareQuote(amount = 2.0, amountText = "2.00", currency = "CNY"))
+        }
+        val vm = RouteDetailViewModel(
+            transit = client(fake),
+            history = HistoryRepository(FakeSearchHistoryDao(), FakeBrowseHistoryDao()),
+            favorites = FavoriteRepository(FakeFavoriteDao()),
+            routeId = RouteId("1"),
+        )
+
+        try {
+            vm.state.test {
+                val loaded = awaitUntil { it.fareQuote != null }
+                assertEquals(2.0, loaded.fareQuote!!.amount!!, 0.0001)
+                assertEquals("s1", queries.single().fromStopId.raw)
+                assertEquals("s2", queries.single().toStopId.raw)
+                assertEquals("0", queries.single().directionId?.raw)
+
+                vm.switchDirection(DirectionId("1"))
+                awaitUntil { it.directionId?.raw == "1" && queries.size >= 2 }
+                assertEquals("s2", queries[1].fromStopId.raw)
+                assertEquals("s1", queries[1].toStopId.raw)
+                assertEquals("1", queries[1].directionId?.raw)
                 cancelAndIgnoreRemainingEvents()
             }
         } finally {

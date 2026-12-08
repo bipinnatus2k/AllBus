@@ -61,7 +61,7 @@ interface TransitBackend {
  * 默认全部返回 Unsupported。fake/插件包装/原生后端只覆写 manifest 已声明的能力;
  * 「说谎的 manifest」是唯一能触达默认实现的方式,构成 Unsupported 兜底(docs/architecture.md §4)。
  */
-abstract class AbstractBackend(final override val manifest: BackendManifest) : TransitBackend {
+abstract class AbstractBackend(open override val manifest: BackendManifest) : TransitBackend {
     override suspend fun routeCatalog(query: String?): TransitOutcome<List<RouteSummary>> =
         unsupported(Capability.ROUTE_CATALOG)
 

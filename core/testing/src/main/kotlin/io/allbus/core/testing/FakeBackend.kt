@@ -13,6 +13,8 @@ import io.allbus.core.backend.StopArrivalsStreaming
 import io.allbus.core.model.Capability
 import io.allbus.core.model.CityInfo
 import io.allbus.core.model.DirectionId
+import io.allbus.core.model.FareQuery
+import io.allbus.core.model.FareQuote
 import io.allbus.core.model.GeoPoint
 import io.allbus.core.model.Notice
 import io.allbus.core.model.Page
@@ -64,6 +66,7 @@ class FakeBackend(manifest: BackendManifest) : AbstractBackend(manifest), Covera
     var noticesCalls = 0
     var cityDirectoryCalls = 0
     var stationDetailCalls = 0
+    var fareQuoteCalls = 0
 
     /** 覆盖元数据:null = 不实现(按无覆盖信息处理)。可直接赋值以驱动路由测试。 */
     var coverageHandler: BackendCoverage? = null
@@ -99,8 +102,11 @@ class FakeBackend(manifest: BackendManifest) : AbstractBackend(manifest), Covera
     var noticesHandler: (Int, Int) -> TransitOutcome<Page<Notice>> = { _, _ ->
         TransitOutcome.Err(io.allbus.core.model.TransitError.Unsupported(Capability.NOTICES))
     }
-    var stationDetailHandler: (StopId) -> TransitOutcome<StationInfo> = {
+var stationDetailHandler: (StopId) -> TransitOutcome<StationInfo> = {
         TransitOutcome.Err(io.allbus.core.model.TransitError.Unsupported(Capability.STATION_DETAIL))
+    }
+    var fareQuoteHandler: (FareQuery) -> TransitOutcome<FareQuote> = {
+        TransitOutcome.Err(io.allbus.core.model.TransitError.Unsupported(Capability.FARE_QUOTE))
     }
 
     override suspend fun routeCatalog(query: String?): TransitOutcome<List<RouteSummary>> =
@@ -124,8 +130,11 @@ class FakeBackend(manifest: BackendManifest) : AbstractBackend(manifest), Covera
     override suspend fun notices(cursor: Int, pageSize: Int): TransitOutcome<Page<Notice>> =
         noticesHandler(cursor, pageSize).also { noticesCalls++ }
 
-    override suspend fun stationDetail(stopId: StopId): TransitOutcome<StationInfo> =
+override suspend fun stationDetail(stopId: StopId): TransitOutcome<StationInfo> =
         stationDetailHandler(stopId).also { stationDetailCalls++ }
+
+    override suspend fun fareQuote(query: FareQuery): TransitOutcome<FareQuote> =
+        fareQuoteHandler(query).also { fareQuoteCalls++ }
 }
 
 /**

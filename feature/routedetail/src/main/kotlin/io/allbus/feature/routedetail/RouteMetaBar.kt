@@ -25,6 +25,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import io.allbus.core.designsystem.theme.AllBusTheme
+import io.allbus.core.model.FareInfo
+import io.allbus.core.model.FarePaymentMethod
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import ui.feice.mochi.basic.MochiButton
@@ -55,6 +57,8 @@ fun RouteMetaBar(
     onToggleDirection: () -> Unit,
     onOpenSchedule: () -> Unit,
     modifier: Modifier = Modifier,
+    /** 结构化票价(GTFS Fares);null 时回退旧 [fare] 字符串。 */
+    fareInfo: FareInfo? = null,
 ) {
     Column(modifier = modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 10.dp)) {
         Row(verticalAlignment = Alignment.Top) {
@@ -109,9 +113,10 @@ fun RouteMetaBar(
             if (firstText != null && lastText != null) {
                 MetaPill(text = stringResource(R.string.route_first_last, firstText, lastText))
             }
-            if (!fare.isNullOrBlank()) {
+            val headline = fareHeadline(fare, fareInfo)
+            if (headline != null) {
                 Text(
-                    text = stringResource(R.string.route_fare, fare),
+                    text = headline,
                     style = MochiTheme.textStyles.bodySmall,
                     color = MochiTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -125,6 +130,17 @@ fun RouteMetaBar(
                 )
                 Spacer(Modifier.width(4.dp))
                 Text(stringResource(R.string.route_schedule), style = MochiTheme.textStyles.labelMedium)
+            }
+        }
+        // 结构化票价的支付/换乘/票种/介质:只在有数据时出现,旧 fare 字符串路径零变化
+        val fareDetails = fareInfo?.let { fareDetailChips(it) }.orEmpty()
+        if (fareDetails.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                fareDetails.forEach { MetaPill(text = it) }
             }
         }
     }
@@ -162,6 +178,34 @@ private fun RouteMetaBarPreview() {
             firstBus = LocalTime.of(6, 0),
             lastBus = LocalTime.of(22, 30),
             fare = "¥2",
+            onToggleDirection = {},
+            onOpenSchedule = {},
+        )
+    }
+}
+
+/** 结构化票价(GTFS Fares v1/v2):金额/支付方式/换乘/票种/介质全部来自 fareInfo。 */
+@Preview(showBackground = true)
+@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun RouteMetaBarStructuredFarePreview() {
+    AllBusTheme(isDynamicColor = false) {
+        RouteMetaBar(
+            startName = "火车站",
+            endName = "科技园区",
+            firstBus = LocalTime.of(6, 0),
+            lastBus = LocalTime.of(22, 30),
+            fare = "2.00 CNY",
+            fareInfo = FareInfo(
+                amount = 2.0,
+                amountText = "2.00",
+                currency = "CNY",
+                paymentMethod = FarePaymentMethod.ON_BOARD,
+                transfers = 1,
+                transferDurationMinutes = 90,
+                riderCategory = "成人",
+                media = "交通卡",
+            ),
             onToggleDirection = {},
             onOpenSchedule = {},
         )

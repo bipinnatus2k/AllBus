@@ -1,4 +1,4 @@
-@file:Suppress("TooManyFunctions") // 协议 DTO 映射函数按 op 平铺;拆文件会割裂单一协议合同
+@file:Suppress("TooManyFunctions") // 协议 codec:每 op 一个公开入口 + wire 映射,函数数随能力集增长
 
 package io.allbus.core.backend
 

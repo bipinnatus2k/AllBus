@@ -13,6 +13,7 @@ import io.allbus.core.gtfs.ingest.SnapshotZip
 import io.allbus.core.gtfs.ingest.StationHierarchyFixtures
 import io.allbus.core.model.Capability
 import io.allbus.core.model.DirectionId
+import io.allbus.core.model.FareQuery
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.StopId
 import io.allbus.core.model.TransitError
@@ -261,6 +262,68 @@ class GtfsBackendSpec {
         awaitPrep(second as PreparationReporter)
         assertEquals(zipCalls, fetcher.calls.count { it.endsWith("gtfs.zip") })
         assertEquals(2, second.routeCatalog(null).getOrNull()!!.size)
+        scope.cancel()
+    }
+
+    // ── 票价 ──
+
+    private fun fareZip(): ByteArray = SnapshotZip.miniBytes(
+        mapOf(
+            "fare_attributes.txt" to """
+                fare_id,price,currency_type,payment_method,transfers,transfer_duration
+                F1,1.50,CNY,0,1,5400
+            """.trimIndent() + "\n",
+            "fare_rules.txt" to "fare_id,route_id\nF1,R1\n",
+        ),
+    )
+
+    private fun awaitCapabilities(backend: io.allbus.core.backend.TransitBackend, vararg caps: Capability) {
+        val deadline = System.currentTimeMillis() + 10_000
+        while (System.currentTimeMillis() < deadline) {
+            if (caps.all { it in backend.manifest.capabilities }) return
+            Thread.sleep(20)
+        }
+        error("能力未派生: 期望 $caps,实际 ${backend.manifest.capabilities}")
+    }
+
+    @Test
+    fun `票价能力摄入后并入manifest_fareQuote按v1回落`() = runTest {
+        val fetcher = FakeFetcher().apply {
+            scripts["https://feed.example/gtfs.zip"] = { FeedResponse(200, null, null, fareZip()) }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val factory = GtfsBackendFactory(fetcher, { tempDir() }, scope, MutableClock())
+        val backend = factory.create(manifest(gtfsJson), io.allbus.core.backend.ProviderConfig(), null).getOrNull()!!
+        awaitPrep(backend as PreparationReporter)
+        awaitCapabilities(backend, Capability.FARE_INFO, Capability.FARE_QUOTE)
+
+        val quote = backend.fareQuote(FareQuery(StopId("S1"), StopId("S3"), RouteId("R1"))).getOrNull()!!
+        assertEquals(1.5, quote.amount!!, 0.0001)
+        assertEquals("1.50", quote.amountText)
+        assertEquals("CNY", quote.currency)
+        assertEquals(1, quote.transferCount)
+
+        // 路线详情同时带结构化摘要与旧 fare 字符串
+        val dir = backend.routeDetail(RouteId("R1")).getOrNull()!!.directions.first()
+        assertEquals(1.5, dir.fareInfo!!.amount!!, 0.0001)
+        assertEquals("1.50 CNY", dir.fare)
+        scope.cancel()
+    }
+
+    @Test
+    fun `无票价feed_fareQuote返回Unsupported且能力不派生`() = runTest {
+        val fetcher = FakeFetcher().apply {
+            scripts["https://feed.example/gtfs.zip"] = { FeedResponse(200, null, null, SnapshotZip.miniBytes()) }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val factory = GtfsBackendFactory(fetcher, { tempDir() }, scope, MutableClock())
+        val backend = factory.create(manifest(gtfsJson), io.allbus.core.backend.ProviderConfig(), null).getOrNull()!!
+        awaitPrep(backend as PreparationReporter)
+        assertTrue(Capability.FARE_INFO !in backend.manifest.capabilities)
+        assertTrue(Capability.FARE_QUOTE !in backend.manifest.capabilities)
+        val err = backend.fareQuote(FareQuery(StopId("S1"), StopId("S3"), RouteId("R1"))).errorOrNull()
+        assertTrue(err is TransitError.Unsupported)
+        assertEquals(Capability.FARE_QUOTE, (err as TransitError.Unsupported).capability)
         scope.cancel()
     }
 }

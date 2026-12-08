@@ -89,7 +89,8 @@ allbus.plugin({
 | op | q | data |
 |---|---|---|
 | route_catalog | `{query?}` | `{routes:[{id*,name*,longName?}]}` |
-| route_detail | `{routeId*}` | `{route*:{id*,name*,longName?}, directions*:[{id*,name*,headsign?,firstBus?,lastBus?,fare?,stops*:[{id*,name*,seq*,lat?,lon?}]}]}` |
+| route_detail | `{routeId*}` | `{route*:{id*,name*,longName?}, directions*:[{id*,name*,headsign?,firstBus?,lastBus?,fare?,fareInfo?:{productName?,amount?,amountText?,currency?,description?,paymentMethod?:"on_board"\|"before_boarding"\|"unknown",transfers?,transferDurationMinutes?,riderCategory?,media?},stops*:[{id*,name*,seq*,lat?,lon?}]}]}` |
+| fare_quote | `{fromStopId*,toStopId*,routeId?,directionId?,riderCategoryId?,mediaId?,at?}` | `{amount?,amountText?,currency?,products?:[{id*,name?,amount?,amountText?,currency?,mediaId?,riderCategoryId?}],transferCount?,description?}` |
 | route_realtime | `{routeId*,directionId*}` | `{routeId*,directionId*,vehicles*:[{id*,label?,stopId?,atStopSeq*,status*,occupancy?,etaMinutes?,scheduledAt?}]}` |
 | stop_arrivals | `{stopId*,routeId?,limit?}` | `{stop*:{id*,name*,lat?,lon?}, routes*:[{route*:{id*,name*},directionId?,arrivals*:[{id?,label?,etaMinutes?,scheduledAt?,etaText?,stopsAway?,occupancy?}]}]}` |
 | stop_search | `{query*}` | `{stops*:[{id*,name*,lat?,lon?}]}` |
