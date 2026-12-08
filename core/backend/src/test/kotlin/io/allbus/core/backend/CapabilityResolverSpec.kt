@@ -193,4 +193,37 @@ class CapabilityResolverSpec {
         assertEquals(1, inbound.arrivals[0].stopsAway) // atStopSeq 2 − stopSeq 1
         assertEquals(Eta.In(7), inbound.arrivals[0].eta)
     }
+
+    @Test
+    fun `推导_透传车辆增强字段`() = runTest {
+        // 推导路径也必须携带车牌/无障碍/拥挤度/车厢;否则 derive 会静默丢数据。
+        val enhanced = BusOnRoute(
+            vehicleId = VehicleId("v-rich"),
+            label = "K1",
+            atStopSeq = 3,
+            status = VehicleStatus.MOVING,
+            eta = Eta.In(4),
+            congestion = io.allbus.core.model.Congestion.MODERATE,
+            occupancyPercent = 65,
+            licensePlate = "沪A·12345",
+            wheelchairAccessible = io.allbus.core.model.WheelchairAccessibility.ACCESSIBLE,
+            carriages = listOf(io.allbus.core.model.CarriageOccupancy("1", 40), io.allbus.core.model.CarriageOccupancy("2", 80)),
+        )
+        val b = TestBackend(
+            manifestOf(capabilities = setOf(Capability.ROUTE_REALTIME, Capability.ROUTE_DETAIL)),
+            detail = detail,
+            realtime = { _, _ ->
+                TransitOutcome.Ok(RouteRealtime(RouteId("r-101"), DirectionId("r-101.outbound"), listOf(enhanced)))
+            },
+        )
+        val out = resolver.stopArrivals(b, StopArrivalsQuery(StopId("s-002"), RouteId("r-101"))) as TransitOutcome.Ok
+        val a = out.value.routes.first { it.directionId == DirectionId("r-101.outbound") }.arrivals.single()
+        assertEquals("K1", a.vehicleLabel)
+        assertEquals("沪A·12345", a.vehiclePlate)
+        assertEquals(io.allbus.core.model.WheelchairAccessibility.ACCESSIBLE, a.wheelchairAccessible)
+        assertEquals(io.allbus.core.model.Congestion.MODERATE, a.congestion)
+        assertEquals(65, a.occupancyPercent)
+        assertEquals(2, a.carriages.size)
+        assertEquals(80, a.carriages[1].occupancyPercent)
+    }
 }

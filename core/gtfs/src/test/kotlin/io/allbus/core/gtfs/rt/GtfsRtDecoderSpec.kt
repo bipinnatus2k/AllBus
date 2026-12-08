@@ -38,14 +38,78 @@ class GtfsRtDecoderSpec {
 
     private fun uint(field: Int, v: Long) = tag(field, 0) + varint(v)
 
+    /** fixed32(wire 5):float 小端 4 字节。 */
+    private fun float32(field: Int, value: Float): ByteArray {
+        val bits = value.toRawBits()
+        return tag(field, 5) + byteArrayOf(
+            bits.toByte(),
+            (bits ushr 8).toByte(),
+            (bits ushr 16).toByte(),
+            (bits ushr 24).toByte(),
+        )
+    }
+
+    /** fixed64(wire 1):double 小端 8 字节。 */
+    private fun float64(field: Int, value: Double): ByteArray {
+        val bits = value.toRawBits()
+        return tag(field, 1) + ByteArray(8) { i -> (bits ushr (i * 8)).toByte() }
+    }
+
     private val header = msg(1, uint(3, 1_700_000_000L)) // FeedMessage.header = field 1;FeedHeader.timestamp = field 3
 
-    private fun tripDescriptor(tripId: String? = null, routeId: String? = null, dir: Int? = null, rel: Int? = null): ByteArray {
+    private fun tripDescriptor(
+        tripId: String? = null,
+        routeId: String? = null,
+        dir: Int? = null,
+        rel: Int? = null,
+        startTime: String? = null,
+        startDate: String? = null,
+    ): ByteArray {
         var b = ByteArray(0)
         tripId?.let { b += str(1, it) } // trip_id = 1
+        startTime?.let { b += str(2, it) } // start_time = 2
+        startDate?.let { b += str(3, it) } // start_date = 3
         routeId?.let { b += str(5, it) } // route_id = 5
         dir?.let { b += uint(6, it.toLong()) } // direction_id = 6
         rel?.let { b += uint(4, it.toLong()) } // schedule_relationship = 4
+        return b
+    }
+
+    private fun vehicleDescriptor(
+        id: String? = null,
+        label: String? = null,
+        plate: String? = null,
+        wheelchair: Int? = null,
+    ): ByteArray {
+        var b = ByteArray(0)
+        id?.let { b += str(1, it) } // id = 1
+        label?.let { b += str(2, it) } // label = 2
+        plate?.let { b += str(3, it) } // license_plate = 3
+        wheelchair?.let { b += uint(4, it.toLong()) } // wheelchair_accessible = 4
+        return b
+    }
+
+    private fun position(
+        lat: Float,
+        lon: Float,
+        bearing: Float? = null,
+        odometer: Double? = null,
+        speed: Float? = null,
+    ): ByteArray {
+        // 官方 proto:Position{latitude=1, longitude=2, bearing=3, odometer=4, speed=5}
+        var b = float32(1, lat) + float32(2, lon)
+        bearing?.let { b += float32(3, it) }
+        odometer?.let { b += float64(4, it) }
+        speed?.let { b += float32(5, it) }
+        return b
+    }
+
+    private fun carriage(label: String?, occupancyStatus: Int? = null, occupancyPercent: Int? = null): ByteArray {
+        // CarriageDetails{id=1, label=2, occupancy_status=3, occupancy_percentage=4, carriage_sequence=5}
+        var b = ByteArray(0)
+        label?.let { b += str(2, it) }
+        occupancyStatus?.let { b += uint(3, it.toLong()) }
+        occupancyPercent?.let { b += uint(4, it.toLong()) }
         return b
     }
 
@@ -211,5 +275,143 @@ class GtfsRtDecoderSpec {
     fun `损坏gzip_Parse`() {
         val err = GtfsRtDecoder.decode(byteArrayOf(0x1F.toByte(), 0x8B.toByte()) + ByteArray(10)).errorOrNull()
         assertTrue(err != null)
+    }
+
+    // ── 到站可信度增强(uncertainty/车辆身份/拥挤度/站台)字段号 ──
+
+    @Test
+    fun `StopTimeEvent_uncertainty与scheduled_time字段号`() {
+        // 官方 proto:StopTimeEvent{delay=1, time=2, uncertainty=3, scheduled_time=4}
+        val arrival = uint(1, 30) + uint(2, 1_700_000_200L) + uint(3, 120) + uint(4, 1_700_000_180L)
+        val stu = uint(1, 1) + str(4, "S2") + msg(2, arrival)
+        val tu = msg(1, tripDescriptor("T1")) + msg(2, stu)
+        val st = GtfsRtDecoder.decode(feed(msgBody("t1", msg(3, tu)))).getOrNull()!!
+            .tripUpdates.single().stopTimes.single()
+        assertEquals(120, st.arrivalUncertaintySec)
+        assertEquals(1_700_000_200L * 1000, st.arrivalTimeMs)
+        assertEquals(1_700_000_180L * 1000, st.scheduledArrivalTimeMs)
+    }
+
+    @Test
+    fun `StopTimeProperties_assigned_stop_id_headsign_pickup_dropoff`() {
+        // StopTimeUpdate.StopTimeProperties = field 6{assigned_stop_id=1, stop_headsign=2, pickup_type=3, drop_off_type=4}
+        val props = str(1, "P3") + str(2, "科技园") + uint(3, 1) + uint(4, 2)
+        val stu = uint(1, 2) + str(4, "S3") + msg(2, uint(2, 1_700_000_300L)) + msg(6, props)
+        val tu = msg(1, tripDescriptor("T1")) + msg(2, stu)
+        val st = GtfsRtDecoder.decode(feed(msgBody("t1", msg(3, tu)))).getOrNull()!!
+            .tripUpdates.single().stopTimes.single()
+        assertEquals("P3", st.assignedStopId)
+        assertEquals("科技园", st.stopHeadsign)
+        assertEquals(1, st.pickupTypeRaw)
+        assertEquals(2, st.dropOffTypeRaw)
+    }
+
+    @Test
+    fun `StopTimeUpdate_departure_occupancy_status字段号`() {
+        // StopTimeUpdate.departure_occupancy_status = 7
+        val stu = uint(1, 1) + str(4, "S2") + msg(3, uint(2, 1_700_000_200L)) + uint(7, 3)
+        val tu = msg(1, tripDescriptor("T1")) + msg(2, stu)
+        val st = GtfsRtDecoder.decode(feed(msgBody("t1", msg(3, tu)))).getOrNull()!!
+            .tripUpdates.single().stopTimes.single()
+        assertEquals(3, st.departureOccupancyRaw)
+    }
+
+    @Test
+    fun `TripDescriptor_start_time与start_date字段号`() {
+        val vp = msg(1, tripDescriptor("T1", startTime = "08:05:00", startDate = "20260701")) +
+            uint(3, 1) + uint(4, 2)
+        val trip = GtfsRtDecoder.decode(feed(msgBody("v", msg(4, vp)))).getOrNull()!!
+            .vehicles.single().trip!!
+        assertEquals("08:05:00", trip.startTime)
+        assertEquals("20260701", trip.startDate)
+    }
+
+    @Test
+    fun `TripUpdate_vehicle与trip_properties字段号`() {
+        // TripUpdate{vehicle=3 VehicleDescriptor, trip_properties=6 TripProperties}
+        val vehicle = vehicleDescriptor(id = "V9", label = "K1", plate = "沪A·12345", wheelchair = 1)
+        val props = str(1, "T1") + str(2, "20260701") + str(3, "08:05:00") +
+            str(4, "SHAPE1") + str(5, "科技园") + str(6, "S1")
+        val tu = msg(1, tripDescriptor("T1")) + msg(3, vehicle) + msg(6, props)
+        val decoded = GtfsRtDecoder.decode(feed(msgBody("t1", msg(3, tu)))).getOrNull()!!
+            .tripUpdates.single()
+        assertEquals("V9", decoded.vehicle!!.vehicleId)
+        assertEquals("K1", decoded.vehicle.vehicleLabel)
+        assertEquals("沪A·12345", decoded.vehicle.licensePlate)
+        assertEquals(1, decoded.vehicle.wheelchairRaw)
+        val tp = decoded.tripProperties!!
+        assertEquals("T1", tp.tripId)
+        assertEquals("20260701", tp.startDate)
+        assertEquals("08:05:00", tp.startTime)
+        assertEquals("SHAPE1", tp.shapeId)
+        assertEquals("科技园", tp.tripHeadsign)
+        assertEquals("S1", tp.tripShortName)
+    }
+
+    @Test
+    fun `VehiclePosition_stop_id_position_congestion_occupancy_percentage_carriages`() {
+        // 官方 proto:VehiclePosition{1 trip, 2 position, 3 current_stop_sequence, 4 status, 5 timestamp,
+        // 6 congestion_level, 7 stop_id, 8 vehicle, 9 occupancy_status, 10 occupancy_percentage, 11 multi_carriage_details}
+        var vp = msg(1, tripDescriptor("T1", dir = 0))
+        vp += msg(2, position(lat = 31.22f, lon = 121.42f, bearing = 90.5f, odometer = 1234.5, speed = 8.25f))
+        vp += uint(4, 2)
+        vp += uint(5, 1_700_000_100L)
+        vp += uint(6, 2) // congestion_level = STOP_AND_GO
+        vp += str(7, "S2")
+        vp += msg(8, vehicleDescriptor(id = "V1", label = "K1", plate = "P-1", wheelchair = 1))
+        vp += uint(9, 2) // occupancy_status
+        vp += uint(10, 65) // occupancy_percentage
+        vp += msg(11, carriage("1", occupancyStatus = 2, occupancyPercent = 40))
+        vp += msg(11, carriage("2", occupancyPercent = 80))
+        val v = GtfsRtDecoder.decode(feed(msgBody("v", msg(4, vp)))).getOrNull()!!.vehicles.single()
+        assertEquals("S2", v.stopId)
+        assertEquals(31.22f, v.position!!.latitude, 0.0001f)
+        assertEquals(121.42f, v.position.longitude, 0.0001f)
+        assertEquals(90.5f, v.position.bearing!!, 0.0001f)
+        assertEquals(1234.5, v.position.odometer!!, 0.0001)
+        assertEquals(8.25f, v.position.speed!!, 0.0001f)
+        assertEquals(2, v.congestionRaw)
+        assertEquals(65, v.occupancyPercent)
+        assertEquals("P-1", v.licensePlate)
+        assertEquals(1, v.wheelchairRaw)
+        assertEquals(2, v.carriages.size)
+        assertEquals("1", v.carriages[0].label)
+        assertEquals(40, v.carriages[0].occupancyPercent)
+        assertEquals(80, v.carriages[1].occupancyPercent)
+    }
+
+    @Test
+    fun `FeedHeader版本_增量_feed_version与is_deleted实体跳过`() {
+        // FeedHeader{1 gtfs_realtime_version, 2 incrementality, 3 timestamp, 4 feed_version}
+        val h = msg(1, str(1, "2.0") + uint(2, 1) + uint(3, 1_700_000_000L) + str(4, "v2026"))
+        var f = h + msg(2, msgBody("v-live", msg(4, vehiclePosition("T1", 0, 2, 3, 1, null))))
+        // FeedEntity.is_deleted = 2 → 实体跳过,不参与分类
+        f += msg(2, str(1, "v-deleted") + uint(2, 1) + msg(4, vehiclePosition("T9", 0, 2, 3, 1, null)))
+        val feed = GtfsRtDecoder.decode(f).getOrNull()!!
+        assertEquals("2.0", feed.headerVersion)
+        assertEquals(1, feed.incrementalityRaw)
+        assertEquals("v2026", feed.feedVersion)
+        assertEquals(1, feed.vehicles.size)
+        assertEquals("T1", feed.vehicles.single().trip!!.tripId)
+        assertEquals(1, feed.deletedEntities)
+    }
+
+    @Test
+    fun `新字段嵌套未知字段_跳过且gzip不受影响`() {
+        // 在 Position/TripProperties 内混入未知字段(含 wire 类型 0/2),解码器应跳过
+        val pos = position(31.2f, 121.4f) + uint(99, 7) + msg(100, ByteArray(3))
+        val props = str(6, "S1") + uint(99, 1) + msg(98, ByteArray(2))
+        val tu = msg(1, tripDescriptor("T1")) + msg(6, props)
+        val vp = msg(1, tripDescriptor("T1")) + msg(2, pos)
+        val plain = feed(msgBody("t1", msg(3, tu)), msgBody("v1", msg(4, vp)))
+        val gz = ByteArrayOutputStream().let { out ->
+            GZIPOutputStream(out).use { it.write(plain) }
+            out.toByteArray()
+        }
+        val feed = GtfsRtDecoder.decode(gz).getOrNull()!!
+        assertEquals(1, feed.tripUpdates.size)
+        assertEquals("S1", feed.tripUpdates.single().tripProperties!!.tripShortName)
+        assertEquals(1, feed.vehicles.size)
+        assertEquals(31.2f, feed.vehicles.single().position!!.latitude, 0.0001f)
     }
 }

@@ -20,6 +20,7 @@ import io.allbus.core.designsystem.semantic.stopRealtimeViews
 import io.allbus.core.designsystem.theme.AllBusTheme
 import io.allbus.core.model.Arrival
 import io.allbus.core.model.BusOnRoute
+import io.allbus.core.model.Congestion
 import io.allbus.core.model.DirectionId
 import io.allbus.core.model.Eta
 import io.allbus.core.model.Occupancy
@@ -30,6 +31,7 @@ import io.allbus.core.model.StopId
 import io.allbus.core.model.StopOnRoute
 import io.allbus.core.model.VehicleId
 import io.allbus.core.model.VehicleStatus
+import io.allbus.core.model.WheelchairAccessibility
 import org.junit.Rule
 import org.junit.Test
 import ui.feice.mochi.theme.MochiTheme
@@ -60,6 +62,12 @@ class DesignsystemPaparazziSpec {
 
     @Test
     fun `到站卡片 - 深色`() = snapshotArrivalCard(isDarkTheme = true)
+
+    @Test
+    fun `到站卡片_可信度 - 浅色`() = snapshotArrivalCardDetails(isDarkTheme = false)
+
+    @Test
+    fun `到站卡片_可信度 - 深色`() = snapshotArrivalCardDetails(isDarkTheme = true)
 
     @Test
     fun `空态与错误态 - 浅色`() = snapshotStates(isDarkTheme = false)
@@ -126,6 +134,32 @@ class DesignsystemPaparazziSpec {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             EmptyState(text = "暂无班次")
             ErrorState(message = "网络连接失败,请稍后重试", onRetry = {})
+        }
+    }
+
+    private fun snapshotArrivalCardDetails(isDarkTheme: Boolean) = snapshot(
+        name = "到站卡片_可信度_${themeSuffix(isDarkTheme)}",
+        isDarkTheme = isDarkTheme,
+    ) {
+        Column {
+            ArrivalCard(
+                arrival = Arrival(
+                    vehicleId = VehicleId("V-201"),
+                    vehicleLabel = "K1",
+                    eta = Eta.In(4),
+                    stopsAway = 2,
+                    uncertaintyMinutes = 1,
+                    vehiclePlate = "沪A·12345",
+                    wheelchairAccessible = WheelchairAccessibility.ACCESSIBLE,
+                    occupancyPercent = 65,
+                    congestion = Congestion.MODERATE,
+                    platformCode = "P2",
+                    headsign = "科技园",
+                    tripShortName = "S1",
+                    delaySeconds = 120,
+                ),
+                routeLabel = "1 路",
+            )
         }
     }
 

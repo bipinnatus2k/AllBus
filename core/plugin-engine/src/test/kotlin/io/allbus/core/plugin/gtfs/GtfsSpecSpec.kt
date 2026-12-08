@@ -94,6 +94,23 @@ class GtfsSpecSpec {
             )
         assertTrue(Capability.ROUTE_REALTIME !in s.derivedCaps)
         assertTrue(Capability.NOTICES !in s.derivedCaps)
+        // TU 是到站质量增强:声明了 TU/VP feed 即具备 ARRIVAL_DETAILS(数据仍可能缺省)
+        assertTrue(Capability.ARRIVAL_DETAILS in s.derivedCaps)
+    }
+
+    @Test
+    fun `arrival_details随RT feed派生_纯静态不声明`() {
+        val vp =
+            spec(
+                """
+            {"id":"g","name":"g","version":"1","protocol":"allbus.gtfs/1",
+             "static":{"url":"https://a.org/static.zip"},
+             "feeds":[{"url":"https://a.org/vp.pb","kind":"vehicle_positions"}]}
+                """.trimIndent(),
+            )
+        assertTrue(Capability.ARRIVAL_DETAILS in vp.derivedCaps)
+        // 纯静态包没有实时可信度数据 → 不声明
+        assertTrue(Capability.ARRIVAL_DETAILS !in spec(minimal).derivedCaps)
     }
 
     @Test

@@ -1,3 +1,5 @@
+@file:Suppress("TooManyFunctions") // 8 op × wire DTO 映射集中一处,函数数自然超限
+
 package io.allbus.core.backend
 
 import io.allbus.core.model.Arrival

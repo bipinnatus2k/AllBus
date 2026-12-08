@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -168,55 +169,67 @@ fun StopTimeline(
         vehicles.minByOrNull { abs(it.atStopSeq - selected.seq) }?.vehicleId
     }
 
-    Box(
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .horizontalScroll(scroll)
             .testTag("route/timeline")
             .semantics { contentDescription = cdTimeline },
     ) {
         Box(
             modifier = Modifier
-                .width(BusLineMetrics.stationWidth * direction.stops.size)
-                // 连线层直接画在内容 Box 背后:少一个 Canvas 节点,尺寸换算与 Stroke 只在
-                // 尺寸/参数变化时重建,绘制期不再分配。
-                .stopsLineLayer(
-                    stops = direction.stops,
-                    selectedSeq = selected.seq,
-                    trafficSegments = trafficSegments,
-                    colorPass = colorPass,
-                    colorUnreach = colorUnreach,
-                    colorStation = colorStation,
-                    accent = accent,
-                ),
+                .fillMaxWidth()
+                .horizontalScroll(scroll),
         ) {
-            Row {
-                direction.stops.forEach { stop ->
-                    StationColumn(
-                        stop = stop,
-                        number = stop.seq + 1,
-                        selected = stop.stopId == selected.stopId,
+            Box(
+                modifier = Modifier
+                    .width(BusLineMetrics.stationWidth * direction.stops.size)
+                    // 连线层直接画在内容 Box 背后:少一个 Canvas 节点,尺寸换算与 Stroke 只在
+                    // 尺寸/参数变化时重建,绘制期不再分配。
+                    .stopsLineLayer(
+                        stops = direction.stops,
+                        selectedSeq = selected.seq,
+                        trafficSegments = trafficSegments,
+                        colorPass = colorPass,
+                        colorUnreach = colorUnreach,
+                        colorStation = colorStation,
                         accent = accent,
-                        contentColor = MochiTheme.colorScheme.onSurface,
-                        mutedColor = MochiTheme.colorScheme.onSurfaceVariant,
-                        railway = stop.stopId in railwayStops,
-                        colorRailway = colorPass,
-                        onClick = { onStopClick(stop.stopId) },
-                    )
+                    ),
+            ) {
+                Row {
+                    direction.stops.forEach { stop ->
+                        StationColumn(
+                            stop = stop,
+                            number = stop.seq + 1,
+                            selected = stop.stopId == selected.stopId,
+                            accent = accent,
+                            contentColor = MochiTheme.colorScheme.onSurface,
+                            mutedColor = MochiTheme.colorScheme.onSurfaceVariant,
+                            railway = stop.stopId in railwayStops,
+                            colorRailway = colorPass,
+                            onClick = { onStopClick(stop.stopId) },
+                        )
+                    }
                 }
+                SelectedMarkerArrow(selectedSeq = selected.seq)
+                VehicleOverlay(
+                    vehicles = vehicles,
+                    nearestVehicleId = nearestVehicleId,
+                    stopsCount = direction.stops.size,
+                    tint = colorPass,
+                )
+                LocationPinOverlay(
+                    vehicles = vehicles,
+                    selectedSeq = selected.seq,
+                    stopsCount = direction.stops.size,
+                    tint = colorPass,
+                )
             }
-            SelectedMarkerArrow(selectedSeq = selected.seq)
-            VehicleOverlay(
-                vehicles = vehicles,
-                nearestVehicleId = nearestVehicleId,
-                stopsCount = direction.stops.size,
-                tint = colorPass,
-            )
-            LocationPinOverlay(
-                vehicles = vehicles,
-                selectedSeq = selected.seq,
-                stopsCount = direction.stops.size,
-                tint = colorPass,
+        }
+        // 车辆身份/拥挤度/路况:有数据才渲染(空数据零布局,不扰动原线路图)。
+        vehicles.firstOrNull { it.vehicleId == nearestVehicleId }?.let { nearest ->
+            VehicleDetailChips(
+                vehicle = nearest,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
             )
         }
     }
