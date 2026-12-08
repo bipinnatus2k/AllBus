@@ -20,6 +20,11 @@
     <string name="arrival_wheelchair_yes">无障碍</string>
     <string name="arrival_wheelchair_no">非无障碍</string>
     <string name="arrival_occupancy_percent">拥挤 %1$d%%</string>
+    <string name="arrival_frequency_minutes">每 %1$d 分钟一班</string>
+    <string name="arrival_frequency_range">%1$d–%2$d 分钟一班</string>
+    <string name="arrival_carriage">%1$s车厢 %2$d%%</string>
+    <string name="arrival_carriage_label">%1$s车厢</string>
+    <string name="arrival_carriage_percent">车厢 %1$d%%</string>
     <string name="congestion_low">畅通</string>
     <string name="congestion_moderate">缓行</string>
     <string name="congestion_heavy">拥堵</string>

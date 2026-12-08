@@ -73,6 +73,8 @@ data class RouteArrivals(
 data class StopArrivals(
     val stop: StopSummary,
     val routes: List<RouteArrivals>,
+    /** 影响本站的改道/甩站/替换站点;空 = 无或后端未提供。 */
+    val modifications: List<TripModification> = emptyList(),
 )
 
 /** 按站查询到站的入参(stop_arrivals 能力的查询对象)。 */

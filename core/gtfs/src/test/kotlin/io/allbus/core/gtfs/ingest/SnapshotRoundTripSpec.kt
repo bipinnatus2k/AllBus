@@ -140,6 +140,41 @@ class SnapshotRoundTripSpec {
     }
 
     @Test
+    fun `roundtrip_频率制班次与方向headway保真`() {
+        val a = GtfsIngestor().ingest(
+            SnapshotZip.mini(
+                mapOf(
+                    "frequencies.txt" to """
+                        trip_id,start_time,end_time,headway_secs,exact_times
+                        T1,06:00:00,07:00:00,300,1
+                        T5,10:00:00,12:00:00,600,0
+                        T6,25:00:00,26:00:00,1800,0
+                    """.trimIndent() + "\n",
+                ),
+            ),
+        ).getOrNull()!!
+        val b = roundtrip(a)
+
+        assertTrue(a.hasFrequencies)
+        assertEquals(a.hasFrequencies, b.hasFrequencies)
+        assertEquals(a.routeDetail(RouteId("R1")), b.routeDetail(RouteId("R1")))
+        assertEquals(a.routeDetail(RouteId("R2")), b.routeDetail(RouteId("R2")))
+        val now = Instant.parse("2026-07-01T01:55:00Z")
+        assertEquals(
+            a.scheduledDepartures(StopId("S1"), now, Duration.ofMinutes(40), 10),
+            b.scheduledDepartures(StopId("S1"), now, Duration.ofMinutes(40), 10),
+        )
+        assertEquals(
+            a.scheduledDepartures(StopId("S3"), now, Duration.ofMinutes(40), 10),
+            b.scheduledDepartures(StopId("S3"), now, Duration.ofMinutes(40), 10),
+        )
+        assertEquals(
+            a.hasDeparture(StopId("S1"), now, Duration.ofMinutes(10)),
+            b.hasDeparture(StopId("S1"), now, Duration.ofMinutes(10)),
+        )
+    }
+
+    @Test
     fun `schema版本不符_拒收`() {
         val index = ingest()
         val bytes = ByteArrayOutputStream().let { out ->

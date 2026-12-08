@@ -5,9 +5,13 @@ import io.allbus.core.gtfs.index.GtfsStaticIndex
 import io.allbus.core.gtfs.index.ScheduledDeparture
 import io.allbus.core.gtfs.rt.RtAlert
 import io.allbus.core.gtfs.rt.RtEntitySelector
+import io.allbus.core.gtfs.rt.RtModification
+import io.allbus.core.gtfs.rt.RtReplacementStop
+import io.allbus.core.gtfs.rt.RtStopSelector
 import io.allbus.core.gtfs.rt.RtStopTime
 import io.allbus.core.gtfs.rt.RtTimeRange
 import io.allbus.core.gtfs.rt.RtTrip
+import io.allbus.core.gtfs.rt.RtTripModifications
 import io.allbus.core.gtfs.rt.RtTripUpdate
 import io.allbus.core.gtfs.rt.RtVehicle
 import io.allbus.core.gtfs.time.GtfsTime
@@ -28,6 +32,7 @@ import io.allbus.core.model.NoticeScope
 import io.allbus.core.model.NoticeSeverity
 import io.allbus.core.model.Occupancy
 import io.allbus.core.model.Page
+import io.allbus.core.model.ReplacementStop
 import io.allbus.core.model.RouteArrivals
 import io.allbus.core.model.RouteDetail
 import io.allbus.core.model.RouteId
@@ -35,15 +40,18 @@ import io.allbus.core.model.RouteRealtime
 import io.allbus.core.model.RouteSummary
 import io.allbus.core.model.StopArrivals
 import io.allbus.core.model.StopId
+import io.allbus.core.model.StopOnRoute
 import io.allbus.core.model.StopSummary
 import io.allbus.core.model.TimeRange
 import io.allbus.core.model.TransitError
 import io.allbus.core.model.TransitOutcome
+import io.allbus.core.model.TripModification
 import io.allbus.core.model.VehicleStatus
 import io.allbus.core.model.WheelchairAccessibility
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 import kotlin.math.ceil
 
 /** 实体需求(L8 按 PollKey 取 feed:routeRealtime→VEHICLES、stopArrivals→TRIP_UPDATES、notices→ALERTS)。 */
@@ -60,6 +68,8 @@ class GtfsRtSnapshot(
     val alerts: List<RtAlert>,
     val fetchedAtMs: Long,
     val stale: Boolean,
+    /** FeedEntity.trip_modifications(field 8);空 = feed 未携带或后端不支持。 */
+    val tripModifications: List<RtTripModifications> = emptyList(),
 ) {
     /** SEVERE(severity_raw=4)置顶、发布时间降序、id 升序;排序只随快照做一次(分页复用)。 */
     val sortedAlerts: List<RtAlert> by lazy(LazyThreadSafetyMode.PUBLICATION) {
@@ -148,7 +158,8 @@ class GtfsQueryEngine(
         if (snap.stale) return errRealtimeUnavailable()
         val nowMs = clock.millis()
         val vehicles = snap.vehicles.mapNotNull { v -> mapVehicle(v, routeId.raw, directionId.raw, nowMs) }
-        return TransitOutcome.Ok(RouteRealtime(routeId, directionId, vehicles))
+        val modifications = mapTripModificationsForDirection(snap, routeId, directionId)
+        return TransitOutcome.Ok(RouteRealtime(routeId, directionId, vehicles, modifications))
     }
 
     private fun errRealtimeUnavailable(): TransitOutcome<RouteRealtime> =
@@ -197,9 +208,179 @@ class GtfsQueryEngine(
         )
     }
 
+    // ── TripModifications:feed 原始记录 → 领域改道(按所选静态行程的线路/方向过滤) ──
+
+    private fun mapTripModificationsForDirection(
+        snap: GtfsRtSnapshot,
+        routeId: RouteId,
+        directionId: DirectionId,
+    ): List<TripModification> {
+        if (snap.tripModifications.isEmpty()) return emptyList()
+        val directionStops = index.routeDetail(routeId)?.direction(directionId)?.stops.orEmpty()
+        val alerts = snap.alerts.associateBy { it.id }
+        val out = ArrayList<TripModification>()
+        for (entity in snap.tripModifications) {
+            val matchingTrips = resolveSelectedTrips(entity)
+                .filter { (_, tripIdx) ->
+                    val rec = index.trips[tripIdx]
+                    rec.directionIdx >= 0 &&
+                        index.dict[index.routes[rec.routeIdx].idRef] == routeId.raw &&
+                        index.directionLabel(rec.routeIdx, rec.directionIdx) == directionId.raw
+                }
+            if (matchingTrips.isEmpty()) continue
+            val tripIds = matchingTrips.map { it.first }
+            val sampleTripIdx = matchingTrips.first().second
+            for (m in entity.modifications) {
+                out.add(
+                    buildDomainModification(
+                        m = m,
+                        alerts = alerts,
+                        fallbackAlertId = entity.modifications.firstNotNullOfOrNull { it.serviceAlertId },
+                        tripIds = tripIds,
+                        routeId = routeId,
+                        directionId = directionId,
+                        directionStops = directionStops,
+                        sampleTripIdx = sampleTripIdx,
+                    ),
+                )
+            }
+        }
+        return out
+    }
+
+    /** 影响某站的改道(选中站被替换/新增):StopArrivals 角标/详情可用的最小投影。 */
+    private fun mapTripModificationsForStop(
+        snap: GtfsRtSnapshot,
+        stopId: StopId,
+        filterRouteId: RouteId?,
+    ): List<TripModification> {
+        if (snap.tripModifications.isEmpty()) return emptyList()
+        val alerts = snap.alerts.associateBy { it.id }
+        val out = ArrayList<TripModification>()
+        for (entity in snap.tripModifications) {
+            val allResolved = resolveSelectedTrips(entity)
+            val resolved = if (filterRouteId == null) {
+                allResolved
+            } else {
+                allResolved.filter { (_, tripIdx) ->
+                    val rec = index.trips[tripIdx]
+                    index.dict[index.routes[rec.routeIdx].idRef] == filterRouteId.raw
+                }
+            }
+            if (filterRouteId != null && resolved.isEmpty()) continue
+            for (m in entity.modifications) {
+                val replaced = listOfNotNull(
+                    selectorStopId(m.startStopSelector, resolved.firstOrNull()?.second),
+                    selectorStopId(m.endStopSelector, resolved.firstOrNull()?.second),
+                ).distinct()
+                val affectsStop = replaced.any { it == stopId } ||
+                    m.replacementStops.any { it.stopId == stopId.raw }
+                if (!affectsStop) continue
+                val rec = resolved.firstOrNull()?.let { index.trips[it.second] }
+                val routeId = rec?.let { index.routeSummary(it.routeIdx).id }
+                val directionId = rec?.takeIf { it.directionIdx >= 0 }?.let {
+                    DirectionId(index.directionLabel(it.routeIdx, it.directionIdx))
+                }
+                val directionStops = if (routeId != null && directionId != null) {
+                    index.routeDetail(routeId)?.direction(directionId)?.stops.orEmpty()
+                } else {
+                    emptyList()
+                }
+                out.add(
+                    buildDomainModification(
+                        m = m,
+                        alerts = alerts,
+                        fallbackAlertId = entity.modifications.firstNotNullOfOrNull { it.serviceAlertId },
+                        tripIds = resolved.map { it.first },
+                        routeId = routeId,
+                        directionId = directionId,
+                        directionStops = directionStops,
+                        sampleTripIdx = resolved.firstOrNull()?.second,
+                    ),
+                )
+            }
+        }
+        return out
+    }
+
+    private fun resolveSelectedTrips(entity: RtTripModifications): List<Pair<String, Int>> =
+        entity.selectedTrips.asSequence()
+            .flatMap { it.tripIds.asSequence() }
+            .distinct()
+            .mapNotNull { id -> index.tripIdxByRawId[id]?.let { id to it } }
+            .toList()
+
+    @Suppress("LongParameterList") // 改道投影的上下文全部来自同一 feed 实体,拆对象反而增加噪音
+    private fun buildDomainModification(
+        m: RtModification,
+        alerts: Map<String, RtAlert>,
+        fallbackAlertId: String?,
+        tripIds: List<String>,
+        routeId: RouteId?,
+        directionId: DirectionId?,
+        directionStops: List<StopOnRoute>,
+        sampleTripIdx: Int?,
+    ): TripModification {
+        val alert = (m.serviceAlertId ?: fallbackAlertId)?.let(alerts::get)
+        val replaced = listOfNotNull(
+            selectorStopId(m.startStopSelector, sampleTripIdx),
+            selectorStopId(m.endStopSelector, sampleTripIdx),
+        ).distinct()
+        val replacements = m.replacementStops.mapIndexedNotNull { seq, rs ->
+            replacementStopAt(rs, seq, directionStops)
+        }
+        return TripModification(
+            id = m.serviceAlertId ?: tripIds.firstOrNull(),
+            routeId = routeId,
+            directionId = directionId,
+            tripIds = tripIds,
+            title = cleanAlertText(alert?.title),
+            description = cleanAlertText(alert?.body),
+            replacedStopIds = replaced,
+            replacementStops = replacements,
+            startsAt = m.lastModifiedTimeMs?.let(Instant::ofEpochMilli),
+        )
+    }
+
+    /** StopSelector:stop_id 优先;仅给 stop_sequence 时按行程行解析回 stop_id。 */
+    private fun selectorStopId(selector: RtStopSelector?, tripIdx: Int?): StopId? {
+        if (selector == null) return null
+        selector.stopId?.takeIf { it.isNotBlank() }?.let { return StopId(it) }
+        val seq = selector.stopSequence ?: return null
+        val ti = tripIdx ?: return null
+        val row = tripRowForSequence(ti, seq) ?: return null
+        return StopId(index.dict[index.rowStop[row]])
+    }
+
+    /** ReplacementStop:优先方向内静态 StopOnRoute(站名/坐标),未知站回退 stops.txt 摘要或原始 id。 */
+    private fun replacementStopAt(
+        rs: RtReplacementStop,
+        seq: Int,
+        directionStops: List<StopOnRoute>,
+    ): ReplacementStop? {
+        val raw = rs.stopId?.takeIf { it.isNotBlank() } ?: return null
+        val base = directionStops.firstOrNull { it.stopId.raw == raw }
+            ?: index.stopByRawId(StopId(raw))?.let { s ->
+                StopOnRoute(
+                    stopId = s.id,
+                    name = s.name,
+                    seq = seq,
+                    position = s.position,
+                    parentStationId = s.parentStationId,
+                    platformCode = s.platformCode,
+                    stopCode = s.stopCode,
+                    locationType = s.locationType,
+                    wheelchairBoarding = s.wheelchairBoarding,
+                )
+            }
+            ?: StopOnRoute(StopId(raw), raw, seq)
+        return ReplacementStop(stop = base.copy(seq = seq), travelTimeToStopSeconds = rs.travelTimeToStopSec)
+    }
+
     /** feed stop_id → 众数 pattern 下标(无 current_stop_sequence 的 feed;不在 pattern → null)。 */
     private fun projectStopIdToPattern(tripId: String, stopId: String): Int? {
-        val tripIdx = index.tripIdxByRawId[tripId] ?: return null
+        val tripIdx =
+            index.tripIdxByRawId[tripId] ?: return null
         val rec = index.trips[tripIdx]
         if (rec.directionIdx < 0) return null
         val stopIdx = index.stopIdxByRawId[stopId] ?: return null
@@ -287,16 +468,29 @@ class GtfsQueryEngine(
         }
 
         val snap = rt.snapshot(setOf(RtNeed.TRIP_UPDATES))
+        val modifications = if (snap != null && !snap.stale) {
+            mapTripModificationsForStop(snap, stopId, routeId)
+        } else {
+            emptyList()
+        }
         if (snap != null && !snap.stale) {
             val vByTrip = HashMap<String, RtVehicle>()
             val vPosByTrip = HashMap<String, Int>()
+            val vByInstance = HashMap<String, RtVehicle>()
+            val vPosByInstance = HashMap<String, Int>()
             for (v in snap.vehicles) {
                 val tid = v.trip?.tripId ?: continue
+                val trip = v.trip
+                val instance = instanceKey(tid, trip.startTime, trip.startDate)
                 vByTrip[tid] = v
+                vByInstance[instance] = v
                 // 位置投影:current_stop_sequence 优先;只有 stop_id 的 feed 按静态索引解析
                 val pos = projectToPattern(tid, v.currentStopSeq)
                     ?: v.stopId?.let { projectStopIdToPattern(tid, it) }
-                if (pos != null) vPosByTrip[tid] = pos
+                if (pos != null) {
+                    vPosByTrip[tid] = pos
+                    vPosByInstance[instance] = pos
+                }
             }
             for (tu in snap.tripUpdates) {
                 val trip = tu.trip ?: continue
@@ -329,8 +523,10 @@ class GtfsQueryEngine(
                 val route = index.routeSummary(routeIdx)
                 val dir = DirectionId(index.routes[routeIdx].directions[dirIdx].label)
                 val g = groupFor(route, dir)
-                // TU.vehicle 优先;缺失时用同一 trip 的 VP 补车辆身份/拥挤度(L8 快照可能同时含 VP)
-                val vp = tripId?.let { vByTrip[it] }
+                // 频率制实例以 start_time/start_date 区分;VP join 优先匹配同实例,再回退 trip。
+                val instance = tripId?.let { instanceKey(it, trip.startTime, trip.startDate) }
+                val vp = instance?.let { vByInstance[it] } ?: tripId?.let { vByTrip[it] }
+                val serviceDay = serviceDayOf(trip, now)
                 for (st in tu.stopTimes) {
                     if (st.scheduleRelationshipRaw == 1) continue // SKIPPED 跳过
                     // 站点匹配:stop_id 优先;仅给 stop_sequence 的 feed(Ełk)按行程行映射
@@ -343,12 +539,13 @@ class GtfsQueryEngine(
                         else -> false
                     }
                     if (!matches) continue
-                    val predictedMs = predictedTimeMs(st, trip, now) ?: continue
+                    val predictedMs = predictedTimeMs(st, trip, serviceDay) ?: continue
                     val eta = etaFrom(predictedMs, nowMs)
                     // 命中后才查 pattern 位置(方向内 O(1) 预计算表),不匹配的 TU 零成本
                     val stopPatternPos = index.routes[routeIdx].directions[dirIdx].positionOf(stopIdx)
                         .takeIf { it >= 0 }
-                    val key = tripId ?: "unknown"
+                    val vehiclePos = instance?.let { vPosByInstance[it] } ?: tripId?.let { vPosByTrip[it] }
+                    val key = instance ?: "unknown"
                     val existing = g.arrivals[key]
                     if (existing == null || etaOrder(eta) < etaOrder(existing.eta)) {
                         g.arrivals[key] = Arrival(
@@ -356,7 +553,7 @@ class GtfsQueryEngine(
                                 ?.let { io.allbus.core.model.VehicleId(it) },
                             vehicleLabel = tu.vehicle?.vehicleLabel ?: vp?.vehicleLabel,
                             eta = eta,
-                            stopsAway = stopsAway(tripId, stopPatternPos, vPosByTrip),
+                            stopsAway = stopsAway(stopPatternPos, vehiclePos),
                             occupancy = mapOccupancy(st.departureOccupancyRaw) ?: mapOccupancy(vp?.occupancyRaw),
                             uncertaintyMinutes = uncertaintyMinutesOf(st),
                             vehiclePlate = tu.vehicle?.licensePlate ?: vp?.licensePlate,
@@ -367,29 +564,32 @@ class GtfsQueryEngine(
                             carriages = vp?.carriages.orEmpty().map {
                                 CarriageOccupancy(it.label, it.occupancyPercent?.coerceIn(0, 100))
                             },
-                            platformCode = st.assignedStopId, // 静态索引未存 platform_code → 原始 id
+                            // assigned_stop_id 优先解析为静态站台码,未知站回退原始 id
+                            platformCode = st.assignedStopId?.let { assigned ->
+                                index.stopPlatformCode(assigned) ?: assigned
+                            },
                             headsign = st.stopHeadsign ?: tu.tripProperties?.tripHeadsign,
                             tripShortName = tu.tripProperties?.tripShortName,
-                            delaySeconds = delaySecondsOf(st, tripIdx, stopIdx, predictedMs, now),
+                            delaySeconds = delaySecondsOf(st, tripIdx, stopIdx, predictedMs, serviceDay),
                             frequency = null, // 仅 TripDescriptor.start_time 无法还原 headway
                         )
                     }
                 }
             }
         }
-        // 降级时刻表:RT 缺失/过期,或预测为空时补齐时刻表班次
-        if (groups.isEmpty()) {
+        // 降级时刻表:RT 缺失/过期,或全部预测落空时补齐时刻表班次
+        if (groups.all { it.arrivals.isEmpty() }) {
             val deps: List<ScheduledDeparture> = index.scheduledDepartures(stopId, now, arrivalsHorizon, 100)
             val filtered = routeId?.let { r -> deps.filter { it.route.id == r } } ?: deps
             for (d in filtered) {
                 val g = groupFor(d.route, d.directionId)
-                g.arrivals["sched-${d.at}"] = Arrival(eta = Eta.Scheduled(d.at))
+                g.arrivals["sched-${d.at}"] = Arrival(eta = Eta.Scheduled(d.at), frequency = d.frequency)
             }
         }
         // 空/收班裁定:当日仍有班次(窗外) → Ok 空(此刻暂无);全天无 → Empty(已收班)
-        if (groups.isEmpty()) {
+        if (groups.none { it.arrivals.isNotEmpty() }) {
             val anyToday = index.hasDeparture(stopId, now, Duration.ofHours(23))
-            if (anyToday) return TransitOutcome.Ok(StopArrivals(stop, emptyList()))
+            if (anyToday) return TransitOutcome.Ok(StopArrivals(stop, emptyList(), modifications))
             return TransitOutcome.Err(TransitError.Empty)
         }
         val cap = limit ?: 6
@@ -402,11 +602,26 @@ class GtfsQueryEngine(
                     arrivals = g.arrivals.values.take(cap),
                 )
             }
-        return TransitOutcome.Ok(StopArrivals(stop, routeArrivals))
+        return TransitOutcome.Ok(StopArrivals(stop, routeArrivals, modifications))
     }
 
-    private fun predictedTimeMs(st: RtStopTime, trip: RtTrip, now: Instant): Long? =
-        st.arrivalTimeMs ?: st.departureTimeMs ?: predictedFromDelay(st, trip, now)
+    /** 频率制实例键:trip_id + start_time + start_date(同一 trip 的多次发车不互相覆盖)。 */
+    private fun instanceKey(tripId: String, startTime: String?, startDate: String?): String =
+        if (startTime == null && startDate == null) tripId else "$tripId@${startDate.orEmpty()}T${startTime.orEmpty()}"
+
+    /** 服务日:TripDescriptor.start_date(yyyyMMdd)优先,缺省/非法回退今天。 */
+    private fun serviceDayOf(trip: RtTrip, now: Instant): LocalDate {
+        val raw = trip.startDate?.trim()
+        if (raw != null && raw.length == 8) {
+            runCatching {
+                LocalDate.of(raw.substring(0, 4).toInt(), raw.substring(4, 6).toInt(), raw.substring(6, 8).toInt())
+            }.getOrNull()?.let { return it }
+        }
+        return now.atZone(index.feedInfo.timezone).toLocalDate()
+    }
+
+    private fun predictedTimeMs(st: RtStopTime, trip: RtTrip, serviceDay: LocalDate): Long? =
+        st.arrivalTimeMs ?: st.departureTimeMs ?: predictedFromDelay(st, trip, serviceDay)
 
     private fun etaFrom(predictedMs: Long, nowMs: Long): Eta {
         val minutes = ceil((predictedMs - nowMs) / 60_000.0).toInt().coerceAtLeast(0)
@@ -428,7 +643,7 @@ class GtfsQueryEngine(
         tripIdx: Int?,
         stopIdx: Int,
         predictedMs: Long,
-        now: Instant,
+        serviceDay: LocalDate,
     ): Int? {
         st.arrivalDelaySec?.let { return it }
         st.departureDelaySec?.let { return it }
@@ -441,9 +656,8 @@ class GtfsQueryEngine(
         val sec = index.rowDep[row].takeIf { it >= 0 } ?: index.rowArr[row]
         if (sec < 0) return null
         val zone = index.feedInfo.timezone
-        val day = now.atZone(zone).toLocalDate()
-        if (!index.calendar.operates(rec.serviceIdx, day)) return null
-        val scheduledMs = GtfsTime.instant(day, sec, zone).toEpochMilli()
+        if (!index.calendar.operates(rec.serviceIdx, serviceDay)) return null
+        val scheduledMs = GtfsTime.instant(serviceDay, sec, zone).toEpochMilli()
         return ((predictedMs - scheduledMs) / 1000).toInt()
     }
 
@@ -456,7 +670,7 @@ class GtfsQueryEngine(
     }
 
     /** 预测缺绝对时间 → 静态时刻 + delay(docs §7.2);无服务日/无时刻 → null。 */
-    private fun predictedFromDelay(st: RtStopTime, trip: RtTrip, now: Instant): Long? {
+    private fun predictedFromDelay(st: RtStopTime, trip: RtTrip, serviceDay: LocalDate): Long? {
         val delay = st.arrivalDelaySec ?: st.departureDelaySec ?: return null
         val tripId = trip.tripId ?: return null
         val tripIdx = index.tripIdxByRawId[tripId] ?: return null
@@ -466,9 +680,8 @@ class GtfsQueryEngine(
         val sec = index.rowDep[row].takeIf { it >= 0 } ?: index.rowArr[row]
         if (sec < 0) return null
         val zone = index.feedInfo.timezone
-        val day = now.atZone(zone).toLocalDate()
-        if (!index.calendar.operates(rec.serviceIdx, day)) return null
-        return GtfsTime.instant(day, sec, zone).toEpochMilli() + delay * 1000L
+        if (!index.calendar.operates(rec.serviceIdx, serviceDay)) return null
+        return GtfsTime.instant(serviceDay, sec, zone).toEpochMilli() + delay * 1000L
     }
 
     private fun etaOrder(eta: Eta): Int = when (eta) {
@@ -479,10 +692,9 @@ class GtfsQueryEngine(
     }
 
     /** stopsAway = 站在众数 pattern 的位置 − 车当前投影位置(VP join 可得时)。 */
-    private fun stopsAway(tripId: String?, stopPatternPos: Int?, vPosByTrip: Map<String, Int>): Int? {
-        if (tripId == null || stopPatternPos == null) return null
-        val vPos = vPosByTrip[tripId] ?: return null
-        return (stopPatternPos - vPos).takeIf { it > 0 }
+    private fun stopsAway(stopPatternPos: Int?, vehiclePos: Int?): Int? {
+        if (stopPatternPos == null || vehiclePos == null) return null
+        return (stopPatternPos - vehiclePos).takeIf { it > 0 }
     }
 
     // ── notices:Alerts → Notice(过期过滤/SEVERE 置顶/稳定排序/内存分页) ──

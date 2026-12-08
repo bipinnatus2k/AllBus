@@ -36,4 +36,6 @@ data class RouteRealtime(
     val routeId: RouteId,
     val directionId: DirectionId,
     val vehicles: List<BusOnRoute>,
+    /** 当前生效的改道/甩站/替换站点(GTFS-RT TripModifications);空 = 无或后端未提供。 */
+    val modifications: List<TripModification> = emptyList(),
 )

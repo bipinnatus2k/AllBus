@@ -17,6 +17,7 @@ import io.allbus.core.gtfs.fare.TimeframeRow
 import io.allbus.core.gtfs.time.ServiceCalendar
 import io.allbus.core.model.FareInfo
 import io.allbus.core.model.FarePaymentMethod
+import io.allbus.core.model.FrequencyInfo
 import java.io.DataInput
 import java.io.DataOutput
 
@@ -30,7 +31,7 @@ import java.io.DataOutput
 internal object SnapshotCodec {
 
     private const val MAGIC = 0x4147534E // "AGSN"
-    private const val VERSION = 3 // v3:stop 层级/pathways/levels + 票价表/FareInfo(旧快照拒收 → 从 zip 重摄入)
+    private const val VERSION = 4 // v4:frequencies.txt 频率行 + 方向级 headway(旧快照拒收 → 从 zip 重摄入)
     private const val HEADER_PAYLOAD_OFFSET = 8L // magic + version
     private const val WRITE_BUFFER_BYTES = 64 * 1024
     private const val MAX_SNAPSHOT_BYTES = 256 * 1024 * 1024
@@ -104,6 +105,7 @@ internal object SnapshotCodec {
                 out.writeInt(d.firstSec)
                 out.writeInt(d.lastSec)
                 writeFareInfo(out, d.fareInfo)
+                writeFrequencyInfo(out, d.frequency)
                 out.writeInt(d.modalStops.size)
                 for (s in d.modalStops) out.writeInt(s)
             }
@@ -146,6 +148,15 @@ internal object SnapshotCodec {
             out.writeInt(t.routeIdx)
             out.writeInt(t.directionIdx)
             out.writeInt(t.serviceIdx)
+        }
+
+        // frequencies(频率行按 tripIdx/startSec 排序;空表仍写 0)
+        out.writeInt(index.frequencies.size)
+        for (f in index.frequencies) {
+            out.writeInt(f.tripIdx)
+            out.writeInt(f.startSec)
+            out.writeInt(f.endSec)
+            out.writeInt(f.headwaySec)
         }
 
         // 日历 bitset 原样(内存映像)
@@ -245,8 +256,9 @@ internal object SnapshotCodec {
                 val firstSec = inner.readInt()
                 val lastSec = inner.readInt()
                 val fareInfo = readFareInfo(inner)
+                val frequency = readFrequencyInfo(inner)
                 val stops = IntArray(inner.readInt()) { inner.readInt() }
-                rec.directions.add(DirectionRec(label, dirName, stops, firstSec, lastSec, fareInfo))
+                rec.directions.add(DirectionRec(label, dirName, stops, firstSec, lastSec, fareInfo, frequency))
             }
             rec
         }
@@ -319,6 +331,15 @@ internal object SnapshotCodec {
             TripRec(idRef, routeIdx, dirIdx, svcIdx)
         }
 
+        val frequencies = Array(inner.readInt()) {
+            FrequencyRec(
+                tripIdx = inner.readInt(),
+                startSec = inner.readInt(),
+                endSec = inner.readInt(),
+                headwaySec = inner.readInt(),
+            )
+        }
+
         // 日历 bitset 原样恢复
         val windowStart = java.time.LocalDate.ofEpochDay(inner.readLong())
         val idCount = inner.readInt()
@@ -377,6 +398,7 @@ internal object SnapshotCodec {
             invTrip = invTrip,
             invPos = invPos,
             fareTables = fareTables,
+            frequencies = frequencies,
         )
     }
 
@@ -413,6 +435,25 @@ internal object SnapshotCodec {
     }
 
     private fun readNullableInt(src: DataInput): Int? = if (src.readBoolean()) src.readInt() else null
+
+    private fun writeFrequencyInfo(out: DataOutput, info: FrequencyInfo?) {
+        out.writeBoolean(info != null)
+        if (info == null) return
+        writeNullableInt(out, info.headwaySeconds)
+        writeNullableInt(out, info.headwayMinSeconds)
+        writeNullableInt(out, info.headwayMaxSeconds)
+        out.writeBoolean(info.isFrequencyBased)
+    }
+
+    private fun readFrequencyInfo(src: DataInput): FrequencyInfo? {
+        if (!src.readBoolean()) return null
+        return FrequencyInfo(
+            headwaySeconds = readNullableInt(src),
+            headwayMinSeconds = readNullableInt(src),
+            headwayMaxSeconds = readNullableInt(src),
+            isFrequencyBased = src.readBoolean(),
+        )
+    }
 
     private fun writeFareInfo(out: DataOutput, info: FareInfo?) {
         out.writeBoolean(info != null)

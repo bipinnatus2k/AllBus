@@ -8,6 +8,7 @@ import java.time.ZoneId
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -181,6 +182,126 @@ class GtfsIngestorSpec {
         val now = Instant.parse("2026-07-02T23:50:00Z") // 07-03 07:50+08,例外删除
         val deps = index.scheduledDepartures(io.allbus.core.model.StopId("S2"), now, Duration.ofMinutes(90), limit = 10)
         assertEquals(0, deps.size)
+    }
+
+    // ── frequencies.txt:解析 / 窗口展开 / 首末站偏移 / 模板班次抑制 / 能力摘要 ──
+
+    private val frequencies = """
+        trip_id,start_time,end_time,headway_secs,exact_times
+        T1,06:00:00,07:00:00,300,1
+        T5,10:00:00,12:00:00,600,0
+        T6,25:00:00,26:00:00,1800,0
+        UNKNOWN,10:00:00,12:00:00,600,0
+        T2,10:00:00,10:00:00,600,0
+        T3,10:00:00,11:00:00,0,0
+    """.trimIndent() + "\n"
+
+    private fun frequencyIndex(): GtfsStaticIndex =
+        ingest(overrides = mapOf("frequencies.txt" to frequencies))
+
+    @Test
+    fun `frequencies解析_方向级headway摘要_非法行跳过`() {
+        val index = frequencyIndex()
+        assertTrue(index.hasFrequencies)
+
+        val r2 = index.routeDetail(io.allbus.core.model.RouteId("R2"))!!.directions.single()
+        // 单一 headway:headwaySeconds 可供 UI 直接展示,min/max 同时保留
+        assertEquals(600, r2.frequency!!.headwaySeconds)
+        assertEquals(600, r2.frequency!!.headwayMinSeconds)
+        assertEquals(600, r2.frequency!!.headwayMaxSeconds)
+
+        val r1dir0 = index.routeDetail(io.allbus.core.model.RouteId("R1"))!!
+            .directions.first { it.id.raw == "0" }
+        // T1 300s + T6 1800s → 区间制(min/max),无单一 headway
+        assertEquals(300, r1dir0.frequency!!.headwayMinSeconds)
+        assertEquals(1800, r1dir0.frequency!!.headwayMaxSeconds)
+        assertNull(r1dir0.frequency!!.headwaySeconds)
+
+        val r1dir1 = index.routeDetail(io.allbus.core.model.RouteId("R1"))!!
+            .directions.first { it.id.raw == "1" }
+        assertNull(r1dir1.frequency) // T4 无频率行
+
+        // 未知 trip / end<=start / headway<=0 全部跳过:只有 3 条有效频率行
+        assertEquals(3, index.frequencies.size)
+    }
+
+    @Test
+    fun `频率窗口展开_按headway与首站偏移生成班次`() {
+        val index = frequencyIndex()
+        val now = Instant.parse("2026-07-01T01:55:00Z") // 07-01 09:55+08
+        val s1 = index.scheduledDepartures(
+            io.allbus.core.model.StopId("S1"),
+            now,
+            Duration.ofMinutes(40),
+            limit = 10,
+        )
+        // T5 10:00 / 10:10 / 10:20 / 10:30(10:40 超窗);T5 模板 09:30 已被抑制
+        assertEquals(4, s1.size)
+        assertTrue(s1.all { it.route.id.raw == "R2" })
+        assertEquals(Instant.parse("2026-07-01T02:00:00Z"), s1[0].at)
+        assertTrue(s1.all { it.frequency?.headwaySeconds == 600 })
+
+        // S3 相对首站 +600s:T5 只在 10:10 / 10:20 / 10:30 出现
+        val s3 = index.scheduledDepartures(
+            io.allbus.core.model.StopId("S3"),
+            now,
+            Duration.ofMinutes(40),
+            limit = 10,
+        )
+        assertEquals(listOf("2026-07-01T02:10:00Z", "2026-07-01T02:20:00Z", "2026-07-01T02:30:00Z"), s3.map { it.at.toString() })
+        assertTrue(s3.all { it.frequency?.headwaySeconds == 600 })
+    }
+
+    @Test
+    fun `频率窗口_end独占_跨24点时间生效`() {
+        val index = frequencyIndex()
+        // 11:50+08 起 20 分钟:11:50 在窗内,12:00 == end 被排除
+        val boundary = index.scheduledDepartures(
+            io.allbus.core.model.StopId("S1"),
+            Instant.parse("2026-07-01T03:50:00Z"),
+            Duration.ofMinutes(20),
+            limit = 10,
+        )
+        assertEquals(1, boundary.size)
+        assertEquals(Instant.parse("2026-07-01T03:50:00Z"), boundary[0].at)
+
+        // T6 频率窗口 25:00-26:00(服务日 07-01)→ 07-02 01:00 / 01:30+08
+        val late = index.scheduledDepartures(
+            io.allbus.core.model.StopId("S1"),
+            Instant.parse("2026-07-01T16:30:00Z"),
+            Duration.ofHours(2),
+            limit = 10,
+        )
+        assertEquals(listOf("2026-07-01T17:00:00Z", "2026-07-01T17:30:00Z"), late.map { it.at.toString() })
+        assertTrue(late.all { it.frequency?.headwaySeconds == 1800 })
+    }
+
+    @Test
+    fun `频率班次抑制模板时刻_hasDeparture语义一致`() {
+        val index = frequencyIndex()
+        // 09:30-09:50+08:T5 模板 S3 09:40 被频率行抑制,窗内无其它班次
+        val s3 = index.scheduledDepartures(
+            io.allbus.core.model.StopId("S3"),
+            Instant.parse("2026-07-01T01:30:00Z"),
+            Duration.ofMinutes(20),
+            limit = 10,
+        )
+        assertEquals(0, s3.size)
+
+        assertTrue(
+            index.hasDeparture(
+                io.allbus.core.model.StopId("S1"),
+                Instant.parse("2026-07-01T01:55:00Z"),
+                Duration.ofMinutes(10),
+            ),
+        )
+        assertFalse(
+            index.hasDeparture(
+                io.allbus.core.model.StopId("S1"),
+                Instant.parse("2026-07-01T01:00:00Z"),
+                Duration.ofMinutes(10),
+            ),
+        )
     }
 
     // ── 过滤下推 / 包结构容错 ──

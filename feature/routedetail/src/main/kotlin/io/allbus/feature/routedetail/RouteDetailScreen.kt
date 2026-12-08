@@ -45,6 +45,7 @@ import io.allbus.core.model.StopArrivals
 import io.allbus.core.model.StopId
 import io.allbus.core.model.StopSummary
 import io.allbus.core.model.TransitOutcome
+import io.allbus.core.model.dataOrNull
 import io.allbus.feature.alert.AlertConfigBottomDialogContent
 import java.time.Instant
 import java.time.ZoneId
@@ -141,6 +142,7 @@ fun RouteDetailScreen(
     }
 }
 
+@Suppress("LongMethod") // 屏内容装配:元信息/公告/改道/焦点卡/时间轴/底栏在同一布局层级中
 @Composable
 private fun RouteDetailContent(
     detail: RouteDetail,
@@ -171,6 +173,8 @@ private fun RouteDetailContent(
     val pinMissingText = stringResource(R.string.route_pin_missing)
     val alertSavedText = stringResource(R.string.route_alert_saved)
     val stopNames = remember(direction) { direction.stops.map { it.name } }
+    // 临时改道/站点调整:无数据(旧后端/未携带)时整块不渲染
+    val modifications = state.realtime.dataOrNull?.modifications.orEmpty()
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -181,6 +185,7 @@ private fun RouteDetailContent(
                 lastBus = direction.lastBus,
                 fare = direction.fare,
                 fareInfo = direction.fareInfo,
+                frequency = direction.frequency,
                 onToggleDirection = {
                     detail.directions.firstOrNull { it.id != dir }?.let { onDirectionSelect(it.id) }
                 },
@@ -188,6 +193,12 @@ private fun RouteDetailContent(
             )
             // 场景化运营提醒:只显示命中当前线路/方向的 scope 公告;无匹配时整块隐藏。
             RouteScopedNotices(state.scopedNotices)
+            if (modifications.isNotEmpty()) {
+                DetourBanner(
+                    modifications = modifications,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
             if (selectedStop != null) {
                 FocusCard(
                     stopName = selectedStop?.name.orEmpty(),

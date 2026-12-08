@@ -18,6 +18,14 @@
     <string name="route_stop_count">%1$d stops</string>
     <string name="route_platform_code">Platform %1$s</string>
 
+    <!-- Detour / stop change (TripModifications; hidden when absent) -->
+    <string name="route_modification_title">Detour / stop change</string>
+    <string name="route_modification_replacement">Serving %1$s</string>
+
+    <!-- Frequency headway (direction summary) -->
+    <string name="route_frequency_minutes">Every %1$d min</string>
+    <string name="route_frequency_range">Every %1$d–%2$d min</string>
+
     <!-- Fare details (GTFS Fares v1/v2; hidden when absent) -->
     <string name="route_fare_detail_title">Fare details</string>
     <string name="route_fare_payment">Payment</string>

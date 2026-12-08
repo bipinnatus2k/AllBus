@@ -112,9 +112,9 @@ internal class GtfsBackend(
     private val rt = GtfsRealtimeStore(spec, auth, hooked, clock)
     private val closed = AtomicBoolean(false)
     private val scope = scope
-    private var fareCapsJob: Job? = null
+    private var capabilitiesJob: Job? = null
 
-    /** 摄入完成后才能诚实派生票价能力(manifest 在创建时看不到 zip 内容)。 */
+    /** 摄入完成后才能诚实派生票价/频率能力(manifest 在创建时看不到 zip 内容)。 */
     @Volatile
     override var manifest: BackendManifest = initialManifest
         private set
@@ -126,17 +126,19 @@ internal class GtfsBackend(
 
     fun start() {
         static.ensureFresh()
-        // 状态机异步到 Ready:一旦索引可用就把票价能力并入 manifest(TransitClient 的能力门据此放行)
-        fareCapsJob = scope.launch {
+        // 状态机异步到 Ready:一旦索引可用就把动态能力并入 manifest(TransitClient 的能力门据此放行)
+        capabilitiesJob = scope.launch {
             static.status.first { it is GtfsStaticStatus.Ready }
-            static.indexOrNull()?.let(::applyFareCapabilities)
+            static.indexOrNull()?.let(::applyDerivedCapabilities)
         }
     }
 
-    private fun applyFareCapabilities(idx: GtfsStaticIndex) {
-        val fareCaps = GtfsSpec.fareCapabilities(idx.fareTables)
-        if (fareCaps.isEmpty()) return
-        val merged = manifest.capabilities + fareCaps
+    /** 静态包内容决定的能力:票价表 / frequencies.txt;都没有 → 不声明(旧 feed 逐位不变)。 */
+    private fun applyDerivedCapabilities(idx: GtfsStaticIndex) {
+        val derived = GtfsSpec.fareCapabilities(idx.fareTables) +
+            GtfsSpec.frequencyCapabilities(idx.hasFrequencies)
+        if (derived.isEmpty()) return
+        val merged = manifest.capabilities + derived
         if (merged != manifest.capabilities) manifest = manifest.copy(capabilities = merged)
     }
 
@@ -174,7 +176,7 @@ internal class GtfsBackend(
         static.ensureFresh() // 未就绪/可重试失败 → 惰性单飞重试(PollEngine 节奏驱动)
         val idx = static.indexOrNull()
         if (idx != null) {
-            applyFareCapabilities(idx) // 兜底:状态回调未跑到的场景(如快照直读)
+            applyDerivedCapabilities(idx) // 兜底:状态回调未跑到的场景(如快照直读)
             return TransitOutcome.Ok(idx)
         }
         return TransitOutcome.Err(static.lastError() ?: TransitError.Network(retryAfterMs = 2_000, message = "静态数据准备中"))
@@ -241,7 +243,7 @@ internal class GtfsBackend(
 
     override fun close() {
         if (closed.compareAndSet(false, true)) {
-            fareCapsJob?.cancel()
+            capabilitiesJob?.cancel()
             static.close()
         }
     }
@@ -372,14 +374,19 @@ internal class GtfsRealtimeStore(
         val vehicles = ArrayList<io.allbus.core.gtfs.rt.RtVehicle>()
         val tripUpdates = ArrayList<io.allbus.core.gtfs.rt.RtTripUpdate>()
         val alerts = ArrayList<io.allbus.core.gtfs.rt.RtAlert>()
+        val tripModifications = ArrayList<io.allbus.core.gtfs.rt.RtTripModifications>()
+        // TripModifications 可能随任一实时 feed 下发;只在需要 RT 实体(VP/TU)时收集,
+        // 纯公告分页(needs=ALERTS)不做无谓复制。
+        val includeTripModifications = RtNeed.VEHICLES in needs || RtNeed.TRIP_UPDATES in needs
         for (s in relevant) {
             val d = s.data ?: continue
             if (nowMs - s.lastOkMs > staleAfterMs) continue
             vehicles += d.vehicles
             tripUpdates += d.tripUpdates
             alerts += d.alerts
+            if (includeTripModifications) tripModifications += d.tripModifications
         }
-        val snapshot = GtfsRtSnapshot(vehicles, tripUpdates, alerts, fetchedAt, stale)
+        val snapshot = GtfsRtSnapshot(vehicles, tripUpdates, alerts, fetchedAt, stale, tripModifications)
         snapshotCache[needs] = SnapshotCache(signature, snapshot)
         return snapshot
     }

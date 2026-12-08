@@ -104,6 +104,15 @@ class GtfsBackendSpec {
         return msg(1, uint(3, 1_782_950_400L)) + msg(2, str(1, "e1") + msg(3, tu))
     }
 
+    private fun rtTripModificationBytes(): ByteArray {
+        // FeedEntity.trip_modifications=8{1 selected_trips{1 trip_ids}, 4 modifications{1 start_selector{2 stop_id}}}
+        val selector = str(2, "S1")
+        val modification = msg(1, selector) + msg(4, str(2, "S4"))
+        val selected = str(1, "T1")
+        val tripModifications = msg(1, selected) + msg(4, modification)
+        return msg(1, uint(3, 1_782_950_400L)) + msg(2, str(1, "tm") + msg(8, tripModifications))
+    }
+
     private fun tempDir(): File = File.createTempFile("gtfs-data", "").let {
         it.delete()
         it.mkdirs()
@@ -321,9 +330,53 @@ class GtfsBackendSpec {
         awaitPrep(backend as PreparationReporter)
         assertTrue(Capability.FARE_INFO !in backend.manifest.capabilities)
         assertTrue(Capability.FARE_QUOTE !in backend.manifest.capabilities)
+        assertTrue(Capability.FREQUENCY_INFO !in backend.manifest.capabilities)
         val err = backend.fareQuote(FareQuery(StopId("S1"), StopId("S3"), RouteId("R1"))).errorOrNull()
         assertTrue(err is TransitError.Unsupported)
         assertEquals(Capability.FARE_QUOTE, (err as TransitError.Unsupported).capability)
+        scope.cancel()
+    }
+
+    @Test
+    fun `频率制feed_FREQUENCY_INFO摄入后派生`() = runTest {
+        val freqZip = SnapshotZip.miniBytes(
+            mapOf(
+                "frequencies.txt" to """
+                    trip_id,start_time,end_time,headway_secs,exact_times
+                    T5,10:00:00,12:00:00,600,0
+                """.trimIndent() + "\n",
+            ),
+        )
+        val fetcher = FakeFetcher().apply {
+            scripts["https://feed.example/gtfs.zip"] = { FeedResponse(200, null, null, freqZip) }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val factory = GtfsBackendFactory(fetcher, { tempDir() }, scope, MutableClock())
+        val backend = factory.create(manifest(gtfsJson), io.allbus.core.backend.ProviderConfig(), null).getOrNull()!!
+        awaitPrep(backend as PreparationReporter)
+        awaitCapabilities(backend, Capability.FREQUENCY_INFO)
+        val dir = backend.routeDetail(RouteId("R2")).getOrNull()!!.directions.single()
+        assertEquals(600, dir.frequency!!.headwaySeconds)
+        scope.cancel()
+    }
+
+    @Test
+    fun `trip_modifications随RT feed进入线路实时`() = runTest {
+        val fetcher = FakeFetcher().apply {
+            scripts["https://feed.example/gtfs.zip"] = { FeedResponse(200, null, null, SnapshotZip.miniBytes()) }
+            scripts["https://feed.example/rt.pb"] = { FeedResponse(200, null, null, rtTripModificationBytes()) }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val factory = GtfsBackendFactory(fetcher, { tempDir() }, scope, MutableClock())
+        val backend = factory.create(manifest(gtfsJson), io.allbus.core.backend.ProviderConfig(), null).getOrNull()!!
+        awaitPrep(backend as PreparationReporter)
+        assertTrue(Capability.TRIP_MODIFICATIONS in backend.manifest.capabilities)
+        val rt = backend.routeRealtime(RouteId("R1"), DirectionId("0")).getOrNull()!!
+        val m = rt.modifications.single()
+        assertEquals(listOf("T1"), m.tripIds)
+        assertEquals("S1", m.replacedStopIds.single().raw)
+        assertEquals("S4", m.replacementStops.single().stop.stopId.raw)
+        assertEquals("南门", m.replacementStops.single().stop.name)
         scope.cancel()
     }
 }
