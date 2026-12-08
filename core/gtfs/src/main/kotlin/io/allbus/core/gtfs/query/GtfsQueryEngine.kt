@@ -3,6 +3,8 @@ package io.allbus.core.gtfs.query
 import io.allbus.core.gtfs.index.GtfsStaticIndex
 import io.allbus.core.gtfs.index.ScheduledDeparture
 import io.allbus.core.gtfs.rt.RtAlert
+import io.allbus.core.gtfs.rt.RtEntitySelector
+import io.allbus.core.gtfs.rt.RtTimeRange
 import io.allbus.core.gtfs.rt.RtTripUpdate
 import io.allbus.core.gtfs.rt.RtVehicle
 import io.allbus.core.gtfs.time.GtfsTime
@@ -10,6 +12,10 @@ import io.allbus.core.model.Arrival
 import io.allbus.core.model.DirectionId
 import io.allbus.core.model.Eta
 import io.allbus.core.model.Notice
+import io.allbus.core.model.NoticeCause
+import io.allbus.core.model.NoticeEffect
+import io.allbus.core.model.NoticeScope
+import io.allbus.core.model.NoticeSeverity
 import io.allbus.core.model.Occupancy
 import io.allbus.core.model.Page
 import io.allbus.core.model.RouteArrivals
@@ -20,6 +26,7 @@ import io.allbus.core.model.RouteSummary
 import io.allbus.core.model.StopArrivals
 import io.allbus.core.model.StopId
 import io.allbus.core.model.StopSummary
+import io.allbus.core.model.TimeRange
 import io.allbus.core.model.TransitError
 import io.allbus.core.model.TransitOutcome
 import io.allbus.core.model.VehicleStatus
@@ -321,6 +328,7 @@ class GtfsQueryEngine(
 
     /** 公告不依赖静态索引(设备壳未就绪时也可调用;devserver 同用)。 */
     companion object {
+        @Suppress("CyclomaticComplexMethod") // 公告时段/作用域/分类映射集中于此
         suspend fun noticesFrom(
             snapshot: GtfsRtSnapshot?,
             clock: Clock,
@@ -328,25 +336,116 @@ class GtfsQueryEngine(
             pageSize: Int,
         ): TransitOutcome<Page<Notice>> {
             val nowMs = clock.millis()
-            val active = snapshot?.sortedAlerts.orEmpty().filter { a -> a.activeEndMs == null || a.activeEndMs >= nowMs }
+            val active = snapshot?.sortedAlerts.orEmpty().filter { a -> isAlertActive(a, nowMs) }
             val pageSizeSafe = pageSize.coerceAtLeast(1)
             val from = cursor.coerceAtLeast(0)
             val items = ArrayList<Notice>(minOf(pageSizeSafe, active.size))
             var i = from
             while (i < active.size && items.size < pageSizeSafe) {
-                val a = active[i++]
-                items.add(
-                    Notice(
-                        id = a.id,
-                        title = cleanAlertText(a.title) ?: "",
-                        body = cleanAlertText(a.body) ?: "",
-                        publishedAt = a.activeStartMs?.let { Instant.ofEpochMilli(it) },
-                        pinned = a.severityRaw == 4,
-                    ),
-                )
+                items.add(active[i++].toNotice())
             }
             val next = from + pageSizeSafe
             return TransitOutcome.Ok(Page(items, if (next < active.size) next else null))
+        }
+
+        /** active_period 任一覆盖 now 即有效;无 active_period → 保留(旧全局公告)。 */
+        private fun isAlertActive(alert: RtAlert, nowMs: Long): Boolean {
+            val periods = effectivePeriods(alert)
+            return periods.isEmpty() || periods.any { it.contains(nowMs) }
+        }
+
+        /** 解码器多时段为准;手写旧记录(只有兼容字段)退化为单时段。 */
+        private fun effectivePeriods(alert: RtAlert): List<RtTimeRange> = when {
+            alert.activePeriods.isNotEmpty() -> alert.activePeriods
+            alert.activeStartMs != null || alert.activeEndMs != null ->
+                listOf(RtTimeRange(alert.activeStartMs, alert.activeEndMs))
+            else -> emptyList()
+        }
+
+        private fun RtAlert.toNotice(): Notice {
+            val periods = effectivePeriods(this)
+            return Notice(
+                id = id,
+                title = cleanAlertText(title).orEmpty(),
+                body = cleanAlertText(body).orEmpty(),
+                publishedAt = activeStartMs?.let { Instant.ofEpochMilli(it) },
+                pinned = severityRaw == 4,
+                severity = severityOf(severityRaw),
+                cause = causeOf(causeRaw),
+                effect = effectOf(effectRaw),
+                url = url?.takeIf { it.isNotBlank() },
+                imageUrl = imageUrl?.takeIf { it.isNotBlank() },
+                imageAlt = cleanAlertText(imageAlt),
+                ttsTitle = cleanAlertText(ttsHeader),
+                ttsBody = cleanAlertText(ttsDescription),
+                scope = scopeOf(informedEntities),
+                activePeriods = periods.map {
+                    TimeRange(
+                        start = it.startMs?.let(Instant::ofEpochMilli),
+                        end = it.endMs?.let(Instant::ofEpochMilli),
+                    )
+                },
+            )
+        }
+
+        /**
+         * EntitySelector 多值展开为 NoticeScope 的维度集合(同维度 OR)。
+         * 注意:GTFS-RT 多个 informed_entity 之间是 OR,而 NoticeScope 是跨维度 AND;
+         * 这里做并集展开,与既有模型能力保持一致(单实体公告完全精确)。
+         */
+        private fun scopeOf(entities: List<RtEntitySelector>): NoticeScope {
+            if (entities.isEmpty()) return NoticeScope()
+            val agencyIds = LinkedHashSet<String>()
+            val routeIds = LinkedHashSet<RouteId>()
+            val routeTypes = LinkedHashSet<Int>()
+            val directionIds = LinkedHashSet<DirectionId>()
+            val tripIds = LinkedHashSet<String>()
+            val stopIds = LinkedHashSet<StopId>()
+            for (entity in entities) {
+                entity.agencyId?.takeIf { it.isNotBlank() }?.let(agencyIds::add)
+                (entity.routeId ?: entity.trip?.routeId)?.takeIf { it.isNotBlank() }?.let { routeIds.add(RouteId(it)) }
+                entity.routeTypeRaw?.let(routeTypes::add)
+                (entity.directionIdRaw ?: entity.trip?.directionId)?.let { directionIds.add(DirectionId(it.toString())) }
+                entity.trip?.tripId?.takeIf { it.isNotBlank() }?.let(tripIds::add)
+                entity.stopId?.takeIf { it.isNotBlank() }?.let { stopIds.add(StopId(it)) }
+            }
+            return NoticeScope(agencyIds, routeIds, routeTypes, directionIds, tripIds, stopIds)
+        }
+
+        private fun severityOf(raw: Int?): NoticeSeverity = when (raw) {
+            2 -> NoticeSeverity.INFO
+            3 -> NoticeSeverity.WARNING
+            4 -> NoticeSeverity.SEVERE
+            else -> NoticeSeverity.UNKNOWN
+        }
+
+        private fun causeOf(raw: Int?): NoticeCause = when (raw) {
+            2 -> NoticeCause.OTHER
+            3 -> NoticeCause.TECHNICAL_PROBLEM
+            4 -> NoticeCause.STRIKE
+            5 -> NoticeCause.DEMONSTRATION
+            6 -> NoticeCause.ACCIDENT
+            7 -> NoticeCause.HOLIDAY
+            8 -> NoticeCause.WEATHER
+            9 -> NoticeCause.MAINTENANCE
+            10 -> NoticeCause.CONSTRUCTION
+            11 -> NoticeCause.POLICE_ACTIVITY
+            12 -> NoticeCause.MEDICAL_EMERGENCY
+            else -> NoticeCause.UNKNOWN
+        }
+
+        private fun effectOf(raw: Int?): NoticeEffect = when (raw) {
+            1 -> NoticeEffect.NO_SERVICE
+            2 -> NoticeEffect.REDUCED_SERVICE
+            3 -> NoticeEffect.SIGNIFICANT_DELAYS
+            4 -> NoticeEffect.DETOUR
+            5 -> NoticeEffect.ADDITIONAL_SERVICE
+            6 -> NoticeEffect.MODIFIED_SERVICE
+            7 -> NoticeEffect.OTHER
+            9 -> NoticeEffect.STOP_MOVED
+            10 -> NoticeEffect.NO_EFFECT
+            11 -> NoticeEffect.ACCESSIBILITY_ISSUE
+            else -> NoticeEffect.UNKNOWN
         }
     }
 }

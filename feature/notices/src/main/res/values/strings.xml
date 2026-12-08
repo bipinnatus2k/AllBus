@@ -2,4 +2,22 @@
 <resources>
     <string name="notices_title">公告</string>
     <string name="notices_loading">加载中…</string>
+    <string name="notices_empty">暂无公告</string>
+
+    <string name="notices_filter_all">全部</string>
+    <string name="notices_filter_severe">严重</string>
+    <string name="notices_filter_warning">警告</string>
+    <string name="notices_filter_info">提示</string>
+
+    <string name="notice_tts_label">语音播报</string>
+    <string name="notice_tts_expand">展开播报文本</string>
+    <string name="notice_tts_collapse">收起播报文本</string>
+
+    <string name="notice_active_range">%1$s – %2$s</string>
+    <string name="notice_active_from">自 %1$s 起</string>
+    <string name="notice_active_until">至 %1$s</string>
+    <string name="notice_active_ongoing">持续生效</string>
+
+    <string name="notice_cd_image">公告图片</string>
+    <string name="notice_cd_link">打开公告链接</string>
 </resources>

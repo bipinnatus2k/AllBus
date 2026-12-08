@@ -19,8 +19,12 @@ import java.util.zip.GZIPInputStream
  * TripUpdate{1 trip, 2 stop_time_update, 3 vehicle, 4 timestamp, 5 delay};
  * StopTimeUpdate{1 stop_sequence, 2 arrival, 3 departure, 4 stop_id, 5 schedule_relationship};
  * StopTimeEvent{1 delay, 2 time};
- * Alert{1 active_period{1 start, 2 end}, 5 informed_entity, 10 header_text, 11 description_text, 14 severity_level};
- * TranslatedString{1 translation{1 text, 2 language}}。
+ * EntitySelector{1 agency_id, 2 route_id, 3 route_type, 4 trip, 5 stop_id, 6 direction_id};
+ * Alert{1/2/3 active/communication/impact_period, 5 informed_entity, 6 cause, 7 effect, 8 url,
+ *       10 header_text, 11 description_text, 12 tts_header_text, 13 tts_description_text,
+ *       14 severity_level, 15 image(TranslatedImage), 16 image_alternative_text,
+ *       17 cause_detail, 18 effect_detail};
+ * TranslatedString{1 translation{1 text, 2 language}};TranslatedImage 同构(translation.text=URL)。
  */
 object GtfsRtDecoder {
 
@@ -259,28 +263,112 @@ private class Parser(val bytes: ByteArray) {
         return zh?.first ?: en?.first ?: texts.firstOrNull()?.first
     }
 
+    /** TranslatedImage 与 TranslatedString 同构:取第一个 translation.text(即首个 localized_image URL)。 */
+    private fun decodeFirstTranslatedText(bytes: ByteArray): String? {
+        var first: String? = null
+        fields(bytes) { f, w, _, p ->
+            if (f == 1 && w == 2 && first == null) {
+                fields(p) { tf, tw, _, tp ->
+                    if (tf == 1 && tw == 2 && first == null) first = String(tp, Charsets.UTF_8)
+                }
+            }
+        }
+        return first
+    }
+
+    private fun decodeTimeRange(bytes: ByteArray): RtTimeRange {
+        var startMs: Long? = null
+        var endMs: Long? = null
+        fields(bytes) { f, w, v, _ ->
+            when (f) {
+                1 -> if (w == 0) startMs = v * 1000
+                2 -> if (w == 0) endMs = v * 1000
+            }
+        }
+        return RtTimeRange(startMs, endMs)
+    }
+
+    private fun decodeEntitySelector(bytes: ByteArray): RtEntitySelector {
+        var agencyId: String? = null
+        var routeId: String? = null
+        var routeType: Int? = null
+        var trip: RtTrip? = null
+        var stopId: String? = null
+        var directionId: Int? = null
+        fields(bytes) { f, w, v, p ->
+            when (f) {
+                1 -> if (w == 2) agencyId = String(p, Charsets.UTF_8)
+                2 -> if (w == 2) routeId = String(p, Charsets.UTF_8)
+                3 -> if (w == 0) routeType = v.toInt()
+                4 -> if (w == 2) trip = decodeTrip(p)
+                5 -> if (w == 2) stopId = String(p, Charsets.UTF_8)
+                6 -> if (w == 0) directionId = v.toInt()
+            }
+        }
+        return RtEntitySelector(agencyId, routeId, routeType, trip, stopId, directionId)
+    }
+
+    @Suppress("CyclomaticComplexMethod") // Alert protobuf 字段分派
     private fun decodeAlert(entityId: String?, bytes: ByteArray): RtAlert {
         var title: String? = null
         var body: String? = null
-        var startMs: Long? = null
-        var endMs: Long? = null
         var severity: Int? = null
+        var cause: Int? = null
+        var effect: Int? = null
+        var url: String? = null
+        var ttsHeader: String? = null
+        var ttsDescription: String? = null
+        var imageUrl: String? = null
+        var imageAlt: String? = null
+        var causeDetail: String? = null
+        var effectDetail: String? = null
+        val activePeriods = ArrayList<RtTimeRange>()
+        val communicationPeriods = ArrayList<RtTimeRange>()
+        val impactPeriods = ArrayList<RtTimeRange>()
+        val informedEntities = ArrayList<RtEntitySelector>()
         fields(bytes) { f, w, v, p ->
             when (f) {
-                1 -> if (w == 2) {
-                    fields(p) { tf, tw, tv, _ ->
-                        when (tf) {
-                            1 -> if (tw == 0) startMs = tv * 1000
-                            2 -> if (tw == 0) endMs = tv * 1000
-                        }
-                    }
-                }
+                1 -> if (w == 2) activePeriods.add(decodeTimeRange(p))
+                2 -> if (w == 2) communicationPeriods.add(decodeTimeRange(p))
+                3 -> if (w == 2) impactPeriods.add(decodeTimeRange(p))
+                5 -> if (w == 2) informedEntities.add(decodeEntitySelector(p))
+                6 -> if (w == 0) cause = v.toInt()
+                7 -> if (w == 0) effect = v.toInt()
+                8 -> if (w == 2) url = decodeTranslated(p)
                 10 -> if (w == 2) title = decodeTranslated(p)
                 11 -> if (w == 2) body = decodeTranslated(p)
+                12 -> if (w == 2) ttsHeader = decodeTranslated(p)
+                13 -> if (w == 2) ttsDescription = decodeTranslated(p)
                 14 -> if (w == 0) severity = v.toInt()
+                15 -> if (w == 2) imageUrl = decodeFirstTranslatedText(p)
+                16 -> if (w == 2) imageAlt = decodeTranslated(p)
+                17 -> if (w == 2) causeDetail = decodeTranslated(p)
+                18 -> if (w == 2) effectDetail = decodeTranslated(p)
             }
         }
-        return RtAlert(entityId ?: "", title, body, startMs, endMs, severity)
+        // 兼容投影:旧调用方只读首个 active_period
+        val firstActive = activePeriods.firstOrNull()
+        return RtAlert(
+            id = entityId ?: "",
+            title = title,
+            body = body,
+            activeStartMs = firstActive?.startMs,
+            activeEndMs = firstActive?.endMs,
+            severityRaw = severity,
+            activePeriods = activePeriods,
+            communicationPeriods = communicationPeriods,
+            impactPeriods = impactPeriods,
+            informedEntities = informedEntities,
+            causeRaw = cause,
+            effectRaw = effect,
+            url = url,
+            ttsHeader = ttsHeader,
+            ttsDescription = ttsDescription,
+            imageUrl = imageUrl,
+            imageAlt = imageAlt,
+            causeDetail = causeDetail,
+            effectDetail = effectDetail,
+        )
     }
 }
 

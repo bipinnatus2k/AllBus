@@ -47,4 +47,41 @@
     <string name="cd_direction_switch">切换方向</string>
     <string name="cd_stop_list">站点列表</string>
     <string name="cd_arrival_badge">到站信息</string>
+
+    <!-- 公告分类(公告屏与场景横幅共用) -->
+    <string name="notice_severity_info">提示</string>
+    <string name="notice_severity_warning">警告</string>
+    <string name="notice_severity_severe">严重</string>
+
+    <string name="notice_cause_other">其他原因</string>
+    <string name="notice_cause_technical_problem">技术故障</string>
+    <string name="notice_cause_strike">罢工</string>
+    <string name="notice_cause_demonstration">集会</string>
+    <string name="notice_cause_accident">事故</string>
+    <string name="notice_cause_holiday">节假日</string>
+    <string name="notice_cause_weather">天气</string>
+    <string name="notice_cause_maintenance">维护</string>
+    <string name="notice_cause_construction">施工</string>
+    <string name="notice_cause_police_activity">警务活动</string>
+    <string name="notice_cause_medical_emergency">医疗急救</string>
+
+    <string name="notice_effect_no_service">停运</string>
+    <string name="notice_effect_reduced_service">减班</string>
+    <string name="notice_effect_significant_delays">严重延误</string>
+    <string name="notice_effect_detour">绕行</string>
+    <string name="notice_effect_additional_service">加开班次</string>
+    <string name="notice_effect_modified_service">调整服务</string>
+    <string name="notice_effect_other">其他影响</string>
+    <string name="notice_effect_stop_moved">站点迁移</string>
+    <string name="notice_effect_no_effect">无影响</string>
+    <string name="notice_effect_accessibility_issue">无障碍提示</string>
+
+    <string name="notice_scope_agency">机构 %1$s</string>
+    <string name="notice_scope_route">线路 %1$s</string>
+    <string name="notice_scope_route_type">类型 %1$s</string>
+    <string name="notice_scope_direction">方向 %1$s</string>
+    <string name="notice_scope_trip">班次 %1$s</string>
+    <string name="notice_scope_stop">站点 %1$s</string>
+
+    <string name="notice_banner_title">运营提醒</string>
 </resources>

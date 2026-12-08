@@ -4,13 +4,19 @@ import io.allbus.core.gtfs.index.GtfsStaticIndex
 import io.allbus.core.gtfs.ingest.GtfsIngestor
 import io.allbus.core.gtfs.ingest.SnapshotZip
 import io.allbus.core.gtfs.rt.RtAlert
+import io.allbus.core.gtfs.rt.RtEntitySelector
 import io.allbus.core.gtfs.rt.RtStopTime
+import io.allbus.core.gtfs.rt.RtTimeRange
 import io.allbus.core.gtfs.rt.RtTrip
 import io.allbus.core.gtfs.rt.RtTripUpdate
 import io.allbus.core.gtfs.rt.RtVehicle
 import io.allbus.core.model.DirectionId
 import io.allbus.core.model.Eta
 import io.allbus.core.model.GeoPoint
+import io.allbus.core.model.NoticeCause
+import io.allbus.core.model.NoticeEffect
+import io.allbus.core.model.NoticeScope
+import io.allbus.core.model.NoticeSeverity
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.StopId
 import io.allbus.core.model.TransitError
@@ -366,5 +372,149 @@ class GtfsQueryEngineSpec {
             stale = true,
         )
         assertEquals(1, engine(index(), staleSnap).notices(0, 20).getOrNull()!!.items.size)
+    }
+
+    @Test
+    fun `notices_informed_entity映射作用域_分类与富内容`() = runTest {
+        val alert = RtAlert(
+            id = "a1",
+            title = "<b>1路绕行</b>",
+            body = "因  施工",
+            activeStartMs = now - 300_000,
+            activeEndMs = null,
+            severityRaw = 3,
+            activePeriods = listOf(RtTimeRange(now - 300_000, now + 3_600_000)),
+            informedEntities = listOf(
+                RtEntitySelector(
+                    agencyId = "AG",
+                    routeId = "R1",
+                    routeTypeRaw = 3,
+                    trip = RtTrip("T1", null, 0, null),
+                    stopId = "S2",
+                    directionIdRaw = 0,
+                ),
+                RtEntitySelector(stopId = "S3"),
+            ),
+            causeRaw = 6,
+            effectRaw = 4,
+            url = "https://example.org/alert",
+            ttsHeader = "语音标题",
+            ttsDescription = "语音正文",
+            imageUrl = "https://example.org/a.png",
+            imageAlt = "示意图",
+        )
+        val snap = GtfsRtSnapshot(emptyList(), emptyList(), listOf(alert), fetchedAtMs = now, stale = false)
+        val notice = engine(index(), snap).notices(0, 20).getOrNull()!!.items.single()
+
+        assertEquals("a1", notice.id)
+        assertEquals("1路绕行", notice.title)
+        assertEquals("因 施工", notice.body)
+        assertEquals(NoticeSeverity.WARNING, notice.severity)
+        assertEquals(NoticeCause.ACCIDENT, notice.cause)
+        assertEquals(NoticeEffect.DETOUR, notice.effect)
+        assertEquals("https://example.org/alert", notice.url)
+        assertEquals("https://example.org/a.png", notice.imageUrl)
+        assertEquals("示意图", notice.imageAlt)
+        assertEquals("语音标题", notice.ttsTitle)
+        assertEquals("语音正文", notice.ttsBody)
+        assertEquals(
+            NoticeScope(
+                agencyIds = setOf("AG"),
+                routeIds = setOf(RouteId("R1")),
+                routeTypes = setOf(3),
+                directionIds = setOf(DirectionId("0")),
+                tripIds = setOf("T1"),
+                stopIds = setOf(StopId("S2"), StopId("S3")),
+            ),
+            notice.scope,
+        )
+        assertEquals(1, notice.activePeriods.size)
+        assertEquals(now + 3_600_000, notice.activePeriods.single().end?.toEpochMilli())
+    }
+
+    @Test
+    fun `notices_多active_period_任一时段有效即保留`() = runTest {
+        val snap = GtfsRtSnapshot(
+            emptyList(),
+            emptyList(),
+            listOf(
+                // 首段已过期,第二段覆盖现在 → 保留
+                RtAlert(
+                    id = "a1",
+                    title = "跨时段",
+                    body = "b",
+                    activeStartMs = now - 900_000,
+                    activeEndMs = null,
+                    severityRaw = 2,
+                    activePeriods = listOf(
+                        RtTimeRange(now - 900_000, now - 600_000),
+                        RtTimeRange(now - 300_000, now + 600_000),
+                    ),
+                ),
+                // 全部已过期 → 过滤
+                RtAlert(
+                    id = "a2",
+                    title = "全过期",
+                    body = "b",
+                    activeStartMs = now - 900_000,
+                    activeEndMs = null,
+                    severityRaw = 2,
+                    activePeriods = listOf(
+                        RtTimeRange(now - 900_000, now - 600_000),
+                        RtTimeRange(now - 1_200_000, now - 1_000_000),
+                    ),
+                ),
+                // 尚未开始 → 过滤
+                RtAlert(
+                    id = "a3",
+                    title = "未开始",
+                    body = "b",
+                    activeStartMs = now + 600_000,
+                    activeEndMs = null,
+                    severityRaw = 2,
+                    activePeriods = listOf(RtTimeRange(now + 600_000, now + 900_000)),
+                ),
+            ),
+            fetchedAtMs = now,
+            stale = false,
+        )
+        val page = engine(index(), snap).notices(0, 20).getOrNull()!!
+        assertEquals(listOf("a1"), page.items.map { it.id })
+        assertEquals(2, page.items.single().activePeriods.size)
+    }
+
+    @Test
+    fun `notices_无active_period保留_旧字段单一时段仍过滤`() = runTest {
+        val snap = GtfsRtSnapshot(
+            emptyList(),
+            emptyList(),
+            listOf(
+                RtAlert("a1", "无时段", "b", now - 300_000, null, 2),
+                RtAlert("a2", "旧字段未来", "b", now + 600_000, now + 900_000, 2),
+                RtAlert("a3", "旧字段过期", "b", now - 900_000, now - 600_000, 2),
+            ),
+            fetchedAtMs = now,
+            stale = false,
+        )
+        val page = engine(index(), snap).notices(0, 20).getOrNull()!!
+        assertEquals(listOf("a1"), page.items.map { it.id })
+    }
+
+    @Test
+    fun `notices_排序_SEVERE优先_发布时间倒序_id升序`() = runTest {
+        val snap = GtfsRtSnapshot(
+            emptyList(),
+            emptyList(),
+            listOf(
+                RtAlert("a1", "普通较新", "b", now - 100_000, null, 2),
+                RtAlert("b1", "严重同刻A", "b", now - 500_000, null, 4),
+                RtAlert("b2", "严重同刻B", "b", now - 500_000, null, 4),
+                RtAlert("a2", "普通较旧", "b", now - 800_000, null, 2),
+            ),
+            fetchedAtMs = now,
+            stale = false,
+        )
+        val page = engine(index(), snap).notices(0, 20).getOrNull()!!
+        assertEquals(listOf("b1", "b2", "a1", "a2"), page.items.map { it.id })
     }
 }

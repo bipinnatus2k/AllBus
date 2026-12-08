@@ -8,10 +8,14 @@ import io.allbus.core.data.StopRef
 import io.allbus.core.data.TransitClient
 import io.allbus.core.data.stopFavoriteKey
 import io.allbus.core.data.toResolution
+import io.allbus.core.designsystem.semantic.scopedNotices
+import io.allbus.core.model.Capability
+import io.allbus.core.model.Notice
 import io.allbus.core.model.Realtime
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.StopArrivals
 import io.allbus.core.model.StopId
+import io.allbus.core.model.TransitOutcome
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -21,6 +25,8 @@ import kotlinx.coroutines.launch
 data class StationDetailUiState(
     val arrivals: Realtime<StopArrivals> = Realtime.Loading,
     val favorite: Boolean = false,
+    /** 命中当前站点/线路的场景化公告(全局公告留在公告屏)。 */
+    val scopedNotices: List<Notice> = emptyList(),
 )
 
 /**
@@ -44,6 +50,8 @@ class StationDetailViewModel(
     /** 收藏状态流(工单 14:不再一次性读;toggle 后自动更新)。 */
     private val favorite = favorites.isFavoriteFlow(stopFavoriteKey(stopId, site))
 
+    private val notices = MutableStateFlow<List<Notice>>(emptyList())
+
     // 不要把「每秒时钟」并进 UI state —— 那会让整屏到站列表每秒重组;
     // 「N 秒前更新」由 UpdatedCaption 叶子自己 tick。
     val state: StateFlow<StationDetailUiState> = kotlinx.coroutines.flow.combine(
@@ -51,8 +59,37 @@ class StationDetailViewModel(
         site?.let { transit.observeStopArrivals(StopRef(it, stopId), routeId = routeIdValue) }
             ?: transit.observeStopArrivals(stopId, routeId = routeIdValue),
         favorite,
-    ) { arrivals, fav -> StationDetailUiState(arrivals = arrivals, favorite = fav) }
+        notices,
+    ) { arrivals, fav, allNotices ->
+        StationDetailUiState(
+            arrivals = arrivals,
+            favorite = fav,
+            scopedNotices = scopedNotices(
+                allNotices,
+                routeId = routeIdValue,
+                stopId = stopId,
+            ),
+        )
+    }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), StationDetailUiState())
+
+    init {
+        loadNotices()
+    }
+
+    /**
+     * 场景化公告:独立协程加载,失败静默(不阻塞到站;无作用域公告时横幅整块隐藏)。
+     * 站点页无方向/行程上下文,按 stop/route(及其它未限定维度)过滤。
+     */
+    private fun loadNotices() {
+        viewModelScope.launch {
+            if (!transit.supports(Capability.NOTICE_SCOPES)) return@launch
+            when (val outcome = transit.notices(cursor = 0, pageSize = 50)) {
+                is TransitOutcome.Ok -> notices.value = outcome.value.items
+                is TransitOutcome.Err -> Unit
+            }
+        }
+    }
 
     fun refresh() {
         viewModelScope.launch {

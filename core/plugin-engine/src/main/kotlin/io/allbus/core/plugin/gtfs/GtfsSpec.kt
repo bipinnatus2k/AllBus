@@ -119,7 +119,11 @@ class GtfsSpec private constructor(
             ) {
                 caps.add(Capability.ROUTE_REALTIME)
             }
-            if (feedsResolved.any { it.kind == GtfsFeedKind.ALERTS || it.kind == GtfsFeedKind.ALL }) caps.add(Capability.NOTICES)
+            if (feedsResolved.any { it.kind == GtfsFeedKind.ALERTS || it.kind == GtfsFeedKind.ALL }) {
+                caps.add(Capability.NOTICES)
+                // GTFS-RT Alert 天然含 informed_entity(线路/站点/方向/行程/机构)与分类/富内容
+                caps.add(Capability.NOTICE_SCOPES)
+            }
             val hints = buildMap {
                 if (Capability.ROUTE_REALTIME in caps) put(Capability.ROUTE_REALTIME, 15)
                 put(Capability.STOP_ARRIVALS, 15)

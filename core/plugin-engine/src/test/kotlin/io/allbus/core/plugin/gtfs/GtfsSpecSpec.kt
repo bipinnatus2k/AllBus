@@ -65,6 +65,7 @@ class GtfsSpecSpec {
             )
         assertTrue(Capability.ROUTE_REALTIME in s.derivedCaps)
         assertTrue(Capability.NOTICES in s.derivedCaps)
+        assertTrue(Capability.NOTICE_SCOPES in s.derivedCaps)
         assertEquals(2, s.feeds.size)
 
         val merged =
@@ -77,9 +78,25 @@ class GtfsSpecSpec {
             )
         assertTrue(Capability.ROUTE_REALTIME in merged.derivedCaps)
         assertTrue(Capability.NOTICES in merged.derivedCaps) // 缺 kind = all
+        assertTrue(Capability.NOTICE_SCOPES in merged.derivedCaps)
         assertEquals(15, merged.pollHints[Capability.ROUTE_REALTIME])
         assertEquals(15, merged.pollHints[Capability.STOP_ARRIVALS])
         assertEquals(300, merged.pollHints[Capability.NOTICES])
+    }
+
+    @Test
+    fun `无alerts_feed不派生公告作用域能力`() {
+        val vpOnly =
+            spec(
+                """
+            {"id":"g","name":"g","version":"1","protocol":"allbus.gtfs/1",
+             "static":{"url":"https://a.org/static.zip"},
+             "feeds":[{"url":"https://a.org/vp.pb","kind":"vehicle_positions"},
+                      {"url":"https://a.org/tu.pb","kind":"trip_updates"}]}
+                """.trimIndent(),
+            )
+        assertTrue(Capability.NOTICES !in vpOnly.derivedCaps)
+        assertTrue(Capability.NOTICE_SCOPES !in vpOnly.derivedCaps)
     }
 
     @Test

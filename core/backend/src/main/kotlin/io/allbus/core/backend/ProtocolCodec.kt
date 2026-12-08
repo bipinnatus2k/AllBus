@@ -1,3 +1,5 @@
+@file:Suppress("TooManyFunctions") // 全部 op × wire DTO 映射集中一处,函数数自然超限
+
 package io.allbus.core.backend
 
 import io.allbus.core.model.Arrival
@@ -26,6 +28,7 @@ import io.allbus.core.model.Occupancy
 import io.allbus.core.model.Page
 import io.allbus.core.model.Pathway
 import io.allbus.core.model.PathwayMode
+import io.allbus.core.model.ReplacementStop
 import io.allbus.core.model.RouteDetail
 import io.allbus.core.model.RouteDirection
 import io.allbus.core.model.RouteId
@@ -43,7 +46,6 @@ import io.allbus.core.model.TimeRange
 import io.allbus.core.model.TransitError
 import io.allbus.core.model.TransitOutcome
 import io.allbus.core.model.TripModification
-import io.allbus.core.model.ReplacementStop
 import io.allbus.core.model.VehicleId
 import io.allbus.core.model.VehicleStatus
 import io.allbus.core.model.WheelchairAccessibility

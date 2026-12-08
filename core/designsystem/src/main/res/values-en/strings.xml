@@ -43,4 +43,40 @@
     <string name="cd_direction_switch">Switch direction</string>
     <string name="cd_stop_list">Stop list</string>
     <string name="cd_arrival_badge">Arrival info</string>
+
+    <string name="notice_severity_info">Info</string>
+    <string name="notice_severity_warning">Warning</string>
+    <string name="notice_severity_severe">Severe</string>
+
+    <string name="notice_cause_other">Other cause</string>
+    <string name="notice_cause_technical_problem">Technical problem</string>
+    <string name="notice_cause_strike">Strike</string>
+    <string name="notice_cause_demonstration">Demonstration</string>
+    <string name="notice_cause_accident">Accident</string>
+    <string name="notice_cause_holiday">Holiday</string>
+    <string name="notice_cause_weather">Weather</string>
+    <string name="notice_cause_maintenance">Maintenance</string>
+    <string name="notice_cause_construction">Construction</string>
+    <string name="notice_cause_police_activity">Police activity</string>
+    <string name="notice_cause_medical_emergency">Medical emergency</string>
+
+    <string name="notice_effect_no_service">No service</string>
+    <string name="notice_effect_reduced_service">Reduced service</string>
+    <string name="notice_effect_significant_delays">Significant delays</string>
+    <string name="notice_effect_detour">Detour</string>
+    <string name="notice_effect_additional_service">Additional service</string>
+    <string name="notice_effect_modified_service">Modified service</string>
+    <string name="notice_effect_other">Other effect</string>
+    <string name="notice_effect_stop_moved">Stop moved</string>
+    <string name="notice_effect_no_effect">No effect</string>
+    <string name="notice_effect_accessibility_issue">Accessibility issue</string>
+
+    <string name="notice_scope_agency">Agency %1$s</string>
+    <string name="notice_scope_route">Route %1$s</string>
+    <string name="notice_scope_route_type">Type %1$s</string>
+    <string name="notice_scope_direction">Direction %1$s</string>
+    <string name="notice_scope_trip">Trip %1$s</string>
+    <string name="notice_scope_stop">Stop %1$s</string>
+
+    <string name="notice_banner_title">Service alerts</string>
 </resources>

@@ -29,11 +29,13 @@ import io.allbus.core.component.layout.AppScaffold
 import io.allbus.core.data.SiteId
 import io.allbus.core.designsystem.semantic.ErrorState
 import io.allbus.core.designsystem.semantic.RealtimeStateView
+import io.allbus.core.designsystem.semantic.ScopedNoticeBanner
 import io.allbus.core.designsystem.semantic.StopTimeline
 import io.allbus.core.designsystem.semantic.errorText
 import io.allbus.core.designsystem.semantic.stopRealtimeViews
 import io.allbus.core.model.Arrival
 import io.allbus.core.model.DirectionId
+import io.allbus.core.model.Notice
 import io.allbus.core.model.Realtime
 import io.allbus.core.model.RouteDetail
 import io.allbus.core.model.RouteDirection
@@ -183,6 +185,8 @@ private fun RouteDetailContent(
                 },
                 onOpenSchedule = { showSchedule = true },
             )
+            // 场景化运营提醒:只显示命中当前线路/方向的 scope 公告;无匹配时整块隐藏。
+            RouteScopedNotices(state.scopedNotices)
             if (selectedStop != null) {
                 FocusCard(
                     stopName = selectedStop?.name.orEmpty(),
@@ -252,6 +256,16 @@ private fun RouteDetailContent(
             onDismiss = { showAlert = false },
         )
     }
+}
+
+/** 场景化公告横幅:无匹配(空列表)时整块不渲染。 */
+@Composable
+private fun RouteScopedNotices(notices: List<Notice>, modifier: Modifier = Modifier) {
+    if (notices.isEmpty()) return
+    ScopedNoticeBanner(
+        notices = notices,
+        modifier = modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+    )
 }
 
 /** 上车提醒弹层壳:MochiSheet + 站点/提前量配置内容,确认后交回调用方落库。 */

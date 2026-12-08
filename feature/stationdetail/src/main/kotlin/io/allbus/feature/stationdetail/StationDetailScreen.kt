@@ -14,10 +14,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.allbus.core.component.layout.AppScaffold
 import io.allbus.core.designsystem.semantic.ArrivalCard
 import io.allbus.core.designsystem.semantic.RealtimeStateView
+import io.allbus.core.designsystem.semantic.ScopedNoticeBanner
 import io.allbus.core.model.Realtime
 import io.allbus.core.model.StopSummary
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -41,6 +43,7 @@ import ui.feice.mochi.icons.MochiIonicon
  * overscroll 由本屏显式接线(rememberMochiOverscrollEffect + LazyColumn overscrollEffect 参数),
  * 刷新指示器贴列表上沿,内容用 mochiRefreshHold 让出停住高度;刷新触发语义不变。
  */
+@Suppress("LongMethod") // 顶栏动作 + 下拉刷新接线 + 列表装配集中于一屏(与改造前同一结构)
 @Composable
 fun StationDetailScreen(
     viewModel: StationDetailViewModel,
@@ -127,6 +130,14 @@ fun StationDetailScreen(
                             .fillMaxSize()
                             .mochiRefreshHold(refreshState),
                     ) {
+                        if (state.scopedNotices.isNotEmpty()) {
+                            item(key = "notice/banner") {
+                                ScopedNoticeBanner(
+                                    notices = state.scopedNotices,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                )
+                            }
+                        }
                         arrivals.routes.forEach { routeArrivals ->
                             items(
                                 items = routeArrivals.arrivals,

@@ -83,6 +83,47 @@ class GtfsRtDecoderSpec {
         return a
     }
 
+    /** TranslatedString{1 translation{1 text, 2 language}}。 */
+    private fun translated(text: String, language: String? = null): ByteArray {
+        var t = str(1, text)
+        language?.let { t += str(2, it) }
+        return msg(1, t)
+    }
+
+    private fun period(startSec: Long? = null, endSec: Long? = null): ByteArray {
+        var p = ByteArray(0)
+        startSec?.let { p += uint(1, it) }
+        endSec?.let { p += uint(2, it) }
+        return p
+    }
+
+    private fun entitySelector(
+        agencyId: String? = null,
+        routeId: String? = null,
+        routeType: Int? = null,
+        trip: ByteArray? = null,
+        stopId: String? = null,
+        directionId: Int? = null,
+    ): ByteArray {
+        var s = ByteArray(0)
+        agencyId?.let { s += str(1, it) }
+        routeId?.let { s += str(2, it) }
+        routeType?.let { s += uint(3, it.toLong()) }
+        trip?.let { s += msg(4, it) }
+        stopId?.let { s += str(5, it) }
+        directionId?.let { s += uint(6, it.toLong()) }
+        return s
+    }
+
+    /** TranslatedImage{1 translation{1 text, 2 language}}。 */
+    private fun image(vararg translations: Pair<String, String?>): ByteArray {
+        var body = ByteArray(0)
+        for ((text, language) in translations) {
+            body += translated(text, language)
+        }
+        return body
+    }
+
     private fun msgBody(id: String, content: ByteArray) = str(1, id) + content
 
     private fun feed(vararg entityBodies: ByteArray, headerMsg: ByteArray = header): ByteArray {
@@ -211,5 +252,112 @@ class GtfsRtDecoderSpec {
     fun `损坏gzip_Parse`() {
         val err = GtfsRtDecoder.decode(byteArrayOf(0x1F.toByte(), 0x8B.toByte()) + ByteArray(10)).errorOrNull()
         assertTrue(err != null)
+    }
+
+    // ── Alert 全字段(docs/gtfs-native.md §7;proto v2 字段号) ──
+
+    @Test
+    fun `alert_多时段_通讯与影响时段全部保留_首时段兼容字段`() {
+        var a = msg(1, period(1_700_000_000L, 1_700_003_600L))
+        a += msg(1, period(1_700_007_200L)) // 第二个 active_period,无 end
+        a += msg(2, period(1_700_000_000L, 1_700_000_600L))
+        a += msg(3, period(1_700_000_000L, 1_700_018_000L))
+        a += msg(10, translated("标题"))
+
+        val alert = GtfsRtDecoder.decode(feed(msgBody("a1", msg(5, a)))).getOrNull()!!.alerts.single()
+        assertEquals(2, alert.activePeriods.size)
+        assertEquals(1_700_000_000L * 1000, alert.activePeriods[0].startMs)
+        assertEquals(1_700_003_600L * 1000, alert.activePeriods[0].endMs)
+        assertEquals(1_700_007_200L * 1000, alert.activePeriods[1].startMs)
+        assertNull(alert.activePeriods[1].endMs)
+        // 旧字段兼容:仍取第一个 active_period
+        assertEquals(1_700_000_000L * 1000, alert.activeStartMs)
+        assertEquals(1_700_003_600L * 1000, alert.activeEndMs)
+        assertEquals(1, alert.communicationPeriods.size)
+        assertEquals(1_700_000_600L * 1000, alert.communicationPeriods.single().endMs)
+        assertEquals(1, alert.impactPeriods.size)
+        assertEquals(1_700_018_000L * 1000, alert.impactPeriods.single().endMs)
+    }
+
+    @Test
+    fun `alert_informed_entity_选择器与分类枚举`() {
+        val selectorWithTrip = entitySelector(
+            agencyId = "AG",
+            routeId = "R9",
+            routeType = 3,
+            trip = tripDescriptor(tripId = "T1", dir = 1),
+            stopId = "S2",
+            directionId = 1,
+        )
+        val selectorStopOnly = entitySelector(stopId = "S3")
+        var a = msg(5, selectorWithTrip) + msg(5, selectorStopOnly)
+        a += uint(6, 6) // cause ACCIDENT
+        a += uint(7, 3) // effect SIGNIFICANT_DELAYS
+        a += msg(10, translated("标题"))
+        a += msg(11, translated("正文"))
+
+        val alert = GtfsRtDecoder.decode(feed(msgBody("a1", msg(5, a)))).getOrNull()!!.alerts.single()
+        assertEquals(2, alert.informedEntities.size)
+        val first = alert.informedEntities[0]
+        assertEquals("AG", first.agencyId)
+        assertEquals("R9", first.routeId)
+        assertEquals(3, first.routeTypeRaw)
+        assertEquals("T1", first.trip?.tripId)
+        assertEquals("S2", first.stopId)
+        assertEquals(1, first.directionIdRaw)
+        assertEquals("S3", alert.informedEntities[1].stopId)
+        assertEquals(6, alert.causeRaw)
+        assertEquals(3, alert.effectRaw)
+    }
+
+    @Test
+    fun `alert_url_tts_图片_详情翻译串`() {
+        var a = msg(8, translated("https://example.org/alert", "en"))
+        a += msg(10, translated("标题", "zh"))
+        a += msg(11, translated("正文", "zh"))
+        a += msg(12, translated("语音标题", "zh"))
+        a += msg(13, translated("语音正文", "zh"))
+        a += uint(14, 3)
+        // TranslatedImage:翻译顺序为 en → zh;取第一个 localized_image URL(不做 zh 优先)
+        a += msg(15, image("https://example.org/en.png" to "en", "https://example.org/zh.png" to "zh"))
+        a += msg(16, translated("站台施工示意图", "zh"))
+        a += msg(17, translated("施工", "zh"))
+        a += msg(18, translated("绕行", "zh"))
+
+        val alert = GtfsRtDecoder.decode(feed(msgBody("a1", msg(5, a)))).getOrNull()!!.alerts.single()
+        assertEquals("https://example.org/alert", alert.url)
+        assertEquals("语音标题", alert.ttsHeader)
+        assertEquals("语音正文", alert.ttsDescription)
+        assertEquals(3, alert.severityRaw)
+        assertEquals("https://example.org/en.png", alert.imageUrl)
+        assertEquals("站台施工示意图", alert.imageAlt)
+        assertEquals("施工", alert.causeDetail)
+        assertEquals("绕行", alert.effectDetail)
+    }
+
+    @Test
+    fun `alert_可选字段缺省_null与空集合`() {
+        val alert = GtfsRtDecoder.decode(feed(msgBody("a1", msg(5, uint(14, 2))))).getOrNull()!!.alerts.single()
+        assertNull(alert.title)
+        assertNull(alert.body)
+        assertNull(alert.url)
+        assertNull(alert.imageUrl)
+        assertNull(alert.ttsHeader)
+        assertTrue(alert.activePeriods.isEmpty())
+        assertTrue(alert.communicationPeriods.isEmpty())
+        assertTrue(alert.impactPeriods.isEmpty())
+        assertTrue(alert.informedEntities.isEmpty())
+        assertNull(alert.causeRaw)
+        assertNull(alert.effectRaw)
+    }
+
+    @Test
+    fun `alert_未知字段_跳过`() {
+        var a = msg(1, period(1_700_000_000L))
+        a += uint(99, 7) + msg(100, ByteArray(5))
+        a += msg(10, translated("标题"))
+        val alert = GtfsRtDecoder.decode(feed(msgBody("a1", msg(5, a)))).getOrNull()!!.alerts.single()
+        assertEquals("标题", alert.title)
+        assertEquals(1, alert.activePeriods.size)
     }
 }
