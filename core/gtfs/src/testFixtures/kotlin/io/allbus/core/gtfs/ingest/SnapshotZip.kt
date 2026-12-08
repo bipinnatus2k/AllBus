@@ -32,7 +32,8 @@ object SnapshotZip {
         rootPrefix: String = "",
     ): ByteArray = ByteArrayOutputStream().let { out ->
         ZipOutputStream(out).use { z ->
-            FILES.filter { it !in omit }.forEach { name ->
+            // overrides 的额外 key 允许测试按需追加可选表(如 fares),仍以 fixtures 为基线
+            (FILES + overrides.keys).distinct().filter { it !in omit }.forEach { name ->
                 val content = overrides[name] ?: readResource(name)
                 z.putNextEntry(ZipEntry(rootPrefix + name))
                 z.write(content.toByteArray(Charsets.UTF_8))

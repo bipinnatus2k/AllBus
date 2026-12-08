@@ -1,5 +1,6 @@
 package io.allbus.core.gtfs.query
 
+import io.allbus.core.gtfs.fare.FareEngine
 import io.allbus.core.gtfs.index.GtfsStaticIndex
 import io.allbus.core.gtfs.index.ScheduledDeparture
 import io.allbus.core.gtfs.rt.RtAlert
@@ -7,8 +8,11 @@ import io.allbus.core.gtfs.rt.RtTripUpdate
 import io.allbus.core.gtfs.rt.RtVehicle
 import io.allbus.core.gtfs.time.GtfsTime
 import io.allbus.core.model.Arrival
+import io.allbus.core.model.Capability
 import io.allbus.core.model.DirectionId
 import io.allbus.core.model.Eta
+import io.allbus.core.model.FareQuery
+import io.allbus.core.model.FareQuote
 import io.allbus.core.model.Notice
 import io.allbus.core.model.Occupancy
 import io.allbus.core.model.Page
@@ -66,6 +70,58 @@ class GtfsQueryEngine(
 ) {
 
     // ── 静态类 op(工单 18:直读索引的三个包装已删;壳/devserver 各自直读 [GtfsStaticIndex]) ──
+
+    /**
+     * 起终点票价试算(Fares v2 优先,无规则命中回落 v1):
+     * - feed 没有票价表 → Unsupported(FARE_QUOTE);
+     * - 未知站点/线路 → Empty;
+     * - 有票价表但无匹配规则 → Empty。
+     */
+    fun fareQuote(query: FareQuery): TransitOutcome<FareQuote> {
+        val tables = index.fareTables ?: return TransitOutcome.Err(TransitError.Unsupported(Capability.FARE_QUOTE))
+        if (index.stopIdxByRawId[query.fromStopId.raw] == null ||
+            index.stopIdxByRawId[query.toStopId.raw] == null
+        ) {
+            return TransitOutcome.Err(TransitError.Empty)
+        }
+        val routeId = query.routeId
+        if (routeId != null && index.routeIdxByRawId[routeId.raw] == null) {
+            return TransitOutcome.Err(TransitError.Empty)
+        }
+        val zone = index.feedInfo.timezone
+        val engine = FareEngine(tables, index.calendar, zone)
+        val resolvedRoute = routeId ?: resolveRouteFor(query)
+        val quote = engine.quote(query.copy(routeId = resolvedRoute))
+            ?: return TransitOutcome.Err(TransitError.Empty)
+        return TransitOutcome.Ok(quote)
+    }
+
+    /** routeId 缺省时:找同时经停起终点的线路(有方向时校验站序,and to 在 from 之后)。 */
+    private fun resolveRouteFor(query: FareQuery): RouteId? {
+        val fromRoutes = index.routesServing(query.fromStopId)
+        val toRoutes = index.routesServing(query.toStopId)
+        val candidates = fromRoutes.map { it.routeId }.distinct()
+            .filter { r -> toRoutes.any { it.routeId == r } }
+        if (candidates.isEmpty()) return null
+        for (candidate in candidates) {
+            val detail = index.routeDetail(candidate) ?: continue
+            val directionId = query.directionId
+            val directions = if (directionId != null) {
+                detail.directions.filter { it.id == directionId }
+            } else {
+                detail.directions
+            }
+            if (directions.any { d ->
+                    val from = d.stop(query.fromStopId)
+                    val to = d.stop(query.toStopId)
+                    from != null && to != null && from.seq < to.seq
+                }
+            ) {
+                return candidate
+            }
+        }
+        return candidates.firstOrNull()
+    }
 
     // ── routeRealtime:VP → BusOnRoute(投影/剔除/映射) ──
 

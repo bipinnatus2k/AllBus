@@ -178,6 +178,7 @@ private fun RouteDetailContent(
                 firstBus = direction.firstBus,
                 lastBus = direction.lastBus,
                 fare = direction.fare,
+                fareInfo = direction.fareInfo,
                 onToggleDirection = {
                     detail.directions.firstOrNull { it.id != dir }?.let { onDirectionSelect(it.id) }
                 },
@@ -237,6 +238,7 @@ private fun RouteDetailContent(
             directions = detail.directions,
             initialDirectionId = dir,
             onDismiss = { showSchedule = false },
+            quote = state.fareQuote,
         )
     }
     if (showAlert) {

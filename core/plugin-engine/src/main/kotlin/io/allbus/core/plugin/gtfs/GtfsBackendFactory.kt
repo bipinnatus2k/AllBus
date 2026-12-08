@@ -24,6 +24,8 @@ import io.allbus.core.gtfs.query.GtfsRtSnapshot
 import io.allbus.core.gtfs.query.RtNeed
 import io.allbus.core.gtfs.rt.GtfsRtDecoder
 import io.allbus.core.gtfs.rt.RtFeed
+import io.allbus.core.model.FareQuery
+import io.allbus.core.model.FareQuote
 import io.allbus.core.model.TransitError
 import io.allbus.core.model.TransitOutcome
 import io.allbus.core.model.flatMap
@@ -34,6 +36,9 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -72,7 +77,7 @@ class GtfsBackendFactory(
         val refined = manifest.copy(capabilities = spec.derivedCaps, pollHintSeconds = spec.pollHints)
         val auth = AuthValues(config) // SECRET 每次按名解析(宿主持有,不进日志)
         val backend = GtfsBackend(
-            manifest = refined,
+            initialManifest = refined,
             spec = spec,
             auth = auth,
             fetcher = fetcher,
@@ -92,7 +97,7 @@ class GtfsBackendFactory(
 }
 
 internal class GtfsBackend(
-    manifest: BackendManifest,
+    initialManifest: BackendManifest,
     private val spec: GtfsSpec,
     auth: GtfsBackendFactory.AuthValues,
     fetcher: GtfsFeedFetcher,
@@ -100,19 +105,40 @@ internal class GtfsBackend(
     scope: CoroutineScope,
     private val clock: Clock,
     private val hook: RequestHook?,
-) : AbstractBackend(manifest), PreparationReporter, CoverageReporter, AutoCloseable {
+) : AbstractBackend(initialManifest), PreparationReporter, CoverageReporter, AutoCloseable {
 
     private val hooked = HookedFetcher(fetcher, hook)
     private val static = gtfsStaticDatasetOf(spec, auth, hooked, dataDir, scope, clock)
     private val rt = GtfsRealtimeStore(spec, auth, hooked, clock)
     private val closed = AtomicBoolean(false)
+    private val scope = scope
+    private var fareCapsJob: Job? = null
+
+    /** 摄入完成后才能诚实派生票价能力(manifest 在创建时看不到 zip 内容)。 */
+    @Volatile
+    override var manifest: BackendManifest = initialManifest
+        private set
 
     private val rtSource = io.allbus.core.gtfs.query.RtSource { needs -> rt.snapshot(needs) }
 
     /** 引擎按就绪索引构建(廉价:仅持引用;时间归宿主 clock)。 */
     private fun engine(idx: GtfsStaticIndex) = GtfsQueryEngine(idx, rtSource, clock)
 
-    fun start() = static.ensureFresh()
+    fun start() {
+        static.ensureFresh()
+        // 状态机异步到 Ready:一旦索引可用就把票价能力并入 manifest(TransitClient 的能力门据此放行)
+        fareCapsJob = scope.launch {
+            static.status.first { it is GtfsStaticStatus.Ready }
+            static.indexOrNull()?.let(::applyFareCapabilities)
+        }
+    }
+
+    private fun applyFareCapabilities(idx: GtfsStaticIndex) {
+        val fareCaps = GtfsSpec.fareCapabilities(idx.fareTables)
+        if (fareCaps.isEmpty()) return
+        val merged = manifest.capabilities + fareCaps
+        if (merged != manifest.capabilities) manifest = manifest.copy(capabilities = merged)
+    }
 
     override fun preparation(): BackendPreparation? = static.status.value?.toPreparation()
 
@@ -147,7 +173,10 @@ internal class GtfsBackend(
         guard()?.let { return TransitOutcome.Err(it) }
         static.ensureFresh() // 未就绪/可重试失败 → 惰性单飞重试(PollEngine 节奏驱动)
         val idx = static.indexOrNull()
-        if (idx != null) return TransitOutcome.Ok(idx)
+        if (idx != null) {
+            applyFareCapabilities(idx) // 兜底:状态回调未跑到的场景(如快照直读)
+            return TransitOutcome.Ok(idx)
+        }
         return TransitOutcome.Err(static.lastError() ?: TransitError.Network(retryAfterMs = 2_000, message = "静态数据准备中"))
     }
 
@@ -192,6 +221,9 @@ internal class GtfsBackend(
     ): TransitOutcome<io.allbus.core.model.StopArrivals> =
         requireStatic().flatMap { engine(it).stopArrivals(stopId, routeId, limit) }
 
+    override suspend fun fareQuote(query: FareQuery): TransitOutcome<FareQuote> =
+        requireStatic().flatMap { engine(it).fareQuote(query) }
+
     /**
      * 公告只依赖 RT alerts 快照,不依赖静态索引(工单 11 核对项 5):此前静态未就绪时
      * 被拦截成空页,界面显示「没有公告」——现在走真实数据,未就绪时的错误由 RT 层报。
@@ -203,6 +235,7 @@ internal class GtfsBackend(
 
     override fun close() {
         if (closed.compareAndSet(false, true)) {
+            fareCapsJob?.cancel()
             static.close()
         }
     }

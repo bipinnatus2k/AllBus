@@ -180,6 +180,16 @@ class TransitClient(
         backend.fareQuote(query)
     }
 
+    /** 起终点票价试算(显式站点 id;未声明 FARE_QUOTE → Unsupported)。 */
+    suspend fun fareQuote(site: SiteId, query: FareQuery): TransitOutcome<FareQuote> = onWork {
+        val backend = registry.backendFor(site)
+            ?: return@onWork TransitOutcome.Err(TransitError.Unsupported(Capability.FARE_QUOTE, "站点不可用: $site"))
+        if (Capability.FARE_QUOTE !in backend.manifest.capabilities) {
+            return@onWork TransitOutcome.Err(TransitError.Unsupported(Capability.FARE_QUOTE))
+        }
+        backend.fareQuote(query)
+    }
+
     /** 起终点票价试算(主站点)。 */
     suspend fun fareQuote(query: FareQuery): TransitOutcome<FareQuote> =
         onWork {

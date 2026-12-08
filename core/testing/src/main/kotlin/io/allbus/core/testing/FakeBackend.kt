@@ -13,6 +13,8 @@ import io.allbus.core.backend.StopArrivalsStreaming
 import io.allbus.core.model.Capability
 import io.allbus.core.model.CityInfo
 import io.allbus.core.model.DirectionId
+import io.allbus.core.model.FareQuery
+import io.allbus.core.model.FareQuote
 import io.allbus.core.model.GeoPoint
 import io.allbus.core.model.Notice
 import io.allbus.core.model.Page
@@ -97,6 +99,9 @@ class FakeBackend(manifest: BackendManifest) : AbstractBackend(manifest), Covera
     var noticesHandler: (Int, Int) -> TransitOutcome<Page<Notice>> = { _, _ ->
         TransitOutcome.Err(io.allbus.core.model.TransitError.Unsupported(Capability.NOTICES))
     }
+    var fareQuoteHandler: (FareQuery) -> TransitOutcome<FareQuote> = {
+        TransitOutcome.Err(io.allbus.core.model.TransitError.Unsupported(Capability.FARE_QUOTE))
+    }
 
     override suspend fun routeCatalog(query: String?): TransitOutcome<List<RouteSummary>> =
         catalogHandler(query).also { catalogCalls++ }
@@ -118,6 +123,9 @@ class FakeBackend(manifest: BackendManifest) : AbstractBackend(manifest), Covera
 
     override suspend fun notices(cursor: Int, pageSize: Int): TransitOutcome<Page<Notice>> =
         noticesHandler(cursor, pageSize).also { noticesCalls++ }
+
+    override suspend fun fareQuote(query: FareQuery): TransitOutcome<FareQuote> =
+        fareQuoteHandler(query)
 }
 
 /**

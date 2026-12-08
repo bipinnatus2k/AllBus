@@ -1,7 +1,9 @@
 package io.allbus.core.gtfs.index
 
+import io.allbus.core.gtfs.fare.FareTables
 import io.allbus.core.gtfs.time.ServiceCalendar
 import io.allbus.core.model.DirectionId
+import io.allbus.core.model.FareInfo
 import io.allbus.core.model.GeoBounds
 import io.allbus.core.model.GeoPoint
 import io.allbus.core.model.RouteDetail
@@ -42,6 +44,8 @@ class GtfsStaticIndex internal constructor(
     internal val invOffsets: IntArray, // stopCount+1
     internal val invTrip: IntArray,
     internal val invPos: IntArray,
+    /** GTFS Fares v1/v2 原始表;null = feed 完全没有票价文件(旧行为逐位不变)。 */
+    val fareTables: FareTables? = null,
 ) {
 
     /** stopIdx → 编码后的 (routeIdx, dirIdx) 列表;倒排去重结果按需构建并缓存。 */
@@ -348,11 +352,17 @@ internal fun buildRouteDetail(dict: StringDictionary, routeRec: RouteRec, stops:
     RouteDetail(
         route = RouteSummary(RouteId(dict[routeRec.idRef]), routeRec.name, routeRec.longName),
         directions = routeRec.directions.map { d ->
+            val fareInfo = d.fareInfo ?: routeRec.fareInfo
             RouteDirection(
                 id = DirectionId(d.label),
                 name = d.name,
                 firstBus = if (d.firstSec >= 0) gtfsLocalTime(d.firstSec) else null,
                 lastBus = if (d.lastSec >= 0) gtfsLocalTime(d.lastSec) else null,
+                // 旧 UI 的 fare 字符串:有结构化票价时给可读文案,否则保持 null
+                fare = fareInfo?.let {
+                    io.allbus.core.gtfs.fare.FareEngine.legacyFareText(it.amountText, it.amount, it.currency)
+                },
+                fareInfo = fareInfo,
                 stops = d.modalStops.mapIndexed { seq, stopIdx ->
                     val s = stops[stopIdx]
                     StopOnRoute(stopId = StopId(dict[s.idRef]), name = s.name, seq = seq, position = s.position)
@@ -394,6 +404,8 @@ internal class RouteRec(
     val name: String,
     val longName: String?,
     val searchKey: String,
+    /** v1 线路级票价摘要(ingest 期计算;快照原样持久化)。 */
+    val fareInfo: FareInfo? = null,
     val directions: MutableList<DirectionRec> = mutableListOf(),
 )
 
@@ -403,6 +415,8 @@ internal class DirectionRec(
     val modalStops: IntArray, // stopIdx 序列(seq == 下标)
     val firstSec: Int, // 众数 pattern 首站 min 出发秒(可 >86400)
     val lastSec: Int, // max
+    /** 与线路级摘要一致;保留独立字段以便将来方向级票价规则。 */
+    val fareInfo: FareInfo? = null,
 ) {
     /** stopIdx → 众数 pattern 下标;首次查询时构建(方向总量小,热路径免 indexOf 线性扫)。 */
     private val stopPositions: Map<Int, Int> by lazy(LazyThreadSafetyMode.PUBLICATION) {

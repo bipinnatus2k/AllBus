@@ -1,6 +1,21 @@
 package io.allbus.core.gtfs.ingest
 
 import io.allbus.core.gtfs.csv.CsvReader
+import io.allbus.core.gtfs.fare.AreaRow
+import io.allbus.core.gtfs.fare.FareAttribute
+import io.allbus.core.gtfs.fare.FareEngine
+import io.allbus.core.gtfs.fare.FareLegJoinRuleRow
+import io.allbus.core.gtfs.fare.FareLegRuleRow
+import io.allbus.core.gtfs.fare.FareMediaRow
+import io.allbus.core.gtfs.fare.FareProductRow
+import io.allbus.core.gtfs.fare.FareRule
+import io.allbus.core.gtfs.fare.FareTables
+import io.allbus.core.gtfs.fare.FareTransferRuleRow
+import io.allbus.core.gtfs.fare.NetworkRow
+import io.allbus.core.gtfs.fare.RiderCategoryRow
+import io.allbus.core.gtfs.fare.RouteNetworkRow
+import io.allbus.core.gtfs.fare.StopAreaRow
+import io.allbus.core.gtfs.fare.TimeframeRow
 import io.allbus.core.gtfs.index.DirectionRec
 import io.allbus.core.gtfs.index.GtfsFeedInfo
 import io.allbus.core.gtfs.index.GtfsStaticIndex
@@ -39,8 +54,8 @@ private class IngestFailure(val detail: String) : RuntimeException(detail)
  * - 字典驻留 + 字节级 CSV;嵌套根目录自动定位;坏行计数、单文件跳过率超阈值 → Parse;
  * - 众数 pattern → 预构建 RouteDetail;direction_id 缺失按 headsign 分组派生 "0"/"1"。
  */
+@Suppress("LargeClass") // 单遍摄入管线:表解析、模式派生与守卫共享大量局部状态,拆分反而跨函数传递
 class GtfsIngestor(private val limits: IngestLimits = IngestLimits()) {
-
     fun ingest(
         zip: ZipFile,
         zoneOverride: ZoneId? = null,
@@ -99,6 +114,196 @@ class GtfsIngestor(private val limits: IngestLimits = IngestLimits()) {
         return Table(h, rows, name)
     }
 
+    /** 单元表读取助手:列缺失/空白 → null(所有票价表都是 optional,空值按通配/缺省处理)。 */
+    private fun Table.cell(row: List<String>, name: String): String? =
+        row.getOrNull(col(name))?.trim()?.takeIf { it.isNotEmpty() }
+
+    private fun Table.int(row: List<String>, name: String): Int? = cell(row, name)?.toIntOrNull()
+
+    private fun Table.long(row: List<String>, name: String): Int? =
+        cell(row, name)?.toLongOrNull()?.takeIf { it in Int.MIN_VALUE..Int.MAX_VALUE }?.toInt()
+
+    /**
+     * GTFS Fares v1/v2 全表解析(文件级缺失 = 空;行级非法字段 = null/跳过)。
+     * 任何表都不参与线路/站点索引构建,只在摄入尾部挂到索引上供 FareEngine 查询。
+     */
+    @Suppress("LongMethod", "CyclomaticComplexMethod") // 13 张可选表逐列映射,按文件分段最直观
+    private fun parseFareTables(zip: ZipFile, files: Map<String, Pair<String, Long>>): FareTables {
+        val present = LinkedHashSet<String>()
+        fun table(name: String): Table? {
+            if (!files.containsKey(name)) return null
+            present.add(name)
+            return parseTable(zip, files, name)
+        }
+
+        val v1Attributes = table("fare_attributes.txt")?.let { t ->
+            t.rows.mapNotNull { r ->
+                val id = t.cell(r, "fare_id") ?: return@mapNotNull null
+                FareAttribute(
+                    fareId = id,
+                    priceText = t.cell(r, "price"),
+                    price = t.cell(r, "price")?.toDoubleOrNull(),
+                    currency = t.cell(r, "currency_type"),
+                    paymentMethod = t.int(r, "payment_method")?.takeIf { it in 0..1 },
+                    transfers = t.int(r, "transfers")?.takeIf { it in 0..2 },
+                    agencyId = t.cell(r, "agency_id"),
+                    transferDurationSeconds = t.int(r, "transfer_duration")?.takeIf { it >= 0 },
+                )
+            }
+        }.orEmpty()
+
+        val v1Rules = table("fare_rules.txt")?.let { t ->
+            t.rows.mapNotNull { r ->
+                FareRule(
+                    fareId = t.cell(r, "fare_id") ?: return@mapNotNull null,
+                    routeId = t.cell(r, "route_id"),
+                    originId = t.cell(r, "origin_id"),
+                    destinationId = t.cell(r, "destination_id"),
+                    containsId = t.cell(r, "contains_id"),
+                )
+            }
+        }.orEmpty()
+
+        val media = table("fare_media.txt")?.let { t ->
+            t.rows.mapNotNull { r ->
+                val id = t.cell(r, "fare_media_id") ?: return@mapNotNull null
+                FareMediaRow(id, t.cell(r, "fare_media_name"), t.int(r, "fare_media_type")?.takeIf { it in 0..4 })
+            }
+        }.orEmpty()
+
+        val products = table("fare_products.txt")?.let { t ->
+            t.rows.mapNotNull { r ->
+                val id = t.cell(r, "fare_product_id") ?: return@mapNotNull null
+                FareProductRow(
+                    id = id,
+                    name = t.cell(r, "fare_product_name"),
+                    riderCategoryId = t.cell(r, "rider_category_id"),
+                    mediaId = t.cell(r, "fare_media_id"),
+                    amountText = t.cell(r, "amount"),
+                    amount = t.cell(r, "amount")?.toDoubleOrNull(),
+                    currency = t.cell(r, "currency"),
+                )
+            }
+        }.orEmpty()
+
+        val legRules = table("fare_leg_rules.txt")?.let { t ->
+            t.rows.mapNotNull { r ->
+                FareLegRuleRow(
+                    legGroupId = t.cell(r, "leg_group_id"),
+                    networkId = t.cell(r, "network_id"),
+                    fromAreaId = t.cell(r, "from_area_id"),
+                    toAreaId = t.cell(r, "to_area_id"),
+                    fromTimeframeGroupId = t.cell(r, "from_timeframe_group_id"),
+                    toTimeframeGroupId = t.cell(r, "to_timeframe_group_id"),
+                    fareProductId = t.cell(r, "fare_product_id") ?: return@mapNotNull null,
+                    rulePriority = t.int(r, "rule_priority")?.takeIf { it >= 0 },
+                )
+            }
+        }.orEmpty()
+
+        val transferRules = table("fare_transfer_rules.txt")?.let { t ->
+            t.rows.mapNotNull { r ->
+                val count = t.int(r, "transfer_count")
+                FareTransferRuleRow(
+                    fromLegGroupId = t.cell(r, "from_leg_group_id"),
+                    toLegGroupId = t.cell(r, "to_leg_group_id"),
+                    transferCount = when {
+                        count == null -> null
+                        count == -1 || count >= 1 -> count
+                        else -> null // 0/负值非法 → 视为未声明(宽容)
+                    },
+                    durationLimitSeconds = t.int(r, "duration_limit")?.takeIf { it > 0 },
+                    durationLimitType = t.int(r, "duration_limit_type")?.takeIf { it in 0..3 },
+                    fareTransferType = t.int(r, "fare_transfer_type")?.takeIf { it in 0..2 },
+                    fareProductId = t.cell(r, "fare_product_id"),
+                )
+            }
+        }.orEmpty()
+
+        val legJoinRules = table("fare_leg_join_rules.txt")?.let { t ->
+            t.rows.mapNotNull { r ->
+                val row = FareLegJoinRuleRow(
+                    fromNetworkId = t.cell(r, "from_network_id"),
+                    toNetworkId = t.cell(r, "to_network_id"),
+                    fromStopId = t.cell(r, "from_stop_id"),
+                    toStopId = t.cell(r, "to_stop_id"),
+                )
+                row.takeIf {
+                    it.fromNetworkId != null || it.toNetworkId != null || it.fromStopId != null || it.toStopId != null
+                }
+            }
+        }.orEmpty()
+
+        val areas = table("areas.txt")?.let { t ->
+            t.rows.mapNotNull { r ->
+                t.cell(r, "area_id")?.let { AreaRow(it, t.cell(r, "area_name")) }
+            }
+        }.orEmpty()
+
+        val stopAreas = table("stop_areas.txt")?.let { t ->
+            t.rows.mapNotNull { r ->
+                val area = t.cell(r, "area_id") ?: return@mapNotNull null
+                val stop = t.cell(r, "stop_id") ?: return@mapNotNull null
+                StopAreaRow(area, stop)
+            }
+        }.orEmpty()
+
+        val networks = table("networks.txt")?.let { t ->
+            t.rows.mapNotNull { r ->
+                t.cell(r, "network_id")?.let { NetworkRow(it, t.cell(r, "network_name")) }
+            }
+        }.orEmpty()
+
+        val routeNetworks = table("route_networks.txt")?.let { t ->
+            t.rows.mapNotNull { r ->
+                val network = t.cell(r, "network_id") ?: return@mapNotNull null
+                val route = t.cell(r, "route_id") ?: return@mapNotNull null
+                RouteNetworkRow(network, route)
+            }
+        }.orEmpty()
+
+        val riderCategories = table("rider_categories.txt")?.let { t ->
+            t.rows.mapNotNull { r ->
+                val id = t.cell(r, "rider_category_id") ?: return@mapNotNull null
+                val default = when (t.cell(r, "is_default_fare_category")) {
+                    "1" -> true
+                    "0", null -> false
+                    else -> null
+                }
+                RiderCategoryRow(id, t.cell(r, "rider_category_name"), default, t.cell(r, "eligibility_url"))
+            }
+        }.orEmpty()
+
+        val timeframes = table("timeframes.txt")?.let { t ->
+            t.rows.mapNotNull { r ->
+                val group = t.cell(r, "timeframe_group_id") ?: return@mapNotNull null
+                TimeframeRow(
+                    groupId = group,
+                    startSeconds = FareEngine.timeframeSeconds(t.cell(r, "start_time")),
+                    endSeconds = FareEngine.timeframeSeconds(t.cell(r, "end_time")),
+                    serviceId = t.cell(r, "service_id"),
+                )
+            }
+        }.orEmpty()
+
+        return FareTables(
+            v1Attributes = v1Attributes,
+            v1Rules = v1Rules,
+            media = media,
+            products = products,
+            legRules = legRules,
+            transferRules = transferRules,
+            legJoinRules = legJoinRules,
+            areas = areas,
+            stopAreas = stopAreas,
+            networks = networks,
+            routeNetworks = routeNetworks,
+            riderCategories = riderCategories,
+            timeframes = timeframes,
+            presentFiles = present,
+        )
+    }
+
     @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
     // 纯摄入管线:格式分支密集,拆分会跨函数传递大量局部状态
     private fun ingestInner(
@@ -127,6 +332,9 @@ class GtfsIngestor(private val limits: IngestLimits = IngestLimits()) {
             feedVersion = t.rows.firstOrNull()?.getOrNull(t.col("feed_version"))
         }
         zoneOverride?.let { timezone = it }
+        // ── fares v1/v2(可选表;不参与线路/站点索引构建) ──
+        val fareTables = parseFareTables(zip, files)
+        val routeFareEngine = FareEngine(fareTables, calendar = null, zone = timezone)
         // ── routes(必需;include.routeTypes 过滤在源头生效) ──
         val routesTable = parseTable(zip, files, "routes.txt") ?: fail("routes.txt 缺失")
         val routes = ArrayList<RouteRec>()
@@ -148,6 +356,7 @@ class GtfsIngestor(private val limits: IngestLimits = IngestLimits()) {
                     name = name,
                     longName = longName,
                     searchKey = "${id.lowercase()} ${name.lowercase()} ${longName?.lowercase() ?: ""}".trim(),
+                    fareInfo = routeFareEngine.summaryForRoute(io.allbus.core.model.RouteId(id)),
                 ),
             )
             routeIdxByIdRef[idRef] = idx
@@ -451,6 +660,7 @@ class GtfsIngestor(private val limits: IngestLimits = IngestLimits()) {
                         modalStops = stopsArr,
                         firstSec = if (firstSec == Int.MAX_VALUE) -1 else firstSec,
                         lastSec = if (lastSec == Int.MIN_VALUE) -1 else lastSec,
+                        fareInfo = routeRec.fareInfo,
                     ),
                 )
             }
@@ -528,6 +738,7 @@ class GtfsIngestor(private val limits: IngestLimits = IngestLimits()) {
             invOffsets = invOffsets,
             invTrip = invTrip,
             invPos = invPos,
+            fareTables = fareTables.takeUnless { it.isEmpty },
         )
     }
 

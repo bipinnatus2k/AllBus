@@ -1,6 +1,7 @@
 package io.allbus.core.backend
 
 import io.allbus.core.model.Eta
+import io.allbus.core.model.FarePaymentMethod
 import io.allbus.core.model.Occupancy
 import io.allbus.core.model.TransitError
 import io.allbus.core.model.VehicleStatus
@@ -365,5 +366,108 @@ class ProtocolCodecSpec {
             put("ok", false)
         }
         assertTrue(codec.routeCatalog(raw, pluginId).errorOrNull() is TransitError.Parse)
+    }
+
+    // ── 票价 wire(基础模型已提供字段,这里钉解析与缺省) ──
+
+    @Test
+    fun `routeDetail_fareInfo_解析支付方式换乘与介质`() {
+        val raw = envelope(
+            data = buildJsonObject {
+                put("route", buildJsonObject { put("id", "r-1"); put("name", "1路") })
+                put(
+                    "directions",
+                    buildJsonArray {
+                        add(
+                            buildJsonObject {
+                                put("id", "d1")
+                                put("name", "上行")
+                                put("fare", "2.00 CNY")
+                                put(
+                                    "fareInfo",
+                                    buildJsonObject {
+                                        put("amount", 2.0)
+                                        put("amountText", "2.00")
+                                        put("currency", "CNY")
+                                        put("paymentMethod", "on_board")
+                                        put("transfers", 1)
+                                        put("transferDurationMinutes", 90)
+                                        put("riderCategory", "成人")
+                                        put("media", "交通卡")
+                                        put("description", "可免费换乘 1 次")
+                                    },
+                                )
+                                put(
+                                    "stops",
+                                    buildJsonArray {
+                                        add(stop("s-1", 0))
+                                        add(stop("s-2", 1))
+                                    },
+                                )
+                            },
+                        )
+                    },
+                )
+            },
+        )
+        val dir = codec.routeDetail(raw, pluginId).getOrNull()!!.directions.single()
+        val info = dir.fareInfo!!
+        assertEquals(2.0, info.amount!!, 0.0001)
+        assertEquals("CNY", info.currency)
+        assertEquals(FarePaymentMethod.ON_BOARD, info.paymentMethod)
+        assertEquals(1, info.transfers)
+        assertEquals(90, info.transferDurationMinutes)
+        assertEquals("成人", info.riderCategory)
+        assertEquals("交通卡", info.media)
+        assertEquals("2.00 CNY", dir.fare) // 旧字段并存
+    }
+
+    @Test
+    fun `fareQuote_解析金额产品与换乘摘要`() {
+        val raw = envelope(
+            data = buildJsonObject {
+                put("amount", 2.0)
+                put("amountText", "2.00")
+                put("currency", "CNY")
+                put("transferCount", 1)
+                put("description", "换乘 1 次 · 免费")
+                put(
+                    "products",
+                    buildJsonArray {
+                        add(
+                            buildJsonObject {
+                                put("id", "adult-single")
+                                put("name", "成人单程票")
+                                put("amount", 2.0)
+                                put("amountText", "2.00")
+                                put("currency", "CNY")
+                                put("mediaId", "card")
+                                put("riderCategoryId", "adult")
+                            },
+                        )
+                    },
+                )
+            },
+        )
+        val quote = codec.fareQuote(raw, pluginId).getOrNull()!!
+        assertEquals(2.0, quote.amount!!, 0.0001)
+        assertEquals("CNY", quote.currency)
+        assertEquals(1, quote.transferCount)
+        assertEquals("换乘 1 次 · 免费", quote.description)
+        val product = quote.products.single()
+        assertEquals("adult-single", product.id)
+        assertEquals("成人单程票", product.name)
+        assertEquals("card", product.mediaId)
+        assertEquals("adult", product.riderCategoryId)
+    }
+
+    @Test
+    fun `fareQuote_可选字段全缺省_空报价不崩`() {
+        val quote = codec.fareQuote(envelope(data = buildJsonObject { }), pluginId).getOrNull()!!
+        assertNull(quote.amount)
+        assertNull(quote.currency)
+        assertTrue(quote.products.isEmpty())
+        assertNull(quote.transferCount)
+        assertNull(quote.description)
     }
 }

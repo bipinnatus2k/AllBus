@@ -12,6 +12,8 @@ import io.allbus.core.data.TransitClient
 import io.allbus.core.data.routeFavoriteKey
 import io.allbus.core.data.toResolution
 import io.allbus.core.model.DirectionId
+import io.allbus.core.model.FareQuery
+import io.allbus.core.model.FareQuote
 import io.allbus.core.model.Realtime
 import io.allbus.core.model.RouteDetail
 import io.allbus.core.model.RouteId
@@ -40,6 +42,8 @@ data class RouteDetailUiState(
     val realtime: Realtime<RouteRealtime> = Realtime.Loading,
     val favorite: Boolean = false,
     val selectedStopId: StopId? = null,
+    /** 首末站票价试算;null = 后端无 FARE_QUOTE 或未命中。 */
+    val fareQuote: FareQuote? = null,
 )
 
 /**
@@ -61,8 +65,10 @@ class RouteDetailViewModel(
     private val detail = MutableStateFlow<TransitOutcome<RouteDetail>?>(null)
     private val direction = MutableStateFlow<DirectionId?>(null)
     private val selectedStop = MutableStateFlow<StopId?>(null)
+    private val fareQuote = MutableStateFlow<FareQuote?>(null)
 
     private var detailJob: Job? = null
+    private var fareQuoteJob: Job? = null
 
     /** 收藏状态流(工单 14:不再一次性读;toggle 后自动更新,key 由详情路由定型)。 */
     private val favorite: Flow<Boolean> = detail
@@ -102,8 +108,9 @@ class RouteDetailViewModel(
         direction,
         realtime,
         favorite,
-    ) { d, dir, rt, fav ->
-        RouteDetailUiState(detail = d, directionId = dir, realtime = rt, favorite = fav)
+        fareQuote,
+    ) { d, dir, rt, fav, quote ->
+        RouteDetailUiState(detail = d, directionId = dir, realtime = rt, favorite = fav, fareQuote = quote)
     }
         .combine(selectedStop) { s, sel -> s.copy(selectedStopId = sel) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RouteDetailUiState())
@@ -119,14 +126,38 @@ class RouteDetailViewModel(
 
     private fun loadDetail() {
         detailJob?.cancel()
+        fareQuoteJob?.cancel()
+        fareQuote.value = null
         detailJob = viewModelScope.launch {
             when (val outcome = site?.let { transit.route(RouteRef(it, routeId)) } ?: transit.route(routeId)) {
                 is TransitOutcome.Ok -> {
                     detail.value = outcome
-                    direction.value = outcome.value.directions.firstOrNull()?.id
+                    val first = outcome.value.directions.firstOrNull()?.id
+                    direction.value = first
+                    first?.let { loadFareQuote(outcome.value, it) }
                 }
                 is TransitOutcome.Err -> detail.value = outcome
             }
+        }
+    }
+
+    /** 首末站票价试算(数据存在才展示;后端无 FARE_QUOTE 时静默保持 null)。 */
+    private fun loadFareQuote(detail: RouteDetail, directionId: DirectionId) {
+        fareQuoteJob?.cancel()
+        fareQuote.value = null
+        val direction = detail.direction(directionId) ?: return
+        val first = direction.stops.firstOrNull() ?: return
+        val last = direction.stops.lastOrNull() ?: return
+        if (first.stopId == last.stopId) return // 环线单站起终点无意义
+        fareQuoteJob = viewModelScope.launch {
+            val query = FareQuery(
+                fromStopId = first.stopId,
+                toStopId = last.stopId,
+                routeId = detail.route.id,
+                directionId = directionId,
+            )
+            val outcome = site?.let { transit.fareQuote(it, query) } ?: transit.fareQuote(query)
+            fareQuote.value = (outcome as? TransitOutcome.Ok)?.value
         }
     }
 
@@ -146,6 +177,7 @@ class RouteDetailViewModel(
 
     fun switchDirection(id: DirectionId) {
         direction.value = id
+        detail.value?.getOrNull()?.let { loadFareQuote(it, id) }
     }
 
     /** 选中站(toggle 语义:再点取消,仿 web 版);收藏与提醒以此为参照站。 */

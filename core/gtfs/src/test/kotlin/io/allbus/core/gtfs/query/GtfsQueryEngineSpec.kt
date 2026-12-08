@@ -8,8 +8,10 @@ import io.allbus.core.gtfs.rt.RtStopTime
 import io.allbus.core.gtfs.rt.RtTrip
 import io.allbus.core.gtfs.rt.RtTripUpdate
 import io.allbus.core.gtfs.rt.RtVehicle
+import io.allbus.core.model.Capability
 import io.allbus.core.model.DirectionId
 import io.allbus.core.model.Eta
+import io.allbus.core.model.FareQuery
 import io.allbus.core.model.GeoPoint
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.StopId
@@ -366,5 +368,62 @@ class GtfsQueryEngineSpec {
             stale = true,
         )
         assertEquals(1, engine(index(), staleSnap).notices(0, 20).getOrNull()!!.items.size)
+    }
+
+    // ── fareQuote ──
+
+    private fun v2FareIndex(): GtfsStaticIndex = GtfsIngestor().ingest(
+        SnapshotZip.mini(
+            mapOf(
+                "fare_products.txt" to """
+                    fare_product_id,fare_product_name,rider_category_id,fare_media_id,amount,currency
+                    P1,单程票,,,2.00,CNY
+                """.trimIndent() + "\n",
+                "fare_leg_rules.txt" to """
+                    leg_group_id,network_id,from_area_id,to_area_id,from_timeframe_group_id,to_timeframe_group_id,fare_product_id,rule_priority
+                    G1,N1,,,TG1,,P1,
+                """.trimIndent() + "\n",
+                "networks.txt" to "network_id,network_name\nN1,城区\n",
+                "route_networks.txt" to "network_id,route_id\nN1,R1\n",
+                "timeframes.txt" to "timeframe_group_id,start_time,end_time,service_id\nTG1,06:00:00,10:00:00,WKDY\n",
+            ),
+        ),
+    ).getOrNull()!!
+
+    @Test
+    fun `fareQuote_无票价表_Unsupported`() {
+        val err = engine(index()).fareQuote(FareQuery(StopId("S1"), StopId("S3"), RouteId("R1"))).errorOrNull()
+        assertTrue(err is TransitError.Unsupported)
+        assertEquals(Capability.FARE_QUOTE, (err as TransitError.Unsupported).capability)
+    }
+
+    @Test
+    fun `fareQuote_未知站点或线路_Empty`() {
+        val idx = v2FareIndex()
+        assertTrue(engine(idx).fareQuote(FareQuery(StopId("NOPE"), StopId("S3"), RouteId("R1"))).errorOrNull() is TransitError.Empty)
+        assertTrue(engine(idx).fareQuote(FareQuery(StopId("S1"), StopId("NOPE"), RouteId("R1"))).errorOrNull() is TransitError.Empty)
+        assertTrue(engine(idx).fareQuote(FareQuery(StopId("S1"), StopId("S3"), RouteId("NOPE"))).errorOrNull() is TransitError.Empty)
+    }
+
+    @Test
+    fun `fareQuote_v2规则命中_按时间段返回产品`() {
+        val idx = v2FareIndex()
+        // 2026-07-01 00:00Z = 08:00 Asia/Shanghai(周三运行,WKDY 06-10)
+        val quote = engine(idx).fareQuote(
+            FareQuery(StopId("S1"), StopId("S3"), RouteId("R1"), at = Instant.parse("2026-07-01T00:00:00Z")),
+        ).getOrNull()!!
+        assertEquals(2.0, quote.amount!!, 0.0001)
+        assertEquals("CNY", quote.currency)
+        assertEquals("P1", quote.products.single().id)
+    }
+
+    @Test
+    fun `fareQuote_有票价表但无匹配规则_Empty`() {
+        val idx = v2FareIndex()
+        // 时间段外
+        val outside = engine(idx).fareQuote(
+            FareQuery(StopId("S1"), StopId("S3"), RouteId("R1"), at = Instant.parse("2026-07-01T12:00:00Z")),
+        )
+        assertTrue(outside.errorOrNull() is TransitError.Empty)
     }
 }

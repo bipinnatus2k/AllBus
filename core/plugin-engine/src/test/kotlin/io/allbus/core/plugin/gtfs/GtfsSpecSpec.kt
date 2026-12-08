@@ -97,6 +97,39 @@ class GtfsSpecSpec {
     }
 
     @Test
+    fun `票价能力只能在摄入后派生_文件存在与v1_v2区分`() {
+        assertEquals(emptySet<Capability>(), GtfsSpec.fareCapabilities(null))
+        assertEquals(
+            setOf(Capability.FARE_INFO),
+            GtfsSpec.fareCapabilities(
+                io.allbus.core.gtfs.fare.FareTables(presentFiles = setOf("fare_attributes.txt")),
+            ),
+        )
+        assertEquals(
+            setOf(Capability.FARE_INFO, Capability.FARE_QUOTE),
+            GtfsSpec.fareCapabilities(
+                io.allbus.core.gtfs.fare.FareTables(
+                    v1Attributes = listOf(
+                        io.allbus.core.gtfs.fare.FareAttribute("F1", "2.00", 2.0, "CNY", 0, 0, null, null),
+                    ),
+                    presentFiles = setOf("fare_attributes.txt"),
+                ),
+            ),
+        )
+        assertEquals(
+            setOf(Capability.FARE_INFO, Capability.FARE_QUOTE),
+            GtfsSpec.fareCapabilities(
+                io.allbus.core.gtfs.fare.FareTables(
+                    products = listOf(
+                        io.allbus.core.gtfs.fare.FareProductRow("P1", null, null, null, "2.00", 2.0, "CNY"),
+                    ),
+                    presentFiles = setOf("fare_products.txt", "fare_leg_rules.txt"),
+                ),
+            ),
+        )
+    }
+
+    @Test
     fun `禁用字段出现_Parse报不生效`() {
         for (field in listOf(
             "\"capabilities\":[\"route_catalog\"]",

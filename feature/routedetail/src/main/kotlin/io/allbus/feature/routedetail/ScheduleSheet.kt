@@ -17,6 +17,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.allbus.core.model.DirectionId
+import io.allbus.core.model.FareQuote
 import io.allbus.core.model.RouteDirection
 import kotlinx.collections.immutable.toImmutableList
 import ui.feice.mochi.basic.MochiSegmentedControl
@@ -41,6 +42,8 @@ fun ScheduleSheet(
     initialDirectionId: DirectionId,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    /** 首末站票价试算(FARE_QUOTE 可用时由 ViewModel 注入);null = 不展示明细区。 */
+    quote: FareQuote? = null,
 ) {
     var selected by remember(directions) { mutableIntStateOf(selectedIndex(directions, initialDirectionId)) }
     val sheetState = rememberMochiSheetState(detents = listOf(MochiSheetDetent.Medium))
@@ -55,13 +58,13 @@ fun ScheduleSheet(
                 onSelect = { selected = it },
                 items = tabLabels,
             )
-            DirectionSchedule(directions[selected])
+            DirectionSchedule(directions[selected], quote)
         }
     }
 }
 
 @Composable
-private fun DirectionSchedule(direction: RouteDirection) {
+internal fun DirectionSchedule(direction: RouteDirection, quote: FareQuote?) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -73,9 +76,12 @@ private fun DirectionSchedule(direction: RouteDirection) {
             ScheduleChip(direction.lastBus.metaText()?.let { stringResource(R.string.route_last_bus, it) }, Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ScheduleChip(direction.fare?.let { stringResource(R.string.route_fare, it) }, Modifier.weight(1f))
+            // 结构化票价优先;无结构化数据时保留旧 fare 字符串(旧 feed 逐位不变)
+            val fareText = direction.fareInfo?.let(FarePresentation::amountLabel) ?: direction.fare
+            ScheduleChip(fareText?.let { stringResource(R.string.route_fare, it) }, Modifier.weight(1f))
             ScheduleChip(stringResource(R.string.route_stop_count, direction.stops.size), Modifier.weight(1f))
         }
+        FareDetailSection(fareInfo = direction.fareInfo, quote = quote)
     }
 }
 

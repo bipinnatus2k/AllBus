@@ -1,3 +1,5 @@
+@file:Suppress("TooManyFunctions") // 协议 codec:每 op 一个公开入口 + wire 映射,函数数随能力集增长
+
 package io.allbus.core.backend
 
 import io.allbus.core.model.Arrival

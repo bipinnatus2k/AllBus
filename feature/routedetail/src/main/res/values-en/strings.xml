@@ -17,6 +17,24 @@
     <string name="route_last_bus">Last bus %1$s</string>
     <string name="route_stop_count">%1$d stops</string>
 
+    <!-- Fare details (GTFS Fares v1/v2; hidden when absent) -->
+    <string name="route_fare_detail_title">Fare details</string>
+    <string name="route_fare_payment">Payment</string>
+    <string name="route_fare_transfers">Transfers</string>
+    <string name="route_fare_transfer_window">Transfer window</string>
+    <string name="route_fare_rider_category">Rider category</string>
+    <string name="route_fare_media">Fare media</string>
+    <string name="route_fare_quote">Origin-destination fare</string>
+    <string name="route_fare_products">Fare products</string>
+    <string name="route_fare_payment_on_board">Pay on board</string>
+    <string name="route_fare_payment_before_boarding">Pay before boarding</string>
+    <string name="route_fare_transfers_zero">No transfers</string>
+    <string name="route_fare_transfers_one">1 free transfer</string>
+    <string name="route_fare_transfers_many">%1$d free transfers</string>
+    <string name="route_fare_transfer_window_value">Valid for transfers within %1$d min</string>
+    <string name="route_fare_rider_category_chip">Category: %1$s</string>
+    <string name="route_fare_media_chip">Media: %1$s</string>
+
     <!-- Selected stop focus card -->
     <string name="route_eta_minutes_unit">min</string>
     <string name="route_wait_bus">Waiting for departure</string>
