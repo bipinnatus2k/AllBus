@@ -102,7 +102,7 @@ class FakeBackend(manifest: BackendManifest) : AbstractBackend(manifest), Covera
     var noticesHandler: (Int, Int) -> TransitOutcome<Page<Notice>> = { _, _ ->
         TransitOutcome.Err(io.allbus.core.model.TransitError.Unsupported(Capability.NOTICES))
     }
-var stationDetailHandler: (StopId) -> TransitOutcome<StationInfo> = {
+    var stationDetailHandler: (StopId) -> TransitOutcome<StationInfo> = {
         TransitOutcome.Err(io.allbus.core.model.TransitError.Unsupported(Capability.STATION_DETAIL))
     }
     var fareQuoteHandler: (FareQuery) -> TransitOutcome<FareQuote> = {
@@ -130,7 +130,7 @@ var stationDetailHandler: (StopId) -> TransitOutcome<StationInfo> = {
     override suspend fun notices(cursor: Int, pageSize: Int): TransitOutcome<Page<Notice>> =
         noticesHandler(cursor, pageSize).also { noticesCalls++ }
 
-override suspend fun stationDetail(stopId: StopId): TransitOutcome<StationInfo> =
+    override suspend fun stationDetail(stopId: StopId): TransitOutcome<StationInfo> =
         stationDetailHandler(stopId).also { stationDetailCalls++ }
 
     override suspend fun fareQuote(query: FareQuery): TransitOutcome<FareQuote> =

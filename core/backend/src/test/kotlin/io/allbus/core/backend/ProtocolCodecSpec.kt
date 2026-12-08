@@ -1,3 +1,5 @@
+@file:Suppress("LargeClass") // 协议 codec 合同测试:各 op/可选字段分组平铺,拆文件会割裂同一合同
+
 package io.allbus.core.backend
 
 import io.allbus.core.model.Eta
@@ -703,13 +705,25 @@ class ProtocolCodecSpec {
     // ── 到站可信度增强可选字段(allbus.transit/1 自定义后端) ─────────────────────
 
     private fun arrivalsWith(arrival: kotlinx.serialization.json.JsonObject): JsonObject = buildJsonObject {
-        put("stop", buildJsonObject { put("id", "s-1"); put("name", "火车站") })
+        put(
+            "stop",
+            buildJsonObject {
+                put("id", "s-1")
+                put("name", "火车站")
+            },
+        )
         put(
             "routes",
             buildJsonArray {
                 add(
                     buildJsonObject {
-                        put("route", buildJsonObject { put("id", "r-1"); put("name", "1路") })
+                        put(
+                            "route",
+                            buildJsonObject {
+                                put("id", "r-1")
+                                put("name", "1路")
+                            },
+                        )
                         put("directionId", "d1")
                         put("arrivals", buildJsonArray { add(arrival) })
                     },
@@ -735,8 +749,18 @@ class ProtocolCodecSpec {
                 put(
                     "carriages",
                     buildJsonArray {
-                        add(buildJsonObject { put("label", "1"); put("occupancyPercent", 40) })
-                        add(buildJsonObject { put("label", "2"); put("occupancyPercent", 80) })
+                        add(
+                            buildJsonObject {
+                                put("label", "1")
+                                put("occupancyPercent", 40)
+                            },
+                        )
+                        add(
+                            buildJsonObject {
+                                put("label", "2")
+                                put("occupancyPercent", 80)
+                            },
+                        )
                     },
                 )
                 put("platformCode", "P2")
@@ -826,7 +850,14 @@ class ProtocolCodecSpec {
                             put("wheelchairAccessible", "not_accessible")
                             put(
                                 "carriages",
-                                buildJsonArray { add(buildJsonObject { put("label", "1"); put("occupancyPercent", 30) }) },
+                                buildJsonArray {
+                                    add(
+                                        buildJsonObject {
+                                            put("label", "1")
+                                            put("occupancyPercent", 30)
+                                        },
+                                    )
+                                },
                             )
                         },
                     )
@@ -867,7 +898,13 @@ class ProtocolCodecSpec {
     fun `routeDetail_fareInfo_解析支付方式换乘与介质`() {
         val raw = envelope(
             data = buildJsonObject {
-                put("route", buildJsonObject { put("id", "r-1"); put("name", "1路") })
+                put(
+                    "route",
+                    buildJsonObject {
+                        put("id", "r-1")
+                        put("name", "1路")
+                    },
+                )
                 put(
                     "directions",
                     buildJsonArray {

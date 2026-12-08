@@ -76,6 +76,7 @@ class GtfsRtSnapshot(
  * GtfsBackend(设备壳)与 devserver 的 GtfsTransitApi 都是它外面的薄适配器。
  * 时间归宿主:引擎只读注入的 [clock],无定时器;RT 新鲜度由壳(stale 标记)裁定。
  */
+@Suppress("TooManyFunctions") // 六 op + 票价试算 + RT 映射集中一处,语义单点优先于函数数
 class GtfsQueryEngine(
     private val index: GtfsStaticIndex,
     private val rt: RtSource,

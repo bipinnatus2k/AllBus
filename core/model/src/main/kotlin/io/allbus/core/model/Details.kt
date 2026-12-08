@@ -2,7 +2,7 @@ package io.allbus.core.model
 
 import java.time.Instant
 
-/**
+/*
  * 实时与站点增强字段的公共小类型。
  *
  * 这些字段全部**可选**：后端不提供时保持 null/空集合，UI 隐藏对应区块；

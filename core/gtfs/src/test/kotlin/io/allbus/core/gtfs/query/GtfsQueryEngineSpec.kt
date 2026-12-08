@@ -1,3 +1,5 @@
+@file:Suppress("LargeClass") // 六 op 语义与错误矩阵集中一组测试;拆分会割裂错误矩阵的对照关系
+
 package io.allbus.core.gtfs.query
 
 import io.allbus.core.gtfs.index.GtfsStaticIndex

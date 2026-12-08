@@ -187,7 +187,7 @@ class FareEngine(
                 transfers == 1 -> append("可免费换乘 1 次")
                 else -> append("可免费换乘 $transfers 次")
             }
-            if (minutes != null) append(" · ${minutes} 分钟内有效")
+            if (minutes != null) append(" · $minutes 分钟内有效")
         }
         return FareInfo(
             amount = price,
@@ -363,15 +363,18 @@ class FareEngine(
             append("换乘优惠")
             if (maxCount != null) append(" · 最多 $maxCount 次")
             append(if (free) " · 免费" else " · 见产品价格")
-            if (minutes != null) append(" · ${minutes} 分钟内")
+            if (minutes != null) append(" · $minutes 分钟内")
         }
     }
 
     companion object {
         /** 金额展示:两位小数(ISO 4217 常见精度);-0.00 归一为 0.00。 */
         fun formatAmount(value: Double): String =
-            if (abs(value) < 0.000_001) "0.00"
-            else BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP).toPlainString()
+            if (abs(value) < 0.000_001) {
+                "0.00"
+            } else {
+                BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP).toPlainString()
+            }
 
         /** 旧 UI 的 fare 字符串(如 "2.00 CNY");无金额/币种 → null。 */
         fun legacyFareText(amountText: String?, amount: Double?, currency: String?): String? {

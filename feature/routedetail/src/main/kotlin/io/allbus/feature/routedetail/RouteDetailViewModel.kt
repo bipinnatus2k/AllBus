@@ -70,7 +70,7 @@ class RouteDetailViewModel(
     private val detail = MutableStateFlow<TransitOutcome<RouteDetail>?>(null)
     private val direction = MutableStateFlow<DirectionId?>(null)
     private val selectedStop = MutableStateFlow<StopId?>(null)
-private val fareQuote = MutableStateFlow<FareQuote?>(null)
+    private val fareQuote = MutableStateFlow<FareQuote?>(null)
     private val notices = MutableStateFlow<List<Notice>>(emptyList())
 
     private var detailJob: Job? = null

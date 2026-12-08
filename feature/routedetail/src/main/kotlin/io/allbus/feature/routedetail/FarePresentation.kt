@@ -23,8 +23,11 @@ internal object FarePresentation {
     fun amountLabel(info: FareInfo): String? = amountLabel(info.amountText, info.amount, info.currency)
 
     fun formatAmount(value: Double): String =
-        if (abs(value) < 0.000_001) "0.00"
-        else BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP).toPlainString()
+        if (abs(value) < 0.000_001) {
+            "0.00"
+        } else {
+            BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP).toPlainString()
+        }
 
     fun riderCategoryText(category: String?): String? =
         category?.trim()?.takeIf { it.isNotEmpty() }

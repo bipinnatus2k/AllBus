@@ -58,6 +58,7 @@ class StationDetailViewModel(
 
 /** 站点层级:独立状态流,失败只让站内区块消失,不影响到站主列表。 */
     private val stationInfo = MutableStateFlow<StationInfo?>(null)
+
     /** 场景化公告:独立状态流,失败只让横幅消失。 */
     private val notices = MutableStateFlow<List<Notice>>(emptyList())
 

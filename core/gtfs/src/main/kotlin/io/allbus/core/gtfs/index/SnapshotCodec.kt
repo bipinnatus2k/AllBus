@@ -26,10 +26,11 @@ import java.io.DataOutput
  * 加载 = 读入数组 + 重建少量视图,不做对象图逐字段反射反序列化 → 冷启动 <1s。
  * 损坏/版本不符抛 IllegalArgumentException(StaticStore 捕获 → 从缓存 zip 重摄入)。
  */
+@Suppress("TooManyFunctions", "LargeClass") // 快照格式按节对称读写,拆分会割裂格式合同
 internal object SnapshotCodec {
 
     private const val MAGIC = 0x4147534E // "AGSN"
-private const val VERSION = 3 // v3:stop 层级/pathways/levels + 票价表/FareInfo(旧快照拒收 → 从 zip 重摄入)
+    private const val VERSION = 3 // v3:stop 层级/pathways/levels + 票价表/FareInfo(旧快照拒收 → 从 zip 重摄入)
     private const val HEADER_PAYLOAD_OFFSET = 8L // magic + version
     private const val WRITE_BUFFER_BYTES = 64 * 1024
     private const val MAX_SNAPSHOT_BYTES = 256 * 1024 * 1024

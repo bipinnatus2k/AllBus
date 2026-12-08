@@ -131,7 +131,7 @@ fun StationDetailScreen(
                             .fillMaxSize()
                             .mochiRefreshHold(refreshState),
                     ) {
-if (!sections.isEmpty) {
+                        if (!sections.isEmpty) {
                             item(key = "station/sections", contentType = "station-sections") {
                                 StationSectionsBlock(sections)
                             }

@@ -217,7 +217,15 @@ class FareEngineSpec {
     @Test
     fun `v2 换乘规则_type0_免费换乘只收首腿票价`() {
         val tables = transferTables(
-            FareTransferRuleRow("G1", "G2", transferCount = 1, durationLimitSeconds = null, durationLimitType = null, fareTransferType = 0, fareProductId = null),
+            FareTransferRuleRow(
+                "G1",
+                "G2",
+                transferCount = 1,
+                durationLimitSeconds = null,
+                durationLimitType = null,
+                fareTransferType = 0,
+                fareProductId = null,
+            ),
         )
         val quote = FareEngine(tables).quoteForLegs(
             legs = listOf(FareLeg(RouteId("R1"), s1, s2), FareLeg(RouteId("R2"), s2, s3)),
