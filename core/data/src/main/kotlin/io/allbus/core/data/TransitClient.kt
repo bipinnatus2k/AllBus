@@ -87,9 +87,12 @@ class TransitClient(
      * 当前主站点后端是否声明了该能力(UI 决定是否展示增强区块;不触发取数)。
      * 例如场景化公告横幅只在后端声明 [Capability.NOTICE_SCOPES] 时才有意义。
      */
-    suspend fun supports(cap: Capability): Boolean = onWork {
-        val site = resolvePrimarySite() ?: return@onWork false
-        cap in site.backend.manifest.capabilities
+    suspend fun supports(cap: Capability): Boolean = supports(cap, null)
+
+    /** 指定站点/城市的能力声明(显式引用详情页用);null = 主站点。 */
+    suspend fun supports(cap: Capability, site: SiteId?): Boolean = onWork {
+        val backend = if (site == null) resolvePrimarySite()?.backend else registry.backendFor(site)
+        backend != null && cap in backend.manifest.capabilities
     }
 
     // ── 一次性能力(显式引用版与主站点版都是一等成员;工单 05 收回 §7.3 的扩展函数裁定) ──
@@ -160,6 +163,16 @@ class TransitClient(
     /** 公告(主站点):分页游标语义见 [Page]。 */
     suspend fun notices(cursor: Int = 0, pageSize: Int = 20): TransitOutcome<Page<Notice>> =
         onWork { withActive(Capability.NOTICES) { it.notices(cursor, pageSize) } }
+
+    /** 公告(显式站点):线路/站点详情按自身站点取公告,避免跨后端串数据。 */
+    suspend fun notices(site: SiteId, cursor: Int = 0, pageSize: Int = 20): TransitOutcome<Page<Notice>> = onWork {
+        val backend = registry.backendFor(site)
+            ?: return@onWork TransitOutcome.Err(TransitError.Unsupported(Capability.NOTICES, "站点不可用: $site"))
+        if (Capability.NOTICES !in backend.manifest.capabilities) {
+            return@onWork TransitOutcome.Err(TransitError.Unsupported(Capability.NOTICES))
+        }
+        backend.notices(cursor, pageSize)
+    }
 
     /** 站点层级/站台/站内路径(显式站点)。未声明 STATION_DETAIL → Unsupported。 */
     suspend fun stationDetail(site: SiteHandle, stopId: StopId): TransitOutcome<StationInfo> = onWork {

@@ -250,4 +250,23 @@ class ClientSpec {
             cancelAndIgnoreRemainingEvents()
         }
     }
+
+    @Test
+    fun `notices_按显式站点取数_不串主站点`() = runTest {
+        val primary = fullBackend("primary")
+        primary.noticesHandler = { _, _ ->
+            TransitOutcome.Ok(io.allbus.core.model.Page(listOf(io.allbus.core.model.Notice("a", "主站公告", ""))))
+        }
+        val other = fullBackend("other")
+        other.noticesHandler = { _, _ ->
+            TransitOutcome.Ok(io.allbus.core.model.Page(listOf(io.allbus.core.model.Notice("b", "显式站点公告", ""))))
+        }
+        val c = client(primary, other)
+        val siteB = SiteId(BackendId("other"))
+
+        val page = c.notices(siteB, cursor = 0, pageSize = 10).getOrNull()!!
+        assertEquals("b", page.items.single().id)
+        assertTrue(c.supports(Capability.NOTICES, siteB))
+        assertEquals("a", c.notices(cursor = 0, pageSize = 10).getOrNull()!!.items.single().id)
+    }
 }

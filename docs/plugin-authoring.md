@@ -56,6 +56,8 @@ GTFS/GTFS-RT 机构不需要写 JS：把下面这个文件打成 zip（或按内
 ```
 
 - `capabilities`：能力白名单，宿主只派发已声明能力，多余 op 不会被调用。
+- 可选增强能力（声明后宿主才展示/派发；字段仍可缺省）：`arrival_details`、`notice_scopes`、`fare_info`、`fare_quote`、`station_detail`、`frequency_info`、`trip_modifications`。
+  未声明时既有 UI 不显示对应区块；声明但某条数据缺字段时同样隐藏该区块。
 - `net`：网络白名单（glob），`host.http` 强制执行——请求目标不匹配即拒绝；**空数组 = 禁止一切网络**（默认拒绝）。重定向不自动跟随，3xx 原样返回给插件处理。
 - `settings`：用户可配置项。`kind: TEXT|ENDPOINT|TOGGLE|SECRET|PASSWORD`。
   - `SECRET`：宿主专用密钥，只经 `host.crypto.hmacSha256(名字, …)` 按名解析，**绝不进入插件 JS 堆**；
@@ -88,17 +90,22 @@ allbus.plugin({
 
 | op | q | data |
 |---|---|---|
-| route_catalog | `{query?}` | `{routes:[{id*,name*,longName?}]}` |
-| route_detail | `{routeId*}` | `{route*:{id*,name*,longName?}, directions*:[{id*,name*,headsign?,firstBus?,lastBus?,fare?,fareInfo?:{productName?,amount?,amountText?,currency?,description?,paymentMethod?:"on_board"\|"before_boarding"\|"unknown",transfers?,transferDurationMinutes?,riderCategory?,media?},stops*:[{id*,name*,seq*,lat?,lon?}]}]}` |
+| route_catalog | `{query?}` | `{routes:[{id*,name*,longName?,mode?,routeType?,color?,textColor?,agencyId?,agencyName?,sortOrder?,description?}]}` |
+| route_detail | `{routeId*}` | `{route*:{id*,name*,longName?,mode?,routeType?,color?,textColor?,agencyId?,agencyName?,sortOrder?,description?}, directions*:[{id*,name*,headsign?,firstBus?,lastBus?,fare?,fareInfo?:{productName?,amount?,amountText?,currency?,description?,paymentMethod?:"on_board"\|"before_boarding"\|"unknown",transfers?,transferDurationMinutes?,riderCategory?,media?},frequency?:{headwaySeconds?,headwayMinSeconds?,headwayMaxSeconds?,isFrequencyBased?},stops*:[{id*,name*,seq*,lat?,lon?,parentStationId?,platformCode?,stopCode?,locationType?:"stop"\|"station"\|"entrance"\|"generic_node"\|"boarding_area",wheelchairBoarding?:"accessible"\|"not_accessible"\|"unknown"}]}], modifications?:[TripModification]}` |
 | fare_quote | `{fromStopId*,toStopId*,routeId?,directionId?,riderCategoryId?,mediaId?,at?}` | `{amount?,amountText?,currency?,products?:[{id*,name?,amount?,amountText?,currency?,mediaId?,riderCategoryId?}],transferCount?,description?}` |
-| route_realtime | `{routeId*,directionId*}` | `{routeId*,directionId*,vehicles*:[{id*,label?,stopId?,atStopSeq*,status*,occupancy?,etaMinutes?,scheduledAt?}]}` |
-| stop_arrivals | `{stopId*,routeId?,limit?}` | `{stop*:{id*,name*,lat?,lon?}, routes*:[{route*:{id*,name*},directionId?,arrivals*:[{id?,label?,etaMinutes?,scheduledAt?,etaText?,stopsAway?,occupancy?}]}]}` |
-| stop_search | `{query*}` | `{stops*:[{id*,name*,lat?,lon?}]}` |
-| stop_nearby | `{lat*,lon*,limit?}` | `{stops*:[{id*,name*,lat?,lon?}]}` |
-| notices | `{cursor*,pageSize*}` | `{items*:[{id*,title*,body*,publishedAt?,isPinned?}],hasMore*}` |
+| station_detail | `{stopId*}` | `{station*:Stop, platforms?:[Stop], entrances?:[Stop], pathways?:[{id*,fromStopId*,toStopId*,mode?:"walkway"\|"stairs"\|"moving_sidewalk"\|"escalator"\|"elevator"\|"fare_gate"\|"exit_gate"\|"unknown",isBidirectional?,lengthMeters?,traversalTimeSeconds?,stairCount?,maxSlope?,minWidth?,signpostedAs?,reversedSignpostedAs?}], levels?:[{id*,index?,name?}]}` |
+| route_realtime | `{routeId*,directionId*}` | `{routeId*,directionId*,vehicles*:[{id*,label?,stopId?,atStopSeq*,status*,occupancy?,etaMinutes?,scheduledAt?,lat?,lon?,bearing?,speedMps?,congestion?:"low"\|"moderate"\|"heavy"\|"severe",occupancyPercent?,licensePlate?,wheelchairAccessible?:"accessible"\|"not_accessible"\|"unknown",carriages?:[{label?,occupancyPercent?}]}], modifications?:[TripModification]}` |
+| stop_arrivals | `{stopId*,routeId?,limit?}` | `{stop*:Stop, routes*:[{route*:{id*,name*},directionId?,arrivals*:[{id?,label?,etaMinutes?,scheduledAt?,etaText?,stopsAway?,occupancy?,uncertaintyMinutes?,plate?,wheelchairAccessible?,occupancyPercent?,congestion?,carriages?,platformCode?,headsign?,tripShortName?,delaySeconds?,frequency?}]}], modifications?:[TripModification]}` |
+| stop_search | `{query*}` | `{stops*:[Stop]}` |
+| stop_nearby | `{lat*,lon*,limit?}` | `{stops*:[Stop]}` |
+| notices | `{cursor*,pageSize*}` | `{items*:[{id*,title*,body*,publishedAt?,isPinned?,severity?:"info"\|"warning"\|"severe",cause?,effect?,url?,imageUrl?,imageAlt?,ttsTitle?,ttsBody?,scope?:{agencyIds?,routeIds?,routeTypes?,directionIds?,tripIds?,stopIds?},activePeriods?:[{start?,end?}]}],hasMore*}` |
 | city_directory | `{}`（**空**） | `{cities*:[{id*,name*,region?,lat?,lon?}]}` |
 
-规则：id 全字符串；时间 ISO-8601（`scheduledAt`/`publishedAt` 带时区偏移；`firstBus`/`lastBus` 为本地时刻 `"HH:mm"`）；枚举封闭小写（`status: moving|at_stop|offline`；`occupancy: empty|few|many|full`）；未知字段忽略、未知枚举值→null；`etaMinutes`（整数分钟）/`scheduledAt`（时刻表）至少其一（`etaText` 可作兜底文案）；数组语义有序（stops 按 seq=下标；arrivals 按到站先后；**stop_nearby 的 stops 按到 `{lat,lon}` 距离升序**，无坐标站点剔除，`limit` 缺省由插件自定）。
+规则：id 全字符串；时间 ISO-8601（`scheduledAt`/`publishedAt` 带时区偏移；`firstBus`/`lastBus` 为本地时刻 `"HH:mm"`）；枚举封闭小写（`status: moving|at_stop|offline`；`occupancy: empty|few|many|full`；`congestion: low|moderate|heavy|severe`；`cause/effect` 见下表）；未知字段忽略、未知枚举值→null；`etaMinutes`（整数分钟）/`scheduledAt`（时刻表）至少其一（`etaText` 可作兜底文案）；数组语义有序（stops 按 seq=下标；arrivals 按到站先后；**stop_nearby 的 stops 按到 `{lat,lon}` 距离升序**，无坐标站点剔除，`limit` 缺省由插件自定）。
+
+- `Stop = {id*,name*,lat?,lon?,parentStationId?,locationType?:"stop"|"station"|"entrance"|"generic_node"|"boarding_area",platformCode?,stopCode?,description?,url?,ttsName?,wheelchairBoarding?:"accessible"|"not_accessible"|"unknown",levelId?,zoneId?}`
+- `TripModification = {id?,routeId?,directionId?,tripIds?,title?,description?,replacedStopIds?,replacementStops?:[{id*,name*,seq*,lat?,lon?,travelTimeToStopSeconds?}],startsAt?,endsAt?}`
+- `cause`：`other|technical_problem|strike|demonstration|accident|holiday|weather|maintenance|construction|police_activity|medical_emergency`；`effect`：`no_service|reduced_service|significant_delays|detour|additional_service|modified_service|other|stop_moved|no_effect|accessibility_issue`；`severity`：`info|warning|severe`。
 
 ### 4.1 聚合型后端：城市目录（`city_directory`）
 

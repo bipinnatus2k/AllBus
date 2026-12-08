@@ -187,8 +187,10 @@ class RouteDetailViewModel(
     private fun loadNotices() {
         viewModelScope.launch {
             // 自定义后端未声明 NOTICE_SCOPES → 不展示场景化区块(老 NOTICES 仍走公告屏)
-            if (!transit.supports(Capability.NOTICE_SCOPES)) return@launch
-            when (val outcome = transit.notices(cursor = 0, pageSize = 50)) {
+            if (!transit.supports(Capability.NOTICE_SCOPES, site)) return@launch
+            val outcome = site?.let { transit.notices(it, cursor = 0, pageSize = 50) }
+                ?: transit.notices(cursor = 0, pageSize = 50)
+            when (outcome) {
                 is TransitOutcome.Ok -> notices.value = outcome.value.items
                 is TransitOutcome.Err -> Unit
             }

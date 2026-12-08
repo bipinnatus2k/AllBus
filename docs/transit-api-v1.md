@@ -63,6 +63,7 @@ GET /v1/routes/r-101
   ]}
 ```
 - `firstBus`/`lastBus` 为本地时刻 `"HH:mm"`（跨日夜班的 lastBus 可为 `"00:30"`）；`fare` 字符串（票价文案，可含「2 元」）为旧字段，可缺省；结构化票价用可选 `fareInfo`（金额/币种/支付方式/换乘次数与时限/票种/介质），两者并存时 UI 优先 `fareInfo`；`lat/lon` 可缺省。
+- 可选增强（缺省时 UI 隐藏）：`route.mode/routeType/color/textColor/agencyId/agencyName/sortOrder/description`；`direction.frequency`（`headwaySeconds/headwayMinSeconds/headwayMaxSeconds/isFrequencyBased`）；`stops[].parentStationId/platformCode/stopCode/locationType/wheelchairBoarding`。
 - 未知线路 → `404`。
 
 ### 2.3 线路实时（某方向的车辆分布）
@@ -83,6 +84,7 @@ GET /v1/routes/r-101/realtime?direction=r-101.outbound
   ]}
 ```
 - `stopId` 可缺省（车在两站间）；`etaMinutes`（实时倒计时，整数分钟）与 `scheduledAt`（时刻表）至少其一；都无则两者都缺省（客户端显示「N 站外」）。
+- 可选增强（缺省时 UI 隐藏）：`lat/lon/bearing/speedMps`、`congestion`、`occupancyPercent`、`licensePlate`、`wheelchairAccessible`、`carriages`；顶层 `modifications`（临时改道/替换站点）。
 - 方向未知 → `404`；该方向当前无车 → `vehicles: []`（200）。
 
 ### 2.4 站点到站
@@ -104,6 +106,7 @@ GET /v1/stops/s-001/arrivals?routeId=r-101&limit=3
   ]}
 ```
 - `etaMinutes=0` 即「即将进站」（对应领域 `Eta.AtStop`）；`etaText` 为厂商文案原样（如「末班车 22:30」）；`stopsAway` 可缺省。
+- 可选增强（缺省时 UI 隐藏）：arrival 的 `uncertaintyMinutes/plate/wheelchairAccessible/occupancyPercent/congestion/carriages/platformCode/headsign/tripShortName/delaySeconds/frequency`；`stop` 的层级/站台/编号/无障碍字段（同 §2.5）；顶层 `modifications`。
 - 未知站点 → `404`；无到站 → `arrivals: []`（200）。
 
 ### 2.5 站点搜索
@@ -114,6 +117,7 @@ GET /v1/stops?query=人民
 ```json
 { "stops": [ { "id": "s-002", "name": "人民广场", "lat": 31.2298, "lon": 121.4749 } ] }
 ```
+- 可选增强：`parentStationId/locationType/platformCode/stopCode/description/url/ttsName/wheelchairBoarding/levelId/zoneId`；缺省即普通站点。
 
 ### 2.6 公告
 
@@ -136,6 +140,10 @@ GET /v1/notices?page=0
   - `scope`: `{ "agencyIds": [], "routeIds": [], "routeTypes": [], "directionIds": [], "tripIds": [], "stopIds": [] }`；空对象/缺省 = 全局公告
   - `activePeriods`: `[{ "start": "ISO-8601", "end": "ISO-8601" }]`
 - 无法识别的枚举值回退 `unknown`，不得导致解码失败。
+
+### 2.7 新增能力（插件协议）
+
+`station_detail`、`fare_quote` 两个增强 op 已在 `allbus.transit/1` 插件协议中定义（schema 见 [plugin-authoring.md](plugin-authoring.md) §4）；本 HTTP 参考服务器暂未提供对应端点。客户端一律按能力开关 + 字段缺省降级：未声明能力或不返回字段时不展示对应区块。
 
 ## 3. 测试钩子（仅 mockserver 提供）
 

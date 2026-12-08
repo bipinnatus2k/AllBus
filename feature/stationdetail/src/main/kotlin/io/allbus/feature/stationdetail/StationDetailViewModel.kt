@@ -121,8 +121,10 @@ class StationDetailViewModel(
      */
     private fun loadNotices() {
         viewModelScope.launch {
-            if (!transit.supports(Capability.NOTICE_SCOPES)) return@launch
-            when (val outcome = transit.notices(cursor = 0, pageSize = 50)) {
+            if (!transit.supports(Capability.NOTICE_SCOPES, site)) return@launch
+            val outcome = site?.let { transit.notices(it, cursor = 0, pageSize = 50) }
+                ?: transit.notices(cursor = 0, pageSize = 50)
+            when (outcome) {
                 is TransitOutcome.Ok -> notices.value = outcome.value.items
                 is TransitOutcome.Err -> Unit
             }

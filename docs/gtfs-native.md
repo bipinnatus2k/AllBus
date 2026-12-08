@@ -497,7 +497,7 @@ allbus.gtfsAuth({
 
 评审(两轴)已修复:SECRET 不进钩子可见面(声明式 auth 于钩子后注入)、origin 违规 → 请求失败+日志、钩子异常 → Parse、静态未就绪 notices 拦截已删(公告只依赖 RT,工单 11)、CANCELED 行程跳过、VP label trip_id 兜底、告警文案去 HTML/压空白、环线最近出现投影、stop_sequence 原值列(rowSeq,1 基/非连续安全)、stopArrivals 以 stop_id 严格匹配、快照 CRC 校验和 + 原子 rename 修正、staleAfter=max(3×pollHint,90s)、UA/下载期上限、peek 期原生 validate → Disabled 展示、mapError/topAuth 等死代码清理。
 
-**有意遗留(记录为后续项)**:attribution 页脚与 feed 健康行 UI 未接线(spec/health() 已备);Imported If-Modified-Since 条件请求未做(ETag 已够);环线 mini fixture 未加;SettingsPreparationSpec/RegistrySpec 回归测试待补;parseTable 全表物化(P0 字节级流式未落地——mini 规模无影响,MBTA 预算实现期验证)。
+**有意遗留(记录为后续项)**:attribution 页脚与 feed 健康行 UI 未接线(spec/health() 已备);Imported If-Modified-Since 条件请求未做(ETag 已够);环线 mini fixture 未加;SettingsPreparationSpec/RegistrySpec 回归测试待补;parseTable 全表物化(P0 字节级流式未落地——mini 规模无影响,MBTA 预算实现期验证)。frequencies.txt 已于 2026-12-08 增强中实现(见 §19)。
 
 ## 15. 实施阶段
 
@@ -570,3 +570,33 @@ allbus.gtfsAuth({
 6. 预测全落空的分组不再以空卡出现在到站列表；`KtorFeedFetcher` 补上机构礼貌 `User-Agent`（调用方可覆盖）。
 
 **手工验收**：设置页启用「埃乌克公交（波兰）」→ 准备卡片到 `Ready(16 线路 · 296 站 · 2026-11-18)` → 搜索线路 → 双向站点表 → 站点详情出现实时分钟数；断网后保留上次数据。已加入 [manual-e2e-checklist.md](manual-e2e-checklist.md) §6.1。
+
+## 19. 2026-12-08 增强：到站可信度 / 场景化公告 / 票价 / 站点层级
+
+新增能力开关（`Capability`，wire 名与插件 op 同名）：`ARRIVAL_DETAILS`、`NOTICE_SCOPES`、`FARE_INFO`、`FARE_QUOTE`、`STATION_DETAIL`、`FREQUENCY_INFO`、`TRIP_MODIFICATIONS`。自定义后端在 manifest 声明后，宿主才展示对应增强区块；GTFS 后端按 feed 内容派生（票价/频率在摄入后动态并入 manifest，站点层级/到站增强在声明期派生）。
+
+**静态**：
+- `stops.txt` 解析全部 `location_type` 0..4，保留 `parent_station/platform_code/stop_code/wheelchair_boarding/level_id/zone_id/stop_desc/stop_url/tts_stop_name`；`pathways.txt`/`levels.txt` 解析并挂索引；`GtfsStaticIndex.stationDetail()` 把站台/出入口/上客点向上归并到车站，返回站台、出入口、路径、楼层。
+- Fares v1（`fare_attributes`/`fare_rules`）→ `RouteDirection.fareInfo` + 旧 `fare` 文案；Fares v2（`fare_media/products/leg_rules/transfer_rules/leg_join_rules/areas/stop_areas/networks/route_networks/rider_categories/timeframes`）→ `FareEngine` 起终点试算 `fare_quote`。
+- `frequencies.txt` → 频率制班次：`scheduledDepartures`/`hasDeparture` 按 `start + k*headway + 站内偏移` 展开，模板 stop_time 不再作为单班；`RouteDirection.frequency` 给出方向级 headway 摘要。
+- 快照格式升级到 **v4**（站点层级/pathways/levels + 票价表 + 频率表）；旧版本拒收并从缓存 zip 重摄入。
+- 搜索/就近返回扩展后的 `StopSummary`；线路详情 `StopOnRoute` 携带站台/编号/无障碍字段。
+
+**GTFS-RT**：
+- `StopTimeEvent.uncertainty/scheduled_time`、`StopTimeProperties`（assigned_stop_id/stop_headsign/pickup/drop_off）、`TripUpdate.vehicle`、`TripProperties`、`VehiclePosition.stop_id/position/congestion_level/occupancy_percentage/multi_carriage_details`、`VehicleDescriptor.license_plate/wheelchair_accessible`、`FeedHeader` 版本/增量信息、`FeedEntity.is_deleted` 全量解码；只给 `stop_id` 的车辆经静态索引投影到众数 pattern。
+- `TripDescriptor.start_date/start_time` 参与服务日与实例键：同一 `trip_id` 的多个频率制实例不再合并；预测/静态时刻按 `start_date` 计算。
+- `Alert.informed_entity`（agency/route/route_type/trip/stop/direction）、cause/effect、url、TTS、image、communication/impact periods、多 active_period 全量解码；公告按作用域过滤并展示富内容。
+- `FeedEntity.trip_modifications` 解码为 `TripModification`，按 selected trips 的线路/方向过滤；线路实时与站点到站携带改道/替换站点，线路详情展示横幅。
+- 站台码：`assigned_stop_id` 优先解析静态 `platform_code`，缺失回落原始 id。
+
+**UI**：
+- 到站卡/车辆卡按字段可选显示：置信区间、车牌、无障碍、拥挤百分比、路况、多车厢、站台、headsign、短名、延误、频率 headway；空字段不占布局。
+- 线路详情：结构化票价摘要/明细、频率 pill、临时改道横幅；站点详情：车站/站台/出入口/楼层/路径区块；公告屏与线路/站点详情：严重度/原因/影响/作用域/图片/链接/TTS。
+- 所有增强区块都遵循「字段缺失即隐藏」，旧 feed 与未声明能力的自定义后端视觉不变。
+
+**已知边界**（记录而非隐藏）：
+- Fares v2 未实现无 `rule_priority` 时的「排除已列 network/area」语义、`duration_limit_type` 的真实时间评估、`fare_leg_join_rules` 的 effective leg 合并；v1 的 zone 约束不参与线路级摘要。
+- TripModifications 的 `start_times/service_dates` 未参与实例级过滤，`propagated_modification_delay`/`shape_id` 未映射，替换区段只取首末 selector 的 stop_id，未展开中间站。
+- `frequencies.txt` 的 `exact_times` 忽略（按 headway 语义）；方向 headway 摘要是全天 min/max，不区分时段；RT TripUpdate 预测无法从 `start_time` 还原 headway，`Arrival.frequency` 主要来自时刻表回退。
+- 就近/搜索未按 parent_station 去重站台；`stop_access/stop_timezone` 已解析入快照但未进领域模型。
+- 自定义后端只有 `route_realtime` 推导出的到站不会携带 `modifications`；作用域公告目前按主站点加载（非主站点的线路/站点详情仍需站点级公告 API）。
