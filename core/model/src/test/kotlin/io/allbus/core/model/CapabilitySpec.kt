@@ -12,7 +12,14 @@ class CapabilitySpec {
         assertEquals("stop_arrivals", Capability.STOP_ARRIVALS.wireName)
         assertEquals("stop_nearby", Capability.STOP_NEARBY.wireName)
         assertEquals("city_directory", Capability.CITY_DIRECTORY.wireName)
-        assertEquals(8, Capability.entries.size)
+        assertEquals("arrival_details", Capability.ARRIVAL_DETAILS.wireName)
+        assertEquals("notice_scopes", Capability.NOTICE_SCOPES.wireName)
+        assertEquals("fare_info", Capability.FARE_INFO.wireName)
+        assertEquals("fare_quote", Capability.FARE_QUOTE.wireName)
+        assertEquals("station_detail", Capability.STATION_DETAIL.wireName)
+        assertEquals("frequency_info", Capability.FREQUENCY_INFO.wireName)
+        assertEquals("trip_modifications", Capability.TRIP_MODIFICATIONS.wireName)
+        assertEquals(15, Capability.entries.size)
     }
 
     @Test

@@ -15,6 +15,17 @@ data class BusOnRoute(
     val occupancy: Occupancy? = null,
     /** 上游若有该车的 eta 则携带;推导 arrivals 时透传,无则 Unknown。 */
     val eta: Eta? = null,
+    /** 实时车辆坐标(GTFS-RT VehiclePosition.position);null = 未提供。 */
+    val position: GeoPoint? = null,
+    val bearing: Float? = null,
+    val speedMps: Float? = null,
+    /** 当前站/下一站 stop_id;供没有 current_stop_sequence 的 feed 做投影。 */
+    val stopId: StopId? = null,
+    val congestion: Congestion? = null,
+    val occupancyPercent: Int? = null,
+    val licensePlate: String? = null,
+    val wheelchairAccessible: WheelchairAccessibility? = null,
+    val carriages: List<CarriageOccupancy> = emptyList(),
 ) {
     init {
         require(atStopSeq >= 0) { "atStopSeq 不能为负" }

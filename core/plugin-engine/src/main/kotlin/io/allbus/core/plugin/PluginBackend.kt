@@ -12,6 +12,8 @@ import io.allbus.core.backend.TransitBackend
 import io.allbus.core.model.Capability
 import io.allbus.core.model.CityInfo
 import io.allbus.core.model.DirectionId
+import io.allbus.core.model.FareQuery
+import io.allbus.core.model.FareQuote
 import io.allbus.core.model.GeoPoint
 import io.allbus.core.model.Notice
 import io.allbus.core.model.Page
@@ -19,6 +21,7 @@ import io.allbus.core.model.RouteDetail
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.RouteRealtime
 import io.allbus.core.model.RouteSummary
+import io.allbus.core.model.StationInfo
 import io.allbus.core.model.StopArrivals
 import io.allbus.core.model.StopId
 import io.allbus.core.model.StopSummary
@@ -129,6 +132,29 @@ class PluginBackend(
             ),
             pluginId,
             cursor,
+        )
+
+    override suspend fun stationDetail(stopId: StopId): TransitOutcome<StationInfo> =
+        codec.stationDetail(
+            call(Capability.STATION_DETAIL, buildJsonObject { put("stopId", stopId.raw) }),
+            pluginId,
+        )
+
+    override suspend fun fareQuote(query: FareQuery): TransitOutcome<FareQuote> =
+        codec.fareQuote(
+            call(
+                Capability.FARE_QUOTE,
+                buildJsonObject {
+                    put("fromStopId", query.fromStopId.raw)
+                    put("toStopId", query.toStopId.raw)
+                    query.routeId?.let { put("routeId", it.raw) }
+                    query.directionId?.let { put("directionId", it.raw) }
+                    query.riderCategoryId?.let { put("riderCategoryId", it) }
+                    query.mediaId?.let { put("mediaId", it) }
+                    query.at?.let { put("at", it.toString()) }
+                },
+            ),
+            pluginId,
         )
 
     override fun toString(): String = "PluginBackend($pluginId)"

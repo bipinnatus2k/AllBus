@@ -7,6 +7,8 @@ import io.allbus.core.backend.RouteDetailCache
 import io.allbus.core.backend.TransitBackend
 import io.allbus.core.model.Capability
 import io.allbus.core.model.DirectionId
+import io.allbus.core.model.FareQuery
+import io.allbus.core.model.FareQuote
 import io.allbus.core.model.GeoPoint
 import io.allbus.core.model.Notice
 import io.allbus.core.model.Page
@@ -16,6 +18,7 @@ import io.allbus.core.model.RouteDetail
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.RouteRealtime
 import io.allbus.core.model.RouteSummary
+import io.allbus.core.model.StationInfo
 import io.allbus.core.model.StopArrivals
 import io.allbus.core.model.StopArrivalsQuery
 import io.allbus.core.model.StopId
@@ -148,6 +151,42 @@ class TransitClient(
     /** 公告(主站点):分页游标语义见 [Page]。 */
     suspend fun notices(cursor: Int = 0, pageSize: Int = 20): TransitOutcome<Page<Notice>> =
         onWork { withActive(Capability.NOTICES) { it.notices(cursor, pageSize) } }
+
+    /** 站点层级/站台/站内路径(显式站点)。未声明 STATION_DETAIL → Unsupported。 */
+    suspend fun stationDetail(site: SiteHandle, stopId: StopId): TransitOutcome<StationInfo> = onWork {
+        val backend = registry.backendFor(site.site)
+            ?: return@onWork TransitOutcome.Err(TransitError.Unsupported(Capability.STATION_DETAIL, "站点不可用: ${site.site}"))
+        if (Capability.STATION_DETAIL !in backend.manifest.capabilities) {
+            return@onWork TransitOutcome.Err(TransitError.Unsupported(Capability.STATION_DETAIL))
+        }
+        backend.stationDetail(stopId)
+    }
+
+    /** 站点层级(主站点)。 */
+    suspend fun stationDetail(stopId: StopId): TransitOutcome<StationInfo> =
+        onWork {
+            val site = resolvePrimarySite()
+                ?: return@onWork TransitOutcome.Err(TransitError.Unsupported(Capability.STATION_DETAIL, "无激活后端"))
+            stationDetail(site, stopId)
+        }
+
+    /** 起终点票价试算(显式站点)。未声明 FARE_QUOTE → Unsupported。 */
+    suspend fun fareQuote(site: SiteHandle, query: FareQuery): TransitOutcome<FareQuote> = onWork {
+        val backend = registry.backendFor(site.site)
+            ?: return@onWork TransitOutcome.Err(TransitError.Unsupported(Capability.FARE_QUOTE, "站点不可用: ${site.site}"))
+        if (Capability.FARE_QUOTE !in backend.manifest.capabilities) {
+            return@onWork TransitOutcome.Err(TransitError.Unsupported(Capability.FARE_QUOTE))
+        }
+        backend.fareQuote(query)
+    }
+
+    /** 起终点票价试算(主站点)。 */
+    suspend fun fareQuote(query: FareQuery): TransitOutcome<FareQuote> =
+        onWork {
+            val site = resolvePrimarySite()
+                ?: return@onWork TransitOutcome.Err(TransitError.Unsupported(Capability.FARE_QUOTE, "无激活后端"))
+            fareQuote(site, query)
+        }
 
     // ── 实时能力(推拉统一) ─────────────────────────────────────────────────────
 

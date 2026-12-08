@@ -2,6 +2,8 @@ package io.allbus.core.backend
 
 import io.allbus.core.model.Capability
 import io.allbus.core.model.DirectionId
+import io.allbus.core.model.FareQuery
+import io.allbus.core.model.FareQuote
 import io.allbus.core.model.GeoPoint
 import io.allbus.core.model.Notice
 import io.allbus.core.model.Page
@@ -9,6 +11,7 @@ import io.allbus.core.model.RouteDetail
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.RouteRealtime
 import io.allbus.core.model.RouteSummary
+import io.allbus.core.model.StationInfo
 import io.allbus.core.model.StopArrivals
 import io.allbus.core.model.StopId
 import io.allbus.core.model.StopSummary
@@ -44,6 +47,14 @@ interface TransitBackend {
 
     /** 公告;cursor 为页游标,返回 nextCursor=null 表示末页。 */
     suspend fun notices(cursor: Int, pageSize: Int): TransitOutcome<Page<Notice>>
+
+    /** 站点层级/站台/站内路径;后端未声明 [Capability.STATION_DETAIL] 时走 Unsupported 兜底。 */
+    suspend fun stationDetail(stopId: StopId): TransitOutcome<StationInfo> =
+        TransitOutcome.Err(TransitError.Unsupported(Capability.STATION_DETAIL))
+
+    /** 起终点票价试算;后端未声明 [Capability.FARE_QUOTE] 时走 Unsupported 兜底。 */
+    suspend fun fareQuote(query: FareQuery): TransitOutcome<FareQuote> =
+        TransitOutcome.Err(TransitError.Unsupported(Capability.FARE_QUOTE))
 }
 
 /**
@@ -71,6 +82,12 @@ abstract class AbstractBackend(final override val manifest: BackendManifest) : T
 
     override suspend fun notices(cursor: Int, pageSize: Int): TransitOutcome<Page<Notice>> =
         unsupported(Capability.NOTICES)
+
+    override suspend fun stationDetail(stopId: StopId): TransitOutcome<StationInfo> =
+        unsupported(Capability.STATION_DETAIL)
+
+    override suspend fun fareQuote(query: FareQuery): TransitOutcome<FareQuote> =
+        unsupported(Capability.FARE_QUOTE)
 
     private fun unsupported(cap: Capability): TransitOutcome<Nothing> =
         TransitOutcome.Err(TransitError.Unsupported(cap))

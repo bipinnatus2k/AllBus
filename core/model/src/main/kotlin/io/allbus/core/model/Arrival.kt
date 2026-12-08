@@ -40,6 +40,28 @@ data class Arrival(
     /** 距该站还有几站;推导场景必有,直取场景可缺省。 */
     val stopsAway: Int? = null,
     val occupancy: Occupancy? = null,
+    /** 预测不确定性(±分钟,GTFS-RT StopTimeEvent.uncertainty);null = 未提供。 */
+    val uncertaintyMinutes: Int? = null,
+    /** 真实车辆牌号(与 vehicleLabel 不同:label 是运营编号,plate 是车牌)。 */
+    val vehiclePlate: String? = null,
+    /** 车辆无障碍状态;null = 未提供。 */
+    val wheelchairAccessible: WheelchairAccessibility? = null,
+    /** 拥挤度百分比 0..100(GTFS-RT occupancy_percentage);null = 未提供。 */
+    val occupancyPercent: Int? = null,
+    /** 路况拥堵(GTFS-RT congestion_level);null = 未提供。 */
+    val congestion: Congestion? = null,
+    /** 多车厢拥挤度(地铁/多节车辆);空 = 未提供。 */
+    val carriages: List<CarriageOccupancy> = emptyList(),
+    /** 临时站台/停靠点(GTFS-RT StopTimeProperties.assigned_stop_id / platform_code)。 */
+    val platformCode: String? = null,
+    /** 该班次终点/方向牌(中途可能变化,来自 stop_headsign / trip_headsign)。 */
+    val headsign: String? = null,
+    /** 班次短名(如通勤铁路车次号)。 */
+    val tripShortName: String? = null,
+    /** 相对计划时刻的延误秒数(负 = 提前)。 */
+    val delaySeconds: Int? = null,
+    /** 频率制班次的 headway 信息;null = 非频率制或未提供。 */
+    val frequency: FrequencyInfo? = null,
 )
 
 data class RouteArrivals(
