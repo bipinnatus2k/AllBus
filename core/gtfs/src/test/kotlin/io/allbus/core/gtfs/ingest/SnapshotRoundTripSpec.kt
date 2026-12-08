@@ -57,6 +57,30 @@ class SnapshotRoundTripSpec {
     }
 
     @Test
+    fun `roundtrip_站点层级与路径楼层保真`() {
+        val a = StationHierarchyFixtures.index()
+        val b = roundtrip(a)
+
+        assertEquals(a.feedInfo, b.feedInfo)
+        assertEquals(a.stops(""), b.stops(""))
+        for (id in listOf("S0", "S1", "S2", "E1", "N1", "S5", "P9")) {
+            assertEquals(a.stopByRawId(StopId(id)), b.stopByRawId(StopId(id)))
+            assertEquals(a.stationDetail(StopId(id)), b.stationDetail(StopId(id)))
+        }
+        assertEquals(
+            a.routeDetail(RouteId("R1"))!!.directions.flatMap { it.stops },
+            b.routeDetail(RouteId("R1"))!!.directions.flatMap { it.stops },
+        )
+        assertEquals(
+            a.nearby(io.allbus.core.model.GeoPoint(31.21, 121.41), null),
+            b.nearby(io.allbus.core.model.GeoPoint(31.21, 121.41), null),
+        )
+        // 路径与楼层逐字段(含枚举/可空数值)往返
+        assertEquals(a.stationDetail(StopId("S0"))!!.pathways, b.stationDetail(StopId("S0"))!!.pathways)
+        assertEquals(a.stationDetail(StopId("S0"))!!.levels, b.stationDetail(StopId("S0"))!!.levels)
+    }
+
+    @Test
     fun `schema版本不符_拒收`() {
         val index = ingest()
         val bytes = ByteArrayOutputStream().let { out ->

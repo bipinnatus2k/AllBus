@@ -6,4 +6,20 @@
         <string name="station_pin_widget">Pin to widget</string>
     <string name="station_pinned">Pinned to widget</string>
     <string name="station_no_widget">Add the widget to your home screen first</string>
+
+    <string name="station_section_platforms">Platforms</string>
+    <string name="station_section_entrances">Entrances</string>
+    <string name="station_section_levels">Levels</string>
+    <string name="station_section_pathways">Inside station</string>
+    <string name="station_platform_count">%1$d platforms</string>
+    <string name="station_level_index">Level %1$s</string>
+    <string name="station_pathway_minutes">%1$d min</string>
+    <string name="station_pathway_mode_walkway">Walkway</string>
+    <string name="station_pathway_mode_stairs">Stairs</string>
+    <string name="station_pathway_mode_moving_sidewalk">Moving sidewalk</string>
+    <string name="station_pathway_mode_escalator">Escalator</string>
+    <string name="station_pathway_mode_elevator">Elevator</string>
+    <string name="station_pathway_mode_fare_gate">Fare gate</string>
+    <string name="station_pathway_mode_exit_gate">Exit gate</string>
+    <string name="station_pathway_mode_unknown">Pathway</string>
 </resources>

@@ -57,6 +57,7 @@
     <!-- 类型标签(搜索/主页共享) -->
     <string name="search_kind_route">线路</string>
     <string name="search_kind_stop">站点</string>
+    <string name="search_kind_station">车站</string>
     <string name="search_kind_query">搜索词</string>
 
     <!-- 无障碍 -->
@@ -64,4 +65,10 @@
     <string name="cd_direction_switch">切换方向</string>
     <string name="cd_stop_list">站点列表</string>
     <string name="cd_arrival_badge">到站信息</string>
+
+    <!-- 站点层级/站台/无障碍徽标 -->
+    <string name="stop_badge_platform">站台 %1$s</string>
+    <string name="stop_badge_code">编号 %1$s</string>
+    <string name="stop_badge_accessible">无障碍</string>
+    <string name="stop_badge_not_accessible">不可无障碍</string>
 </resources>

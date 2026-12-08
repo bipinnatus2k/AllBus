@@ -105,13 +105,15 @@ class GtfsSpec private constructor(
                 .mapNotNull { (it as? JsonPrimitive)?.intOrNull }.toSet()
             val attribution = raw.str("attribution")
 
-            // 能力派生:静态恒有五能力(含就近站点——静态索引自带坐标);VP/all/未声明 → ROUTE_REALTIME;alerts/all/未声明 → NOTICES
+            // 能力派生:静态恒有六能力(含就近站点与站点层级);站点层级是否真有数据在摄入后才知,
+            // 因此始终派生 STATION_DETAIL —— UI 在 StationInfo/平台为空时隐藏区块。
             val caps = mutableSetOf(
                 Capability.ROUTE_CATALOG,
                 Capability.ROUTE_DETAIL,
                 Capability.STOP_ARRIVALS,
                 Capability.STOP_SEARCH,
                 Capability.STOP_NEARBY,
+                Capability.STATION_DETAIL,
             )
             if (feedsResolved.any {
                     it.kind == GtfsFeedKind.VEHICLE_POSITIONS || it.kind == GtfsFeedKind.ALL

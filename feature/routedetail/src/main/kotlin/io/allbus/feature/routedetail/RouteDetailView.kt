@@ -4,6 +4,7 @@ import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -76,6 +77,10 @@ data class VerticalVehicleAnchor(val targetSeq: Int, val atStop: Boolean)
 private val VerticalRowHeight = 96.dp
 private val VerticalAxisWidth = 40.dp
 private val VerticalVehicleSize = 24.dp
+
+/** 站台码展示值(GTFS platform_code);空白/缺失 → null,不渲染站台行。 */
+internal fun platformCodeLabel(stop: StopOnRoute): String? =
+    stop.platformCode?.takeIf { it.isNotBlank() }
 
 /**
  * 纵向站点时间轴(smartbus-beijing「纵向视图」还原,由未接线的 BusTimelineScreen 原型改造):
@@ -225,15 +230,25 @@ private fun VerticalStopRow(
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = stop.name,
-                    modifier = Modifier.weight(1f),
-                    style = MochiTheme.textStyles.titleMedium.copy(
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = stop.name,
+                        style = MochiTheme.textStyles.titleMedium.copy(
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    platformCodeLabel(stop)?.let { code ->
+                        Text(
+                            text = stringResource(R.string.route_platform_code, code),
+                            modifier = Modifier.testTag("route/timeline/platform"),
+                            style = MochiTheme.textStyles.footnote,
+                            color = MochiTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                }
                 StopStateTag(state, etaSpec)
             }
         }

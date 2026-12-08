@@ -16,6 +16,7 @@
     <string name="route_first_bus">First bus %1$s</string>
     <string name="route_last_bus">Last bus %1$s</string>
     <string name="route_stop_count">%1$d stops</string>
+    <string name="route_platform_code">Platform %1$s</string>
 
     <!-- Selected stop focus card -->
     <string name="route_eta_minutes_unit">min</string>

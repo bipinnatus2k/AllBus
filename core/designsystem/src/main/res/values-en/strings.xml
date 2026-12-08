@@ -53,10 +53,16 @@
 
     <string name="search_kind_route">Route</string>
     <string name="search_kind_stop">Stop</string>
+    <string name="search_kind_station">Station</string>
     <string name="search_kind_query">Query</string>
 
     <string name="cd_occupancy">Occupancy</string>
     <string name="cd_direction_switch">Switch direction</string>
     <string name="cd_stop_list">Stop list</string>
     <string name="cd_arrival_badge">Arrival info</string>
+
+    <string name="stop_badge_platform">Platform %1$s</string>
+    <string name="stop_badge_code">Code %1$s</string>
+    <string name="stop_badge_accessible">Accessible</string>
+    <string name="stop_badge_not_accessible">Not accessible</string>
 </resources>

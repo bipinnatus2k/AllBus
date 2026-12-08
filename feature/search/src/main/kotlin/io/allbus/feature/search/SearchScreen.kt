@@ -39,10 +39,12 @@ import io.allbus.core.data.HistoryEntry
 import io.allbus.core.data.HistoryKind
 import io.allbus.core.data.SiteId
 import io.allbus.core.designsystem.R as DesignsystemR
+import io.allbus.core.designsystem.semantic.StopBadges
 import io.allbus.core.designsystem.theme.AllBusTheme
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.RouteSummary
 import io.allbus.core.model.StopId
+import io.allbus.core.model.StopLocationType
 import io.allbus.core.model.StopSummary
 import ui.feice.mochi.basic.MochiActivityIndicator
 import ui.feice.mochi.basic.MochiButton
@@ -288,15 +290,25 @@ internal fun SearchListItem(
         is SearchResultItem.Stop -> SearchResultRow(
             title = item.summary.name,
             subtitle = listOfNotNull(
-                stringResource(DesignsystemR.string.search_kind_stop),
+                stringResource(stopKindLabelRes(item.summary)),
                 sourceSuffix,
             ).joinToString(" · "),
             leading = { MochiIonicon(name = "location") },
             onClick = { onNavigateStop(item.site, item.summary) },
+            badges = item.summary,
             modifier = modifier,
         )
     }
 }
+
+/** 车站与普通站点在结果行用不同类别词(车站结果仍以既有 stop 导航进入)。 */
+@androidx.annotation.StringRes
+internal fun stopKindLabelRes(summary: StopSummary): Int =
+    if (summary.locationType == StopLocationType.STATION) {
+        DesignsystemR.string.search_kind_station
+    } else {
+        DesignsystemR.string.search_kind_stop
+    }
 
 /** 结果行:MochiListRow 符号图标行首(iOS 26 度量),行尾自带「›」。 */
 @Composable
@@ -306,6 +318,7 @@ private fun SearchResultRow(
     leading: @Composable () -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    badges: StopSummary? = null,
 ) {
     MochiListRow(
         title = title,
@@ -314,6 +327,11 @@ private fun SearchResultRow(
         leading = leading,
         leadingStyle = MochiListLeadingStyle.Symbol,
         chevron = true,
+        status = if (badges != null) {
+            { StopBadges(badges) }
+        } else {
+            null
+        },
         modifier = modifier.testTag("search/result"),
     )
 }
@@ -344,6 +362,9 @@ private fun SearchListItemPreview() {
                         summary = StopSummary(
                             id = StopId("mock-stop"),
                             name = "人民广场",
+                            platformCode = "A",
+                            stopCode = "1001",
+                            wheelchairBoarding = io.allbus.core.model.WheelchairAccessibility.ACCESSIBLE,
                         ),
                         sourceLabel = "北京",
                     ),

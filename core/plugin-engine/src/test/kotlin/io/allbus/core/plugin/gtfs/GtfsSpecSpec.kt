@@ -33,7 +33,7 @@ class GtfsSpecSpec {
     """.trimIndent()
 
     @Test
-    fun `最小声明_派生基础五能力`() {
+    fun `最小声明_派生基础六能力`() {
         val s = spec(minimal)
         assertEquals("https://example.org/gtfs.zip", s.staticUrl)
         assertEquals(
@@ -43,6 +43,8 @@ class GtfsSpecSpec {
                 Capability.STOP_ARRIVALS,
                 Capability.STOP_SEARCH,
                 Capability.STOP_NEARBY,
+                // 静态包是否含层级/路径在摄入前未知:始终派生,UI 按 StationInfo 空区块隐藏
+                Capability.STATION_DETAIL,
             ),
             s.derivedCaps,
         )

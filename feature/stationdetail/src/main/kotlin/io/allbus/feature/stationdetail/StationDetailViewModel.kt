@@ -8,19 +8,27 @@ import io.allbus.core.data.StopRef
 import io.allbus.core.data.TransitClient
 import io.allbus.core.data.stopFavoriteKey
 import io.allbus.core.data.toResolution
+import io.allbus.core.model.Capability
 import io.allbus.core.model.Realtime
 import io.allbus.core.model.RouteId
+import io.allbus.core.model.StationInfo
 import io.allbus.core.model.StopArrivals
 import io.allbus.core.model.StopId
+import io.allbus.core.model.TransitError
+import io.allbus.core.model.TransitOutcome
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 data class StationDetailUiState(
     val arrivals: Realtime<StopArrivals> = Realtime.Loading,
     val favorite: Boolean = false,
+    /** 站点层级/路径;null = 后端未提供/失败/加载中。到站数据不等待它。 */
+    val station: StationInfo? = null,
 )
 
 /**
@@ -44,14 +52,47 @@ class StationDetailViewModel(
     /** 收藏状态流(工单 14:不再一次性读;toggle 后自动更新)。 */
     private val favorite = favorites.isFavoriteFlow(stopFavoriteKey(stopId, site))
 
+    /** 站点层级:独立状态流,失败只让站内区块消失,不影响到站主列表。 */
+    private val stationInfo = MutableStateFlow<StationInfo?>(null)
+
+    init {
+        viewModelScope.launch {
+            stationInfo.value = loadStationDetail()
+        }
+    }
+
+    /** 非阻塞取数:显式 site 时经 activeSites 找到对应后端;失败/未声明能力 → null。 */
+    private suspend fun loadStationDetail(): StationInfo? = runCatching {
+        val outcome = if (site == null) {
+            transit.stationDetail(stopId)
+        } else {
+            val handle = transit.activeSites().firstOrNull { it.site == site }
+            if (handle == null) {
+                TransitOutcome.Err(TransitError.Unsupported(Capability.STATION_DETAIL))
+            } else {
+                transit.stationDetail(handle, stopId)
+            }
+        }
+        when (outcome) {
+            is TransitOutcome.Ok -> outcome.value
+            is TransitOutcome.Err -> null
+        }
+    }.getOrElse { e ->
+        // 站内区块是增强信息:任何失败都只让区块消失,不影响到站主列表;
+        // 协程取消必须继续传播(不能在 runCatching 里被吞掉)。
+        if (e is CancellationException) throw e
+        null
+    }
+
     // 不要把「每秒时钟」并进 UI state —— 那会让整屏到站列表每秒重组;
     // 「N 秒前更新」由 UpdatedCaption 叶子自己 tick。
-    val state: StateFlow<StationDetailUiState> = kotlinx.coroutines.flow.combine(
+    val state: StateFlow<StationDetailUiState> = combine(
         // 带 site 时走显式引用(直达该后端/城市);否则主站点
         site?.let { transit.observeStopArrivals(StopRef(it, stopId), routeId = routeIdValue) }
             ?: transit.observeStopArrivals(stopId, routeId = routeIdValue),
         favorite,
-    ) { arrivals, fav -> StationDetailUiState(arrivals = arrivals, favorite = fav) }
+        stationInfo,
+    ) { arrivals, fav, station -> StationDetailUiState(arrivals = arrivals, favorite = fav, station = station) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), StationDetailUiState())
 
     fun refresh() {

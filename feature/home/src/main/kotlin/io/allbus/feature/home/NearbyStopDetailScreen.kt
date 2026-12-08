@@ -28,10 +28,13 @@ import io.allbus.core.data.TransitClient
 import io.allbus.core.data.TransitRowRepository
 import io.allbus.core.data.nearbyStopRowKey
 import io.allbus.core.data.stopNearbyFanout
+import io.allbus.core.designsystem.semantic.StopBadgeSpec
+import io.allbus.core.designsystem.semantic.stopBadgeSpecs
 import io.allbus.core.model.GeoPoint
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.StopId
 import io.allbus.core.model.StopSummary
+import io.allbus.core.model.WheelchairAccessibility
 import io.allbus.core.model.distanceMetersTo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -45,7 +48,14 @@ data class NearbyCandidate(
     val site: SiteId? = null,
     val distanceMeters: Double? = null,
     val routeCount: Int = 0,
+    val platformCode: String? = null,
+    val stopCode: String? = null,
+    val wheelchair: WheelchairAccessibility = WheelchairAccessibility.UNKNOWN,
 )
+
+/** 附近卡标题徽标:站台码/站牌号/无障碍,无值 → 空列表(不渲染占位)。 */
+internal fun nearbyBadgeSpecs(candidate: NearbyCandidate): List<StopBadgeSpec> =
+    stopBadgeSpecs(candidate.platformCode, candidate.stopCode, candidate.wheelchair)
 
 /**
  * 附近站点详情:候选按距离升序分页,每站一卡(标题行→站点详情)。
@@ -90,6 +100,7 @@ fun NearbyStopDetailScreen(
                 loading = state?.loading ?: true,
                 routes = state?.routes.orEmpty(),
                 showClockButton = true,
+                badges = nearbyBadgeSpecs(candidate),
                 modifier = Modifier.padding(vertical = 4.dp),
                 onOpenStop = { onNavigateStop(candidate.stopId.raw, candidate.site) },
                 onNavigateRoute = { routeId, routeName -> onNavigateRoute(routeId.raw, routeName, candidate.site) },
@@ -144,6 +155,9 @@ class NearbyStopDetailDataSource(
         site = site,
         distanceMeters = summary.position?.let { origin.distanceMetersTo(it) },
         routeCount = summary.routeIds.size,
+        platformCode = summary.platformCode,
+        stopCode = summary.stopCode,
+        wheelchair = summary.wheelchairBoarding,
     )
 
     private companion object {

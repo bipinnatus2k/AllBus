@@ -41,6 +41,7 @@ import ui.feice.mochi.icons.MochiIonicon
  * overscroll 由本屏显式接线(rememberMochiOverscrollEffect + LazyColumn overscrollEffect 参数),
  * 刷新指示器贴列表上沿,内容用 mochiRefreshHold 让出停住高度;刷新触发语义不变。
  */
+@Suppress("LongMethod") // 屏级组合:顶栏动作 + 状态壳 + 站内区块 + 到站列表
 @Composable
 fun StationDetailScreen(
     viewModel: StationDetailViewModel,
@@ -120,6 +121,7 @@ fun StationDetailScreen(
                 onRetry = viewModel::refresh,
                 modifier = Modifier.fillMaxSize(),
                 readyContent = { arrivals, _ ->
+                    val sections = remember(state.station) { stationSections(state.station) }
                     LazyColumn(
                         state = listState,
                         overscrollEffect = overscroll,
@@ -127,6 +129,11 @@ fun StationDetailScreen(
                             .fillMaxSize()
                             .mochiRefreshHold(refreshState),
                     ) {
+                        if (!sections.isEmpty) {
+                            item(key = "station/sections", contentType = "station-sections") {
+                                StationSectionsBlock(sections)
+                            }
+                        }
                         arrivals.routes.forEach { routeArrivals ->
                             items(
                                 items = routeArrivals.arrivals,

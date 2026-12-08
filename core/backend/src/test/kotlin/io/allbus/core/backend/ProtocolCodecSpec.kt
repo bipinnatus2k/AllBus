@@ -322,6 +322,202 @@ class ProtocolCodecSpec {
         assertNull(rt.vehicles[0].eta)
     }
 
+    @Test
+    @Suppress("LongMethod") // 一份完整 station_detail JSON 的逐字段断言
+    fun `stationDetail_车站层级_平台_出入口_路径_楼层`() {
+        val data = buildJsonObject {
+            put(
+                "station",
+                buildJsonObject {
+                    put("id", "S0")
+                    put("name", "枢纽中心")
+                    put("lat", 31.20)
+                    put("lon", 121.40)
+                    put("locationType", "station")
+                    put("stopCode", "0001")
+                    put("wheelchairBoarding", "accessible")
+                    put("levelId", "L0")
+                    put("zoneId", "zone-a")
+                },
+            )
+            put(
+                "platforms",
+                buildJsonArray {
+                    add(
+                        buildJsonObject {
+                            put("id", "S1")
+                            put("name", "东广场")
+                            put("parentStationId", "S0")
+                            put("platformCode", "A")
+                            put("stopCode", "1001")
+                            put("wheelchairBoarding", "accessible")
+                            put("levelId", "L1")
+                        },
+                    )
+                    add(
+                        buildJsonObject {
+                            put("id", "S2")
+                            put("name", "市政府")
+                            put("parentStationId", "S0")
+                            put("platformCode", "B")
+                            put("wheelchairBoarding", "not_accessible")
+                        },
+                    )
+                },
+            )
+            put(
+                "entrances",
+                buildJsonArray {
+                    add(
+                        buildJsonObject {
+                            put("id", "E1")
+                            put("name", "北出入口")
+                            put("parentStationId", "S0")
+                            put("locationType", "entrance")
+                            put("wheelchairBoarding", "accessible")
+                        },
+                    )
+                },
+            )
+            put(
+                "pathways",
+                buildJsonArray {
+                    add(
+                        buildJsonObject {
+                            put("id", "P1")
+                            put("fromStopId", "S1")
+                            put("toStopId", "S3")
+                            put("mode", "elevator")
+                            put("isBidirectional", true)
+                            put("traversalTimeSeconds", 45)
+                            put("lengthMeters", 30.5)
+                            put("stairCount", 0)
+                            put("maxSlope", 0.08)
+                            put("minWidth", 1.2)
+                            put("signpostedAs", "3号站台")
+                            put("reversedSignpostedAs", "1号站台")
+                        },
+                    )
+                },
+            )
+            put(
+                "levels",
+                buildJsonArray {
+                    add(
+                        buildJsonObject {
+                            put("id", "L1")
+                            put("index", -1.0)
+                            put("name", "地下一层")
+                        },
+                    )
+                },
+            )
+        }
+
+        val info = codec.stationDetail(envelope(data = data), pluginId).getOrNull()!!
+        assertEquals(io.allbus.core.model.StopLocationType.STATION, info.station.locationType)
+        assertEquals("0001", info.station.stopCode)
+        assertEquals(io.allbus.core.model.WheelchairAccessibility.ACCESSIBLE, info.station.wheelchairBoarding)
+        assertEquals("L0", info.station.levelId)
+        assertEquals(2, info.platforms.size)
+        assertEquals("A", info.platforms[0].platformCode)
+        assertEquals("1001", info.platforms[0].stopCode)
+        assertEquals(io.allbus.core.model.StopId("S0"), info.platforms[0].parentStationId)
+        assertEquals("E1", info.entrances.single().id.raw)
+        assertEquals(io.allbus.core.model.PathwayMode.ELEVATOR, info.pathways.single().mode)
+        assertTrue(info.pathways.single().isBidirectional)
+        assertEquals(45, info.pathways.single().traversalTimeSeconds)
+        assertEquals("3号站台", info.pathways.single().signpostedAs)
+        assertEquals("L1", info.levels.single().id)
+        assertEquals("地下一层", info.levels.single().name)
+    }
+
+    @Test
+    fun `stopSearch_可选字段解码`() {
+        val data = buildJsonObject {
+            put(
+                "stops",
+                buildJsonArray {
+                    add(
+                        buildJsonObject {
+                            put("id", "S1")
+                            put("name", "东广场")
+                            put("lat", 31.21)
+                            put("lon", 121.41)
+                            put("parentStationId", "S0")
+                            put("locationType", "stop")
+                            put("platformCode", "A")
+                            put("stopCode", "1001")
+                            put("description", "东侧广场")
+                            put("url", "https://example.org/s1")
+                            put("ttsName", "东广场")
+                            put("wheelchairBoarding", "accessible")
+                            put("levelId", "L1")
+                            put("zoneId", "zone-a")
+                        },
+                    )
+                },
+            )
+        }
+        val stop = codec.stopSearch(envelope(data = data), pluginId).getOrNull()!!.single()
+        assertEquals(io.allbus.core.model.StopId("S0"), stop.parentStationId)
+        assertEquals("A", stop.platformCode)
+        assertEquals("1001", stop.stopCode)
+        assertEquals("东侧广场", stop.description)
+        assertEquals("https://example.org/s1", stop.url)
+        assertEquals("东广场", stop.ttsName)
+        assertEquals("L1", stop.levelId)
+        assertEquals("zone-a", stop.zoneId)
+        assertEquals(io.allbus.core.model.WheelchairAccessibility.ACCESSIBLE, stop.wheelchairBoarding)
+    }
+
+    @Test
+    fun `routeDetail_stop_层级可选字段解码`() {
+        val data = buildJsonObject {
+            put(
+                "route",
+                buildJsonObject {
+                    put("id", "r-1")
+                    put("name", "1路")
+                },
+            )
+            put(
+                "directions",
+                buildJsonArray {
+                    add(
+                        buildJsonObject {
+                            put("id", "d1")
+                            put("name", "上行")
+                            put(
+                                "stops",
+                                buildJsonArray {
+                                    add(
+                                        buildJsonObject {
+                                            put("id", "S1")
+                                            put("name", "东广场")
+                                            put("seq", 0)
+                                            put("parentStationId", "S0")
+                                            put("platformCode", "A")
+                                            put("stopCode", "1001")
+                                            put("locationType", "stop")
+                                            put("wheelchairBoarding", "accessible")
+                                        },
+                                    )
+                                },
+                            )
+                        },
+                    )
+                },
+            )
+        }
+        val stop = codec.routeDetail(envelope(data = data), pluginId).getOrNull()!!
+            .directions.single().stops.single()
+        assertEquals(io.allbus.core.model.StopId("S0"), stop.parentStationId)
+        assertEquals("A", stop.platformCode)
+        assertEquals("1001", stop.stopCode)
+        assertEquals(io.allbus.core.model.WheelchairAccessibility.ACCESSIBLE, stop.wheelchairBoarding)
+    }
+
     // ── 错误信封 ───────────────────────────────────────────────────────────────
 
     private fun errEnvelope(code: String, retryAfterMs: Long? = null): JsonObject = buildJsonObject {

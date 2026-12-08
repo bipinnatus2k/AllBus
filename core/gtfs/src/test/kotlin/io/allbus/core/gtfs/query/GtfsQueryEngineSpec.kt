@@ -98,8 +98,8 @@ class GtfsQueryEngineSpec {
         val center = GeoPoint(31.21, 121.41) // mini 固定件中 S1 东广场坐标:自身距离 0 唯一居首
 
         val all = idx.nearby(center, null)
-        // mini 固定件 6 站,S0 为 location_type=1 车站不入站级索引
-        assertEquals(5, all.size)
+        // mini 固定件 6 站:S0 为 location_type=1 车站也参与就近(层级特性:车站有坐标)
+        assertEquals(6, all.size)
         assertEquals("S1", all.first().id.raw)
         assertTrue(all.all { it.position != null })
         val distances = all.map { center.distanceMetersTo(it.position!!) }

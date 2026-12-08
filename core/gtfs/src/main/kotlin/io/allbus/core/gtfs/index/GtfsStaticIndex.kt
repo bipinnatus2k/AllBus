@@ -4,13 +4,19 @@ import io.allbus.core.gtfs.time.ServiceCalendar
 import io.allbus.core.model.DirectionId
 import io.allbus.core.model.GeoBounds
 import io.allbus.core.model.GeoPoint
+import io.allbus.core.model.Pathway
+import io.allbus.core.model.PathwayMode
 import io.allbus.core.model.RouteDetail
 import io.allbus.core.model.RouteDirection
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.RouteSummary
+import io.allbus.core.model.StationInfo
+import io.allbus.core.model.StationLevel
 import io.allbus.core.model.StopId
+import io.allbus.core.model.StopLocationType
 import io.allbus.core.model.StopOnRoute
 import io.allbus.core.model.StopSummary
+import io.allbus.core.model.WheelchairAccessibility
 import io.allbus.core.model.distanceMetersTo
 import java.time.Duration
 import java.time.Instant
@@ -26,6 +32,8 @@ class GtfsStaticIndex internal constructor(
     internal val dict: StringDictionary,
     internal val routes: Array<RouteRec>,
     internal val stops: Array<StopRec>,
+    internal val pathways: Array<PathwayRec> = emptyArray(),
+    internal val levels: Array<LevelRec> = emptyArray(),
     internal val trips: Array<TripRec>,
     internal val routeDetailByRawId: Map<String, RouteDetail>,
     internal val routeIdxByRawId: Map<String, Int>,
@@ -72,6 +80,36 @@ class GtfsStaticIndex internal constructor(
     /** 静态索引的坐标包围盒;无任何一个带坐标的站点时为 null。 */
     fun coverageBounds(): GeoBounds? = derivedBounds
 
+    /**
+     * 站点层级派生索引:父站 → 直接子站(文件序)。扁平 feed 无任何 parentRef,
+     * 懒加载时零分配;首次查询车站详情时构建一次。
+     */
+    private val childrenByParent: Map<Int, IntArray> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        val acc = HashMap<Int, IntList>()
+        for (i in stops.indices) {
+            val parent = stops[i].parentRef
+            if (parent >= 0) acc.getOrPut(parent) { IntList(4) }.add(i)
+        }
+        acc.mapValues { it.value.toArray() }
+    }
+
+    /** 端点 → pathway 下标(路径表通常很小;车站详情按站 + 站台并集查询)。 */
+    private val pathwaysByStopIdx: Map<Int, IntArray> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        val acc = HashMap<Int, IntList>()
+        for (i in pathways.indices) {
+            val p = pathways[i]
+            if (p.fromStopIdx >= 0) acc.getOrPut(p.fromStopIdx) { IntList(2) }.add(i)
+            if (p.toStopIdx >= 0 && p.toStopIdx != p.fromStopIdx) {
+                acc.getOrPut(p.toStopIdx) { IntList(2) }.add(i)
+            }
+        }
+        acc.mapValues { it.value.toArray() }
+    }
+
+    private val levelById: Map<String, LevelRec> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        levels.associateBy { it.id }
+    }
+
     // ── 查询面(公开接口) ──
 
     /** 线路目录;query=null 全量(文件序),否则小写子串过滤。 */
@@ -88,22 +126,30 @@ class GtfsStaticIndex internal constructor(
     /** 预构建线路详情:全部方向 + 各方向众数 pattern 有序站点(seq == 下标)。 */
     fun routeDetail(id: RouteId): RouteDetail? = routeDetailByRawId[id.raw]
 
-    /** 站点搜索:名称小写子串;≤50 条;携带途经线路(去重)。 */
+    /**
+     * 站点搜索:名称/站牌号/id 小写子串;≤50 条;携带途经线路(去重)。
+     * 车站记录优先返回(稳定文件序),其后普通站点;父子站不做跨层去重(分组由 [stationDetail] 表达)。
+     */
     fun stops(query: String): List<StopSummary> {
         val q = query.lowercase()
-        val out = ArrayList<StopSummary>(minOf(50, stops.size))
-        for (s in stops) {
+        val stations = ArrayList<Int>(minOf(50, stops.size))
+        val others = ArrayList<Int>(minOf(50, stops.size))
+        for (i in stops.indices) {
+            if (!stops[i].searchKey.contains(q)) continue
+            if (stops[i].locationType == LOCATION_STATION) {
+                if (stations.size < 50) stations.add(i)
+            } else if (others.size < 50) {
+                others.add(i)
+            }
+        }
+        val out = ArrayList<StopSummary>(minOf(50, stations.size + others.size))
+        for (i in stations) {
             if (out.size >= 50) break
-            if (!s.searchKey.contains(q)) continue
-            val rawId = dict[s.idRef]
-            out.add(
-                StopSummary(
-                    id = StopId(rawId),
-                    name = s.name,
-                    position = s.position,
-                    routeIds = routesServing(StopId(rawId)).map { it.routeId }.distinct(),
-                ),
-            )
+            out.add(stopSummaryOf(i))
+        }
+        for (i in others) {
+            if (out.size >= 50) break
+            out.add(stopSummaryOf(i))
         }
         return out
     }
@@ -119,24 +165,108 @@ class GtfsStaticIndex internal constructor(
             val pos = stops[i].position ?: continue
             heap.offer(i, center.distanceMetersTo(pos))
         }
-        return heap.sortedSlots().map { slot ->
-            val s = stops[heap.stopIdxAt(slot)]
-            val rawId = dict[s.idRef]
-            StopSummary(
-                id = StopId(rawId),
-                name = s.name,
-                position = s.position,
-                routeIds = routesServing(StopId(rawId)).map { it.routeId }.distinct(),
-            )
-        }
+        return heap.sortedSlots().map { slot -> stopSummaryOf(heap.stopIdxAt(slot)) }
     }
 
     /** 按原始 id 取站点摘要(供引擎组 StopArrivals 站名;免 stops("") 的 50 截断)。 */
     fun stopByRawId(id: StopId): StopSummary? {
         val idx = stopIdxByRawId[id.raw] ?: return null
-        val s = stops[idx]
-        return StopSummary(StopId(dict[s.idRef]), s.name, s.position)
+        return stopSummaryOf(idx)
     }
+
+    /**
+     * 站点层级(docs/gtfs-native.md §7):站台/出入口/上客点向上解析到所属车站;
+     * 返回车站摘要、直属站台(location_type=0)、出入口(2)、触及车站/站台的站内路径、被引用的楼层。
+     * 无层级数据的站点返回仅含自身的 StationInfo;未知 stopId → null。
+     */
+    fun stationDetail(stopId: StopId): StationInfo? {
+        val startIdx = stopIdxByRawId[stopId.raw] ?: return null
+        val stationIdx = resolveStationIdx(startIdx)
+        val stationRec = stops[stationIdx]
+        val children = childrenByParent[stationIdx] ?: IntArray(0)
+        val platformIdxs = children.filter { stops[it].locationType == LOCATION_STOP }
+        val entranceIdxs = children.filter { stops[it].locationType == LOCATION_ENTRANCE }
+        val platforms = platformIdxs.map { stopSummaryOf(it) }
+        val entrances = entranceIdxs.map { stopSummaryOf(it) }
+
+        // 路径:车站 + 直属站台端点的并集(文件序);出入口端点由站台侧自然带入
+        val pathwayIdxs = sortedSetOf<Int>()
+        pathwaysByStopIdx[stationIdx]?.let { for (p in it) pathwayIdxs.add(p) }
+        for (platformIdx in platformIdxs) {
+            pathwaysByStopIdx[platformIdx]?.let { for (p in it) pathwayIdxs.add(p) }
+        }
+        val stationPathways = pathwayIdxs.map { pathwayToDomain(pathways[it]) }
+
+        // 楼层:车站/站台/出入口引用的 level_id 去重;levels.txt 缺失 → 空
+        val levelIds = LinkedHashSet<String>()
+        stationRec.levelId?.let(levelIds::add)
+        for (idx in platformIdxs + entranceIdxs) stops[idx].levelId?.let(levelIds::add)
+        val referencedLevels = levelIds.mapNotNull { levelById[it] }
+            .map { StationLevel(id = it.id, index = it.index, name = it.name) }
+
+        // 车站摘要的线路:车站自身(少见)+ 站台并集,保证头部「N 条线路」有意义
+        val stationSummary = stopSummaryOf(stationIdx, extraRouteStopIdxs = platformIdxs)
+        return StationInfo(
+            station = stationSummary,
+            platforms = platforms,
+            entrances = entrances,
+            pathways = stationPathways,
+            levels = referencedLevels,
+        )
+    }
+
+    /** 站记录 → 领域摘要(层级字段全量映射;可附加站台线路并集)。 */
+    private fun stopSummaryOf(idx: Int, extraRouteStopIdxs: List<Int> = emptyList()): StopSummary {
+        val s = stops[idx]
+        val routeIds = LinkedHashSet<RouteId>()
+        routesServing(StopId(dict[s.idRef])).forEach { routeIds.add(it.routeId) }
+        for (p in extraRouteStopIdxs) {
+            routesServing(StopId(dict[stops[p].idRef])).forEach { routeIds.add(it.routeId) }
+        }
+        return StopSummary(
+            id = StopId(dict[s.idRef]),
+            name = s.name,
+            position = s.position,
+            routeIds = routeIds.toList(),
+            parentStationId = if (s.parentRawRef >= 0) StopId(dict[s.parentRawRef]) else null,
+            locationType = stopLocationTypeOf(s.locationType),
+            platformCode = s.platformCode,
+            stopCode = s.stopCode,
+            description = s.description,
+            url = s.url,
+            ttsName = s.ttsName,
+            wheelchairBoarding = wheelchairOf(s.wheelchair),
+            levelId = s.levelId,
+            zoneId = s.zoneId,
+        )
+    }
+
+    /** 站台/出入口/上客点/换乘节点向上解析到所属车站;无父站或父站缺失 → 自身。 */
+    private fun resolveStationIdx(start: Int): Int {
+        var cur = start
+        var guard = 0
+        while (stops[cur].locationType != LOCATION_STATION && guard++ <= stops.size) {
+            val parent = stops[cur].parentRef
+            if (parent < 0) return start
+            cur = parent
+        }
+        return if (stops[cur].locationType == LOCATION_STATION) cur else start
+    }
+
+    private fun pathwayToDomain(p: PathwayRec): Pathway = Pathway(
+        id = p.id,
+        fromStopId = StopId(dict[p.fromIdRef]),
+        toStopId = StopId(dict[p.toIdRef]),
+        mode = pathwayModeOf(p.mode),
+        isBidirectional = p.isBidirectional,
+        lengthMeters = p.lengthMeters,
+        traversalTimeSeconds = p.traversalTimeSeconds,
+        stairCount = p.stairCount,
+        maxSlope = p.maxSlope,
+        minWidth = p.minWidth,
+        signpostedAs = p.signpostedAs,
+        reversedSignpostedAs = p.reversedSignpostedAs,
+    )
 
     /** 某站经停的(线路,方向)——按众数 pattern;线路文件序、方向按标签序。 */
     fun routesServing(stopId: StopId): List<RouteDirectionKey> {
@@ -355,11 +485,67 @@ internal fun buildRouteDetail(dict: StringDictionary, routeRec: RouteRec, stops:
                 lastBus = if (d.lastSec >= 0) gtfsLocalTime(d.lastSec) else null,
                 stops = d.modalStops.mapIndexed { seq, stopIdx ->
                     val s = stops[stopIdx]
-                    StopOnRoute(stopId = StopId(dict[s.idRef]), name = s.name, seq = seq, position = s.position)
+                    StopOnRoute(
+                        stopId = StopId(dict[s.idRef]),
+                        name = s.name,
+                        seq = seq,
+                        position = s.position,
+                        parentStationId = if (s.parentRawRef >= 0) StopId(dict[s.parentRawRef]) else null,
+                        platformCode = s.platformCode,
+                        stopCode = s.stopCode,
+                        locationType = stopLocationTypeOf(s.locationType),
+                        wheelchairBoarding = wheelchairOf(s.wheelchair),
+                    )
                 },
             )
         },
     )
+
+/** GTFS location_type 0..4 → 领域枚举;非法值按普通站点(摄入期已过滤)。 */
+internal fun stopLocationTypeOf(code: Int): StopLocationType = when (code) {
+    LOCATION_STATION -> StopLocationType.STATION
+    LOCATION_ENTRANCE -> StopLocationType.ENTRANCE
+    LOCATION_GENERIC_NODE -> StopLocationType.GENERIC_NODE
+    LOCATION_BOARDING_AREA -> StopLocationType.BOARDING_AREA
+    else -> StopLocationType.STOP
+}
+
+/** GTFS wheelchair_boarding 0/1/2 → 领域枚举。 */
+internal fun wheelchairOf(code: Int): WheelchairAccessibility = when (code) {
+    1 -> WheelchairAccessibility.ACCESSIBLE
+    2 -> WheelchairAccessibility.NOT_ACCESSIBLE
+    else -> WheelchairAccessibility.UNKNOWN
+}
+
+/** GTFS pathway_mode 1..7 → 领域枚举;0/未知 → UNKNOWN。 */
+internal fun pathwayModeOf(code: Int): PathwayMode = when (code) {
+    1 -> PathwayMode.WALKWAY
+    2 -> PathwayMode.STAIRS
+    3 -> PathwayMode.MOVING_SIDEWALK
+    4 -> PathwayMode.ESCALATOR
+    5 -> PathwayMode.ELEVATOR
+    6 -> PathwayMode.FARE_GATE
+    7 -> PathwayMode.EXIT_GATE
+    else -> PathwayMode.UNKNOWN
+}
+
+/** 领域枚举 → GTFS pathway_mode(快照稳定编码)。 */
+internal fun pathwayModeCode(mode: PathwayMode): Int = when (mode) {
+    PathwayMode.WALKWAY -> 1
+    PathwayMode.STAIRS -> 2
+    PathwayMode.MOVING_SIDEWALK -> 3
+    PathwayMode.ESCALATOR -> 4
+    PathwayMode.ELEVATOR -> 5
+    PathwayMode.FARE_GATE -> 6
+    PathwayMode.EXIT_GATE -> 7
+    PathwayMode.UNKNOWN -> 0
+}
+
+internal const val LOCATION_STOP = 0
+internal const val LOCATION_STATION = 1
+internal const val LOCATION_ENTRANCE = 2
+internal const val LOCATION_GENERIC_NODE = 3
+internal const val LOCATION_BOARDING_AREA = 4
 
 /** 服务日秒(可 >86400)→ 当日 LocalTime(25:00 → 01:00)。 */
 internal fun gtfsLocalTime(sec: Int): java.time.LocalTime {
@@ -420,6 +606,46 @@ internal class StopRec(
     val name: String,
     val searchKey: String,
     val position: GeoPoint?,
+    val locationType: Int = 0,
+    /** 父站 stopIdx;-1 = 无父站或父站缺失。 */
+    val parentRef: Int = -1,
+    /** parent_station 原始 id 的字典引用;-1 = 未提供。父站缺失时仍可回退展示。 */
+    val parentRawRef: Int = -1,
+    val platformCode: String? = null,
+    val stopCode: String? = null,
+    val description: String? = null,
+    val url: String? = null,
+    val ttsName: String? = null,
+    val zoneId: String? = null,
+    val timezone: String? = null,
+    /** GTFS wheelchair_boarding: 0 unknown / 1 accessible / 2 not accessible。 */
+    val wheelchair: Int = 0,
+    val levelId: String? = null,
+    val stopAccess: String? = null,
+)
+
+/** pathways.txt:端点同时保留原始 id 字典引用与解析后的 stopIdx(-1 = 未知站点)。 */
+internal class PathwayRec(
+    val id: String,
+    val fromIdRef: Int,
+    val toIdRef: Int,
+    val fromStopIdx: Int,
+    val toStopIdx: Int,
+    val mode: Int,
+    val isBidirectional: Boolean,
+    val lengthMeters: Double?,
+    val traversalTimeSeconds: Int?,
+    val stairCount: Int?,
+    val maxSlope: Double?,
+    val minWidth: Double?,
+    val signpostedAs: String?,
+    val reversedSignpostedAs: String?,
+)
+
+internal class LevelRec(
+    val id: String,
+    val index: Double?,
+    val name: String?,
 )
 
 internal data class TripRec(

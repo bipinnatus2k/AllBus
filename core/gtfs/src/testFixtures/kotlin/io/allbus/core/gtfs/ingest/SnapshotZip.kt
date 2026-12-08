@@ -17,23 +17,28 @@ object SnapshotZip {
         overrides: Map<String, String> = emptyMap(),
         omit: Set<String> = emptySet(),
         rootPrefix: String = "",
+        extra: Map<String, String> = emptyMap(),
     ): ZipFile {
         val tmp = java.io.File.createTempFile("mini-gtfs", ".zip").apply {
             deleteOnExit()
-            writeBytes(miniBytes(overrides, omit, rootPrefix))
+            writeBytes(miniBytes(overrides, omit, rootPrefix, extra))
         }
         return ZipFile(tmp)
     }
 
-    /** zip 原始字节(壳测试:FakeFetcher 直接回放)。 */
+    /**
+     * zip 原始字节(壳测试:FakeFetcher 直接回放)。
+     * [extra] 追加 FILES 之外的文件(pathways.txt/levels.txt 等可缺省文件)。
+     */
     fun miniBytes(
         overrides: Map<String, String> = emptyMap(),
         omit: Set<String> = emptySet(),
         rootPrefix: String = "",
+        extra: Map<String, String> = emptyMap(),
     ): ByteArray = ByteArrayOutputStream().let { out ->
         ZipOutputStream(out).use { z ->
-            FILES.filter { it !in omit }.forEach { name ->
-                val content = overrides[name] ?: readResource(name)
+            (FILES.filter { it !in omit } + extra.keys).forEach { name ->
+                val content = overrides[name] ?: extra[name] ?: readResource(name)
                 z.putNextEntry(ZipEntry(rootPrefix + name))
                 z.write(content.toByteArray(Charsets.UTF_8))
                 z.closeEntry()

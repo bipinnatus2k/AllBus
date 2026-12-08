@@ -16,6 +16,7 @@
     <string name="route_first_bus">首班 %1$s</string>
     <string name="route_last_bus">末班 %1$s</string>
     <string name="route_stop_count">%1$d 站</string>
+    <string name="route_platform_code">站台 %1$s</string>
 
     <!-- 选中站到站预报卡(FocusCard) -->
     <string name="route_eta_minutes_unit">分</string>

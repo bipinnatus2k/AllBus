@@ -6,4 +6,21 @@
         <string name="station_pin_widget">钉选到小组件</string>
     <string name="station_pinned">已钉选到小组件</string>
     <string name="station_no_widget">请先在桌面添加小组件</string>
+
+    <!-- 站点层级 / 站台 / 站内路径 -->
+    <string name="station_section_platforms">站台</string>
+    <string name="station_section_entrances">出入口</string>
+    <string name="station_section_levels">楼层</string>
+    <string name="station_section_pathways">站内路径</string>
+    <string name="station_platform_count">%1$d 个站台</string>
+    <string name="station_level_index">第 %1$s 层</string>
+    <string name="station_pathway_minutes">%1$d 分钟</string>
+    <string name="station_pathway_mode_walkway">步道</string>
+    <string name="station_pathway_mode_stairs">楼梯</string>
+    <string name="station_pathway_mode_moving_sidewalk">自动人行道</string>
+    <string name="station_pathway_mode_escalator">自动扶梯</string>
+    <string name="station_pathway_mode_elevator">电梯</string>
+    <string name="station_pathway_mode_fare_gate">进站闸机</string>
+    <string name="station_pathway_mode_exit_gate">出站闸机</string>
+    <string name="station_pathway_mode_unknown">通道</string>
 </resources>

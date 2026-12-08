@@ -13,7 +13,7 @@ import java.io.DataOutput
 internal object SnapshotCodec {
 
     private const val MAGIC = 0x4147534E // "AGSN"
-    private const val VERSION = 1
+    private const val VERSION = 2 // v2:stop 层级字段 + pathways/levels(旧快照拒收 → 从 zip 重摄入)
     private const val HEADER_PAYLOAD_OFFSET = 8L // magic + version
     private const val WRITE_BUFFER_BYTES = 64 * 1024
     private const val MAX_SNAPSHOT_BYTES = 256 * 1024 * 1024
@@ -91,16 +91,33 @@ internal object SnapshotCodec {
         }
 
         // stops
-        out.writeInt(index.stops.size)
-        for (s in index.stops) {
-            out.writeInt(s.idRef)
-            out.writeUTF(s.name)
-            out.writeUTF(s.searchKey)
-            out.writeBoolean(s.position != null)
-            s.position?.let {
-                out.writeDouble(it.lat)
-                out.writeDouble(it.lon)
-            }
+        writeStops(index, out)
+
+        // pathways(端点同时持久化原始 id 与解析后的 stopIdx;未知站点 = -1)
+        out.writeInt(index.pathways.size)
+        for (p in index.pathways) {
+            out.writeUTF(p.id)
+            out.writeInt(p.fromIdRef)
+            out.writeInt(p.toIdRef)
+            out.writeInt(p.fromStopIdx)
+            out.writeInt(p.toStopIdx)
+            out.writeInt(p.mode)
+            out.writeBoolean(p.isBidirectional)
+            writeOptDouble(out, p.lengthMeters)
+            writeOptInt(out, p.traversalTimeSeconds)
+            writeOptInt(out, p.stairCount)
+            writeOptDouble(out, p.maxSlope)
+            writeOptDouble(out, p.minWidth)
+            writeOptString(out, p.signpostedAs)
+            writeOptString(out, p.reversedSignpostedAs)
+        }
+
+        // levels
+        out.writeInt(index.levels.size)
+        for (l in index.levels) {
+            out.writeUTF(l.id)
+            writeOptDouble(out, l.index)
+            writeOptString(out, l.name)
         }
 
         // trips
@@ -133,6 +150,34 @@ internal object SnapshotCodec {
         writeIntArray(out, index.invOffsets)
         writeIntArray(out, index.invTrip)
         writeIntArray(out, index.invPos)
+    }
+
+    /** stops 段(v2:层级/站台/无障碍字段;可空字符串空串 = null)。 */
+    private fun writeStops(index: GtfsStaticIndex, out: DataOutput) {
+        out.writeInt(index.stops.size)
+        for (s in index.stops) {
+            out.writeInt(s.idRef)
+            out.writeUTF(s.name)
+            out.writeUTF(s.searchKey)
+            out.writeBoolean(s.position != null)
+            s.position?.let {
+                out.writeDouble(it.lat)
+                out.writeDouble(it.lon)
+            }
+            out.writeInt(s.locationType)
+            out.writeInt(s.parentRef)
+            out.writeInt(s.parentRawRef)
+            out.writeInt(s.wheelchair)
+            writeOptString(out, s.platformCode)
+            writeOptString(out, s.stopCode)
+            writeOptString(out, s.description)
+            writeOptString(out, s.url)
+            writeOptString(out, s.ttsName)
+            writeOptString(out, s.zoneId)
+            writeOptString(out, s.timezone)
+            writeOptString(out, s.levelId)
+            writeOptString(out, s.stopAccess)
+        }
     }
 
     @Suppress("LongMethod") // 二进制快照逐字段读取,顺序即格式
@@ -197,7 +242,52 @@ internal object SnapshotCodec {
             } else {
                 null
             }
-            StopRec(idRef, name, searchKey, pos)
+            StopRec(
+                idRef = idRef,
+                name = name,
+                searchKey = searchKey,
+                position = pos,
+                locationType = inner.readInt(),
+                parentRef = inner.readInt(),
+                parentRawRef = inner.readInt(),
+                wheelchair = inner.readInt(),
+                platformCode = readOptString(inner),
+                stopCode = readOptString(inner),
+                description = readOptString(inner),
+                url = readOptString(inner),
+                ttsName = readOptString(inner),
+                zoneId = readOptString(inner),
+                timezone = readOptString(inner),
+                levelId = readOptString(inner),
+                stopAccess = readOptString(inner),
+            )
+        }
+
+        val pathways = Array(inner.readInt()) {
+            PathwayRec(
+                id = inner.readUTF(),
+                fromIdRef = inner.readInt(),
+                toIdRef = inner.readInt(),
+                fromStopIdx = inner.readInt(),
+                toStopIdx = inner.readInt(),
+                mode = inner.readInt(),
+                isBidirectional = inner.readBoolean(),
+                lengthMeters = readOptDouble(inner),
+                traversalTimeSeconds = readOptInt(inner),
+                stairCount = readOptInt(inner),
+                maxSlope = readOptDouble(inner),
+                minWidth = readOptDouble(inner),
+                signpostedAs = readOptString(inner),
+                reversedSignpostedAs = readOptString(inner),
+            )
+        }
+
+        val levels = Array(inner.readInt()) {
+            LevelRec(
+                id = inner.readUTF(),
+                index = readOptDouble(inner),
+                name = readOptString(inner),
+            )
         }
 
         val trips = Array(inner.readInt()) {
@@ -248,6 +338,8 @@ internal object SnapshotCodec {
             dict = dict,
             routes = routes,
             stops = stops,
+            pathways = pathways,
+            levels = levels,
             trips = trips,
             routeDetailByRawId = detailByRawId,
             routeIdxByRawId = routeIdxByRawId,
@@ -266,6 +358,25 @@ internal object SnapshotCodec {
     }
 
     // ── 序列化辅助 ──
+
+    /** 可空字符串:空串 = null(摄入期已把空白归一为 null)。 */
+    private fun writeOptString(out: DataOutput, value: String?) = out.writeUTF(value.orEmpty())
+
+    private fun readOptString(src: DataInput): String? = src.readUTF().takeIf { it.isNotEmpty() }
+
+    private fun writeOptDouble(out: DataOutput, value: Double?) {
+        out.writeBoolean(value != null)
+        if (value != null) out.writeDouble(value)
+    }
+
+    private fun readOptDouble(src: DataInput): Double? = if (src.readBoolean()) src.readDouble() else null
+
+    private fun writeOptInt(out: DataOutput, value: Int?) {
+        out.writeBoolean(value != null)
+        if (value != null) out.writeInt(value)
+    }
+
+    private fun readOptInt(src: DataInput): Int? = if (src.readBoolean()) src.readInt() else null
 
     private fun writeIntArray(out: DataOutput, arr: IntArray) {
         out.writeInt(arr.size)
