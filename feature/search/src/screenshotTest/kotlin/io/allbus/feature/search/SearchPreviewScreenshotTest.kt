@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import com.android.tools.screenshot.PreviewTest
 import io.allbus.core.data.HistoryEntry
 import io.allbus.core.data.HistoryKind
+import io.allbus.core.data.SiteId
 import io.allbus.core.designsystem.theme.AllBusTheme
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.RouteSummary
@@ -28,21 +29,23 @@ private fun SearchResultRows() {
     Column {
         SearchListItem(
             item = SearchResultItem.Route(
-                RouteSummary(
+                site = SiteId.of("mock")!!,
+                summary = RouteSummary(
                     id = RouteId("mock-route"),
                     name = "1路",
                     longName = "火车站—科技园",
                 ),
             ),
-            onNavigateRoute = {},
-            onNavigateStop = {},
+            onNavigateRoute = { _, _ -> },
+            onNavigateStop = { _, _ -> },
         )
         SearchListItem(
             item = SearchResultItem.Stop(
-                StopSummary(id = StopId("mock-stop"), name = "人民广场"),
+                site = SiteId.of("mock")!!,
+                summary = StopSummary(id = StopId("mock-stop"), name = "人民广场"),
             ),
-            onNavigateRoute = {},
-            onNavigateStop = {},
+            onNavigateRoute = { _, _ -> },
+            onNavigateStop = { _, _ -> },
         )
     }
 }
