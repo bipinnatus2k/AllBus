@@ -18,6 +18,10 @@ import io.allbus.core.data.TransitClient
 import io.allbus.core.database.AllBusDatabase
 import io.allbus.core.model.Capability
 import io.allbus.core.model.DirectionId
+import io.allbus.core.model.Notice
+import io.allbus.core.model.NoticeScope
+import io.allbus.core.model.NoticeSeverity
+import io.allbus.core.model.Page
 import io.allbus.core.model.RouteDetail
 import io.allbus.core.model.RouteDirection
 import io.allbus.core.model.RouteId
@@ -79,7 +83,7 @@ class RouteDetailScreenTest {
             RouteDetailScreen(
                 onNavigateStop = { _, _ -> },
                 onPinToWidget = { _, _ -> true },
-                onSaveAlertRule = { _, _, _ -> },
+                onSaveAlertRule = { _, _, _, _ -> },
                 viewModel = vm,
             )
         }
@@ -100,6 +104,107 @@ class RouteDetailScreenTest {
                 .isNotEmpty()
         }
         assertEquals(DirectionId("1"), vm.state.value.directionId)
+    }
+
+    @Test
+    fun showsOnlyMatchingScopedNoticeBanner() {
+        val fake = FakeBackend(
+            fakeManifest(
+                capabilities = setOf(
+                    Capability.ROUTE_DETAIL,
+                    Capability.ROUTE_REALTIME,
+                    Capability.NOTICES,
+                    Capability.NOTICE_SCOPES,
+                ),
+            ),
+        )
+        fake.detailHandler = { TransitOutcome.Ok(detail()) }
+        fake.realtimeHandler = { routeId, directionId ->
+            TransitOutcome.Ok(RouteRealtime(routeId, directionId, emptyList()))
+        }
+        fake.noticesHandler = { _, _ ->
+            TransitOutcome.Ok(
+                Page(
+                    listOf(
+                        Notice(
+                            id = "match",
+                            title = "1路绕行",
+                            body = "施工",
+                            severity = NoticeSeverity.SEVERE,
+                            scope = NoticeScope(routeIds = setOf(RouteId("1"))),
+                        ),
+                        Notice(
+                            id = "other",
+                            title = "2路公告",
+                            body = "",
+                            scope = NoticeScope(routeIds = setOf(RouteId("2"))),
+                        ),
+                    ),
+                ),
+            )
+        }
+        val vm = RouteDetailViewModel(
+            transit = client(fake),
+            history = HistoryRepository(db.searchHistoryDao(), db.browseHistoryDao()),
+            favorites = FavoriteRepository(db.favoriteDao()),
+            routeId = RouteId("1"),
+        )
+
+        compose.setContent {
+            RouteDetailScreen(
+                onNavigateStop = { _, _ -> },
+                onPinToWidget = { _, _ -> true },
+                onSaveAlertRule = { _, _, _, _ -> },
+                viewModel = vm,
+            )
+        }
+
+        compose.waitUntil(5_000) { vm.state.value.scopedNotices.isNotEmpty() }
+        compose.onNodeWithTag("notice/banner").assertIsDisplayed()
+        compose.onNodeWithTag("notice/banner/match").assertIsDisplayed()
+        compose.onNodeWithTag("notice/banner/other").assertDoesNotExist()
+    }
+
+    @Test
+    fun hidesBannerWhenNoScopedNoticeMatches() {
+        val fake = FakeBackend(
+            fakeManifest(
+                capabilities = setOf(
+                    Capability.ROUTE_DETAIL,
+                    Capability.ROUTE_REALTIME,
+                    Capability.NOTICES,
+                    Capability.NOTICE_SCOPES,
+                ),
+            ),
+        )
+        fake.detailHandler = { TransitOutcome.Ok(detail()) }
+        fake.realtimeHandler = { routeId, directionId ->
+            TransitOutcome.Ok(RouteRealtime(routeId, directionId, emptyList()))
+        }
+        fake.noticesHandler = { _, _ ->
+            TransitOutcome.Ok(Page(listOf(Notice(id = "global", title = "全局公告", body = ""))))
+        }
+        val vm = RouteDetailViewModel(
+            transit = client(fake),
+            history = HistoryRepository(db.searchHistoryDao(), db.browseHistoryDao()),
+            favorites = FavoriteRepository(db.favoriteDao()),
+            routeId = RouteId("1"),
+        )
+
+        compose.setContent {
+            RouteDetailScreen(
+                onNavigateStop = { _, _ -> },
+                onPinToWidget = { _, _ -> true },
+                onSaveAlertRule = { _, _, _, _ -> },
+                viewModel = vm,
+            )
+        }
+
+        compose.waitUntil(5_000) {
+            vm.state.value.detail is TransitOutcome.Ok<*> &&
+                vm.state.value.realtime is io.allbus.core.model.Realtime.Ready
+        }
+        compose.onNodeWithTag("notice/banner").assertDoesNotExist()
     }
 
     private fun detail() = RouteDetail(

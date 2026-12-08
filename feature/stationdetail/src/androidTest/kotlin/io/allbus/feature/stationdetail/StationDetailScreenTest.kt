@@ -21,6 +21,11 @@ import io.allbus.core.designsystem.R as DsR
 import io.allbus.core.model.Arrival
 import io.allbus.core.model.Capability
 import io.allbus.core.model.Eta
+import io.allbus.core.model.Notice
+import io.allbus.core.model.NoticeScope
+import io.allbus.core.model.NoticeSeverity
+import io.allbus.core.model.Page
+import io.allbus.core.model.Realtime
 import io.allbus.core.model.RouteArrivals
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.RouteSummary
@@ -104,6 +109,84 @@ class StationDetailScreenTest {
                 .fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithTag("state/empty").assertIsDisplayed()
+    }
+
+    @Test
+    fun showsOnlyMatchingScopedNoticeBanner() {
+        val fake = FakeBackend(
+            fakeManifest(
+                capabilities = setOf(
+                    Capability.STOP_ARRIVALS,
+                    Capability.NOTICES,
+                    Capability.NOTICE_SCOPES,
+                ),
+            ),
+        )
+        fake.arrivalsHandler = { stopId, _, _ -> TransitOutcome.Ok(arrivals(stopId)) }
+        fake.noticesHandler = { _, _ ->
+            TransitOutcome.Ok(
+                Page(
+                    listOf(
+                        Notice(
+                            id = "match",
+                            title = "本站公告",
+                            body = "站台东移",
+                            severity = NoticeSeverity.WARNING,
+                            scope = NoticeScope(stopIds = setOf(StopId("s1"))),
+                        ),
+                        Notice(
+                            id = "other",
+                            title = "别站公告",
+                            body = "",
+                            scope = NoticeScope(stopIds = setOf(StopId("s9"))),
+                        ),
+                    ),
+                ),
+            )
+        }
+        val vm = StationDetailViewModel(
+            transit = client(fake),
+            favorites = FavoriteRepository(db.favoriteDao()),
+            stopId = StopId("s1"),
+            routeId = null,
+        )
+
+        compose.setContent {
+            StationDetailScreen(viewModel = vm, onPinToWidget = { _, _ -> true })
+        }
+        compose.waitUntil(5_000) { vm.state.value.scopedNotices.isNotEmpty() }
+        compose.onNodeWithTag("notice/banner").assertIsDisplayed()
+        compose.onNodeWithTag("notice/banner/match").assertIsDisplayed()
+        compose.onNodeWithTag("notice/banner/other").assertDoesNotExist()
+    }
+
+    @Test
+    fun hidesBannerWhenNoScopedNoticeMatches() {
+        val fake = FakeBackend(
+            fakeManifest(
+                capabilities = setOf(
+                    Capability.STOP_ARRIVALS,
+                    Capability.NOTICES,
+                    Capability.NOTICE_SCOPES,
+                ),
+            ),
+        )
+        fake.arrivalsHandler = { stopId, _, _ -> TransitOutcome.Ok(arrivals(stopId)) }
+        fake.noticesHandler = { _, _ ->
+            TransitOutcome.Ok(Page(listOf(Notice(id = "global", title = "全局公告", body = ""))))
+        }
+        val vm = StationDetailViewModel(
+            transit = client(fake),
+            favorites = FavoriteRepository(db.favoriteDao()),
+            stopId = StopId("s1"),
+            routeId = null,
+        )
+
+        compose.setContent {
+            StationDetailScreen(viewModel = vm, onPinToWidget = { _, _ -> true })
+        }
+        compose.waitUntil(5_000) { vm.state.value.arrivals is Realtime.Ready }
+        compose.onNodeWithTag("notice/banner").assertDoesNotExist()
     }
 
     private fun arrivals(stopId: StopId) = StopArrivals(

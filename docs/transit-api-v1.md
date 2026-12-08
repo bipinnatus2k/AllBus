@@ -128,6 +128,14 @@ GET /v1/notices?page=0
   "hasMore": true }
 ```
 - 页游标为整数页码；`hasMore=false` 表示末页。
+- 可选增强字段（缺省时 UI 隐藏对应区块；旧后端只返回 `id/title/body/publishedAt/isPinned` 仍合法）：
+  - `severity`: `info|warning|severe`
+  - `cause`: `other|technical_problem|strike|demonstration|accident|holiday|weather|maintenance|construction|police_activity|medical_emergency`
+  - `effect`: `no_service|reduced_service|significant_delays|detour|additional_service|modified_service|other|stop_moved|no_effect|accessibility_issue`
+  - `url` / `imageUrl` / `imageAlt` / `ttsTitle` / `ttsBody`
+  - `scope`: `{ "agencyIds": [], "routeIds": [], "routeTypes": [], "directionIds": [], "tripIds": [], "stopIds": [] }`；空对象/缺省 = 全局公告
+  - `activePeriods`: `[{ "start": "ISO-8601", "end": "ISO-8601" }]`
+- 无法识别的枚举值回退 `unknown`，不得导致解码失败。
 
 ## 3. 测试钩子（仅 mockserver 提供）
 

@@ -312,7 +312,7 @@ class GtfsQueryEngine(
 
 VP→`BusOnRoute`：`current_status` 映射 MOVING/AT_STOP/OFFLINE；occupancy 四档映射、未知→null；`timestamp` 超 10 分钟车辆剔除；label 优先 vehicle.label，缺失用 trip_id 兜底；`current_stop_sequence` 经众数 pattern 投影为 `atStopSeq`。
 TU→`Arrival`：CANCELED/SKIPPED 跳过；预测缺绝对时间用静态时刻+delay；`ceil((t−now)/60)` 钳 ≥0，0 → `Eta.AtStop`；同 trip 同站去重取最早；每组默认 limit 6。
-Alerts→`Notice`：首个 translation（zh 优先 → en → 首个）、去 HTML/压空白；active_period 过滤过期；SEVERE 置顶；pinned→publishedAt 倒序→id 稳定排序；cursor 内存分页。
+Alerts→`Notice`：TranslatedString 取首个 translation（zh 优先 → en → 首个）、去 HTML/压空白；解码完整 `informed_entity`（agency/route/route_type/trip/stop/direction）为 `NoticeScope`，cause/effect/severity 域化，url/image（首个 localized_image）/image_alt/tts_header/tts_description 富内容透传；**保留全部** active/communication/impact periods，active_period 任一段覆盖 now 即有效（无 active_period → 保留）；SEVERE 置顶；pinned→publishedAt 倒序→id 稳定排序；cursor 内存分页。
 时刻表回退：服务日 D−1/D/D+1 扫描（跨夜 >24h 归一）、horizon 180min、`Eta.Scheduled`。
 
 **错误矩阵**（六 op 固定语义；HTTP 语义平移为 TransitError）：

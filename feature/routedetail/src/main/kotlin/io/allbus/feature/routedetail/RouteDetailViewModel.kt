@@ -11,9 +11,12 @@ import io.allbus.core.data.StopRef
 import io.allbus.core.data.TransitClient
 import io.allbus.core.data.routeFavoriteKey
 import io.allbus.core.data.toResolution
+import io.allbus.core.designsystem.semantic.scopedNotices
+import io.allbus.core.model.Capability
 import io.allbus.core.model.DirectionId
 import io.allbus.core.model.FareQuery
 import io.allbus.core.model.FareQuote
+import io.allbus.core.model.Notice
 import io.allbus.core.model.Realtime
 import io.allbus.core.model.RouteDetail
 import io.allbus.core.model.RouteId
@@ -42,8 +45,10 @@ data class RouteDetailUiState(
     val realtime: Realtime<RouteRealtime> = Realtime.Loading,
     val favorite: Boolean = false,
     val selectedStopId: StopId? = null,
-    /** 首末站票价试算;null = 后端无 FARE_QUOTE 或未命中。 */
+/** 首末站票价试算;null = 后端无 FARE_QUOTE 或未命中。 */
     val fareQuote: FareQuote? = null,
+    /** 命中当前线路/方向的场景化公告(作用域公告;全局公告留在公告屏)。 */
+    val scopedNotices: List<Notice> = emptyList(),
 )
 
 /**
@@ -65,7 +70,8 @@ class RouteDetailViewModel(
     private val detail = MutableStateFlow<TransitOutcome<RouteDetail>?>(null)
     private val direction = MutableStateFlow<DirectionId?>(null)
     private val selectedStop = MutableStateFlow<StopId?>(null)
-    private val fareQuote = MutableStateFlow<FareQuote?>(null)
+private val fareQuote = MutableStateFlow<FareQuote?>(null)
+    private val notices = MutableStateFlow<List<Notice>>(emptyList())
 
     private var detailJob: Job? = null
     private var fareQuoteJob: Job? = null
@@ -112,11 +118,24 @@ class RouteDetailViewModel(
     ) { d, dir, rt, fav, quote ->
         RouteDetailUiState(detail = d, directionId = dir, realtime = rt, favorite = fav, fareQuote = quote)
     }
+        .combine(notices) { s, allNotices ->
+            val route = (s.detail as? TransitOutcome.Ok)?.value?.route
+            s.copy(
+                scopedNotices = scopedNotices(
+                    allNotices,
+                    agencyId = route?.agencyId,
+                    routeId = routeId,
+                    directionId = s.directionId,
+                    routeType = route?.routeTypeCode,
+                ),
+            )
+        }
         .combine(selectedStop) { s, sel -> s.copy(selectedStopId = sel) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RouteDetailUiState())
 
     init {
         loadDetail()
+        loadNotices()
     }
 
     /** 详情加载失败后的手动重试;取消上一次在途请求,避免重复写状态。 */
@@ -158,6 +177,21 @@ class RouteDetailViewModel(
             )
             val outcome = site?.let { transit.fareQuote(it, query) } ?: transit.fareQuote(query)
             fareQuote.value = (outcome as? TransitOutcome.Ok)?.value
+        }
+    }
+
+    /**
+     * 场景化公告:独立协程加载,失败静默(不阻塞详情/到站;无作用域公告时横幅整块隐藏)。
+     * 取 50 条覆盖首屏;UI 再用 NoticeScope.matches 按线路/方向过滤。
+     */
+    private fun loadNotices() {
+        viewModelScope.launch {
+            // 自定义后端未声明 NOTICE_SCOPES → 不展示场景化区块(老 NOTICES 仍走公告屏)
+            if (!transit.supports(Capability.NOTICE_SCOPES)) return@launch
+            when (val outcome = transit.notices(cursor = 0, pageSize = 50)) {
+                is TransitOutcome.Ok -> notices.value = outcome.value.items
+                is TransitOutcome.Err -> Unit
+            }
         }
     }
 

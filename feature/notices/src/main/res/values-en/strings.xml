@@ -2,4 +2,22 @@
 <resources>
     <string name="notices_title">Notices</string>
     <string name="notices_loading">Loading…</string>
+    <string name="notices_empty">No notices</string>
+
+    <string name="notices_filter_all">All</string>
+    <string name="notices_filter_severe">Severe</string>
+    <string name="notices_filter_warning">Warning</string>
+    <string name="notices_filter_info">Info</string>
+
+    <string name="notice_tts_label">Announcement audio</string>
+    <string name="notice_tts_expand">Expand announcement text</string>
+    <string name="notice_tts_collapse">Collapse announcement text</string>
+
+    <string name="notice_active_range">%1$s – %2$s</string>
+    <string name="notice_active_from">From %1$s</string>
+    <string name="notice_active_until">Until %1$s</string>
+    <string name="notice_active_ongoing">Ongoing</string>
+
+    <string name="notice_cd_image">Notice image</string>
+    <string name="notice_cd_link">Open notice link</string>
 </resources>

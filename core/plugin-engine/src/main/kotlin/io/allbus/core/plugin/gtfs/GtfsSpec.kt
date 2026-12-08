@@ -133,7 +133,11 @@ class GtfsSpec private constructor(
             ) {
                 caps.add(Capability.ROUTE_REALTIME)
             }
-            if (feedsResolved.any { it.kind == GtfsFeedKind.ALERTS || it.kind == GtfsFeedKind.ALL }) caps.add(Capability.NOTICES)
+if (feedsResolved.any { it.kind == GtfsFeedKind.ALERTS || it.kind == GtfsFeedKind.ALL }) {
+                caps.add(Capability.NOTICES)
+                // GTFS-RT Alert 天然含 informed_entity(线路/站点/方向/行程/机构)与分类/富内容
+                caps.add(Capability.NOTICE_SCOPES)
+            }
             // 到站可信度增强来自 TU/VP(纯 alerts feed 没有);纯静态包不派生。
             // TRIP_MODIFICATIONS/FREQUENCY_INFO 尚未填充 → 不声明。
             if (feedsResolved.any {

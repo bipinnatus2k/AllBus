@@ -15,6 +15,9 @@ import io.allbus.core.database.testing.FakeFavoriteDao
 import io.allbus.core.model.Arrival
 import io.allbus.core.model.Capability
 import io.allbus.core.model.Eta
+import io.allbus.core.model.Notice
+import io.allbus.core.model.NoticeScope
+import io.allbus.core.model.Page
 import io.allbus.core.model.Realtime
 import io.allbus.core.model.RouteArrivals
 import io.allbus.core.model.RouteId
@@ -203,6 +206,92 @@ class StationDetailViewModelSpec {
                 val loaded = awaitUntil { it.arrivals is Realtime.Ready }
                 assertEquals(null, loaded.station)
                 assertTrue((loaded.arrivals as Realtime.Ready<StopArrivals>).data.routes.isNotEmpty())
+                cancelAndIgnoreRemainingEvents()
+            }
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun `scoped notices 只保留命中当前站点或线路的公告`() = runTest(dispatcher) {
+        val fake = FakeBackend(
+            fakeManifest(
+                capabilities = setOf(
+                    Capability.STOP_ARRIVALS,
+                    Capability.NOTICES,
+                    Capability.NOTICE_SCOPES,
+                ),
+            ),
+        )
+        fake.arrivalsHandler = { stopId, _, _ -> TransitOutcome.Ok(arrivals(stopId)) }
+        fake.noticesHandler = { _, _ ->
+            TransitOutcome.Ok(
+                Page(
+                    listOf(
+                        Notice(
+                            id = "stop-match",
+                            title = "本站迁移",
+                            body = "站台东移",
+                            scope = NoticeScope(stopIds = setOf(StopId("s1"))),
+                        ),
+                        Notice(
+                            id = "route-match",
+                            title = "1路公告",
+                            body = "",
+                            scope = NoticeScope(routeIds = setOf(RouteId("1"))),
+                        ),
+                        Notice(
+                            id = "other-stop",
+                            title = "别站公告",
+                            body = "",
+                            scope = NoticeScope(stopIds = setOf(StopId("s9"))),
+                        ),
+                        Notice(id = "global", title = "全局公告", body = ""),
+                    ),
+                ),
+            )
+        }
+        val vm = StationDetailViewModel(
+            transit = client(fake),
+            favorites = FavoriteRepository(FakeFavoriteDao()),
+            stopId = StopId("s1"),
+            routeId = RouteId("1"),
+        )
+        try {
+            vm.state.test {
+                val loaded = awaitUntil { it.arrivals is Realtime.Ready && it.scopedNotices.isNotEmpty() }
+                assertEquals(setOf("stop-match", "route-match"), loaded.scopedNotices.map { it.id }.toSet())
+                cancelAndIgnoreRemainingEvents()
+            }
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun `notices 失败时到站仍就绪且不显示横幅`() = runTest(dispatcher) {
+        val fake = FakeBackend(
+            fakeManifest(
+                capabilities = setOf(
+                    Capability.STOP_ARRIVALS,
+                    Capability.NOTICES,
+                    Capability.NOTICE_SCOPES,
+                ),
+            ),
+        )
+        fake.arrivalsHandler = { stopId, _, _ -> TransitOutcome.Ok(arrivals(stopId)) }
+        fake.noticesHandler = { _, _ -> TransitOutcome.Err(io.allbus.core.model.TransitError.Network()) }
+        val vm = StationDetailViewModel(
+            transit = client(fake),
+            favorites = FavoriteRepository(FakeFavoriteDao()),
+            stopId = StopId("s1"),
+            routeId = null,
+        )
+        try {
+            vm.state.test {
+                val loaded = awaitUntil { it.arrivals is Realtime.Ready }
+                assertTrue(loaded.scopedNotices.isEmpty())
                 cancelAndIgnoreRemainingEvents()
             }
         } finally {

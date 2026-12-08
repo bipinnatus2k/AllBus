@@ -126,11 +126,50 @@ class RtTripUpdate(
     val tripProperties: RtTripProperties? = null,
 )
 
+/** GTFS-RT TimeRange(active/communication/impact period);start/end 均可缺省。 */
+class RtTimeRange(
+    val startMs: Long?,
+    val endMs: Long?,
+) {
+    fun contains(nowMs: Long): Boolean =
+        (startMs == null || nowMs >= startMs) && (endMs == null || nowMs <= endMs)
+}
+
+/**
+ * GTFS-RT EntitySelector:公告作用域的一个合取条件。
+ * 枚举/方向存 wire int,域映射只在 query 引擎。
+ */
+class RtEntitySelector(
+    val agencyId: String? = null,
+    val routeId: String? = null,
+    val routeTypeRaw: Int? = null,
+    val trip: RtTrip? = null,
+    val stopId: String? = null,
+    val directionIdRaw: Int? = null,
+)
+
+/**
+ * GTFS-RT Alert 原始记录。activeStartMs/activeEndMs 为「首个 active_period」的兼容投影
+ * (旧查询/旧测试依赖);完整多时段在 [activePeriods],通讯/影响时段分列保留。
+ */
 class RtAlert(
     val id: String,
     val title: String?,
     val body: String?,
-    val activeStartMs: Long?, // 首个 active_period.start
+    val activeStartMs: Long?,
     val activeEndMs: Long?,
     val severityRaw: Int?, // 1 UNKNOWN,2 INFO,3 WARNING,4 SEVERE
+    val activePeriods: List<RtTimeRange> = emptyList(),
+    val communicationPeriods: List<RtTimeRange> = emptyList(),
+    val impactPeriods: List<RtTimeRange> = emptyList(),
+    val informedEntities: List<RtEntitySelector> = emptyList(),
+    val causeRaw: Int? = null, // 1 UNKNOWN_CAUSE,2 OTHER_CAUSE,3 TECHNICAL_PROBLEM,...
+    val effectRaw: Int? = null, // 1 NO_SERVICE,2 REDUCED_SERVICE,3 SIGNIFICANT_DELAYS,...
+    val url: String? = null,
+    val ttsHeader: String? = null,
+    val ttsDescription: String? = null,
+    val imageUrl: String? = null,
+    val imageAlt: String? = null,
+    val causeDetail: String? = null,
+    val effectDetail: String? = null,
 )

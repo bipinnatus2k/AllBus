@@ -83,6 +83,15 @@ class TransitClient(
             ?: SiteHandle(SiteId(backend.manifest.id), backend)
     }
 
+    /**
+     * 当前主站点后端是否声明了该能力(UI 决定是否展示增强区块;不触发取数)。
+     * 例如场景化公告横幅只在后端声明 [Capability.NOTICE_SCOPES] 时才有意义。
+     */
+    suspend fun supports(cap: Capability): Boolean = onWork {
+        val site = resolvePrimarySite() ?: return@onWork false
+        cap in site.backend.manifest.capabilities
+    }
+
     // ── 一次性能力(显式引用版与主站点版都是一等成员;工单 05 收回 §7.3 的扩展函数裁定) ──
 
     /** 线路目录(显式站点):query 传 null 取全量,传值在 TTL 缓存的全量目录上过滤。 */

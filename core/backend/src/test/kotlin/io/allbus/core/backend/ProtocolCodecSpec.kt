@@ -2,11 +2,18 @@ package io.allbus.core.backend
 
 import io.allbus.core.model.Eta
 import io.allbus.core.model.FarePaymentMethod
+import io.allbus.core.model.NoticeCause
+import io.allbus.core.model.NoticeEffect
+import io.allbus.core.model.NoticeScope
+import io.allbus.core.model.NoticeSeverity
 import io.allbus.core.model.Occupancy
+import io.allbus.core.model.RouteId
+import io.allbus.core.model.StopId
 import io.allbus.core.model.TransitError
 import io.allbus.core.model.VehicleStatus
 import java.time.LocalTime
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -136,6 +143,135 @@ class ProtocolCodecSpec {
 
         val last = codec.notices(envelope(data = TestJson.fixture("notices/page-1.json")), pluginId, cursor = 1)
         assertNull(last.getOrNull()!!.nextCursor)
+    }
+
+    @Test
+    fun `notices_可选富字段_分类作用域与时段`() {
+        val data = buildJsonObject {
+            put(
+                "items",
+                buildJsonArray {
+                    add(
+                        buildJsonObject {
+                            put("id", "n-1")
+                            put("title", "1路绕行")
+                            put("body", "因施工绕行")
+                            put("publishedAt", "2026-11-10T09:00:00+08:00")
+                            put("severity", "severe")
+                            put("cause", "construction")
+                            put("effect", "detour")
+                            put("url", "https://example.org/alert")
+                            put("imageUrl", "https://example.org/a.png")
+                            put("imageAlt", "示意图")
+                            put("ttsTitle", "语音标题")
+                            put("ttsBody", "语音正文")
+                            put(
+                                "scope",
+                                buildJsonObject {
+                                    put("agencyIds", buildJsonArray { add(JsonPrimitive("AG")) })
+                                    put("routeIds", buildJsonArray { add(JsonPrimitive("r-1")) })
+                                    put("routeTypes", buildJsonArray { add(JsonPrimitive(3)) })
+                                    put("directionIds", buildJsonArray { add(JsonPrimitive("0")) })
+                                    put("tripIds", buildJsonArray { add(JsonPrimitive("t-1")) })
+                                    put("stopIds", buildJsonArray { add(JsonPrimitive("s-1")) })
+                                },
+                            )
+                            put(
+                                "activePeriods",
+                                buildJsonArray {
+                                    add(
+                                        buildJsonObject {
+                                            put("start", "2026-11-10T09:00:00+08:00")
+                                            put("end", "2026-11-10T18:00:00+08:00")
+                                        },
+                                    )
+                                },
+                            )
+                        },
+                    )
+                },
+            )
+            put("hasMore", false)
+        }
+        val notice = codec.notices(envelope(data = data), pluginId, cursor = 0).getOrNull()!!.items.single()
+        assertEquals(NoticeSeverity.SEVERE, notice.severity)
+        assertEquals(NoticeCause.CONSTRUCTION, notice.cause)
+        assertEquals(NoticeEffect.DETOUR, notice.effect)
+        assertEquals("https://example.org/alert", notice.url)
+        assertEquals("https://example.org/a.png", notice.imageUrl)
+        assertEquals("示意图", notice.imageAlt)
+        assertEquals("语音标题", notice.ttsTitle)
+        assertEquals("语音正文", notice.ttsBody)
+        assertEquals(
+            NoticeScope(
+                agencyIds = setOf("AG"),
+                routeIds = setOf(RouteId("r-1")),
+                routeTypes = setOf(3),
+                directionIds = setOf(io.allbus.core.model.DirectionId("0")),
+                tripIds = setOf("t-1"),
+                stopIds = setOf(StopId("s-1")),
+            ),
+            notice.scope,
+        )
+        assertEquals(1, notice.activePeriods.size)
+        assertTrue(notice.activePeriods.single().start != null)
+        assertTrue(notice.activePeriods.single().end != null)
+    }
+
+    @Test
+    fun `notices_可选字段缺省_UNKNOWN与空集合`() {
+        val data = buildJsonObject {
+            put(
+                "items",
+                buildJsonArray {
+                    add(
+                        buildJsonObject {
+                            put("id", "n-2")
+                            put("title", "全局公告")
+                            put("body", "旧后端")
+                        },
+                    )
+                },
+            )
+            put("hasMore", false)
+        }
+        val notice = codec.notices(envelope(data = data), pluginId, cursor = 0).getOrNull()!!.items.single()
+        assertEquals(NoticeSeverity.UNKNOWN, notice.severity)
+        assertEquals(NoticeCause.UNKNOWN, notice.cause)
+        assertEquals(NoticeEffect.UNKNOWN, notice.effect)
+        assertNull(notice.url)
+        assertNull(notice.imageUrl)
+        assertNull(notice.imageAlt)
+        assertNull(notice.ttsTitle)
+        assertNull(notice.ttsBody)
+        assertEquals(NoticeScope(), notice.scope)
+        assertTrue(notice.activePeriods.isEmpty())
+    }
+
+    @Test
+    fun `notices_非法枚举_回退UNKNOWN而不是Parse`() {
+        val data = buildJsonObject {
+            put(
+                "items",
+                buildJsonArray {
+                    add(
+                        buildJsonObject {
+                            put("id", "n-3")
+                            put("title", "未来枚举")
+                            put("body", "b")
+                            put("severity", "critical")
+                            put("cause", "alien_invasion")
+                            put("effect", "teleport")
+                        },
+                    )
+                },
+            )
+            put("hasMore", false)
+        }
+        val notice = codec.notices(envelope(data = data), pluginId, cursor = 0).getOrNull()!!.items.single()
+        assertEquals(NoticeSeverity.UNKNOWN, notice.severity)
+        assertEquals(NoticeCause.UNKNOWN, notice.cause)
+        assertEquals(NoticeEffect.UNKNOWN, notice.effect)
     }
 
     // ── 校验与容忍 ─────────────────────────────────────────────────────────────
