@@ -31,7 +31,7 @@ import java.io.DataOutput
 internal object SnapshotCodec {
 
     private const val MAGIC = 0x4147534E // "AGSN"
-    private const val VERSION = 4 // v4:frequencies.txt 频率行 + 方向级 headway(旧快照拒收 → 从 zip 重摄入)
+    private const val VERSION = 5 // v5:RouteRec 携带 route_type/agency(公告作用域命中)+ 可空字符串编码统一为 bool+UTF(旧快照拒收 → 从 zip 重摄入)
     private const val HEADER_PAYLOAD_OFFSET = 8L // magic + version
     private const val WRITE_BUFFER_BYTES = 64 * 1024
     private const val MAX_SNAPSHOT_BYTES = 256 * 1024 * 1024
@@ -89,7 +89,7 @@ internal object SnapshotCodec {
         out.writeInt(index.feedInfo.stopCount)
         out.writeInt(index.feedInfo.tripCount)
 
-        // routes + directions(含众数 pattern stopIdx 序列 + v1 票价摘要)
+        // routes + directions(含众数 pattern stopIdx 序列 + v1 票价摘要 + route_type/agency)
         out.writeInt(index.routes.size)
         for (r in index.routes) {
             out.writeInt(r.idRef)
@@ -97,6 +97,9 @@ internal object SnapshotCodec {
             out.writeBoolean(r.longName != null)
             r.longName?.let { out.writeUTF(it) }
             out.writeUTF(r.searchKey)
+            writeOptInt(out, r.routeTypeCode)
+            writeNullableString(out, r.agencyId)
+            writeNullableString(out, r.agencyName)
             writeFareInfo(out, r.fareInfo)
             out.writeInt(r.directions.size)
             for (d in r.directions) {
@@ -129,8 +132,8 @@ internal object SnapshotCodec {
             writeOptInt(out, p.stairCount)
             writeOptDouble(out, p.maxSlope)
             writeOptDouble(out, p.minWidth)
-            writeOptString(out, p.signpostedAs)
-            writeOptString(out, p.reversedSignpostedAs)
+            writeNullableString(out, p.signpostedAs)
+            writeNullableString(out, p.reversedSignpostedAs)
         }
 
         // levels
@@ -138,7 +141,7 @@ internal object SnapshotCodec {
         for (l in index.levels) {
             out.writeUTF(l.id)
             writeOptDouble(out, l.index)
-            writeOptString(out, l.name)
+            writeNullableString(out, l.name)
         }
 
         // trips
@@ -199,15 +202,15 @@ internal object SnapshotCodec {
             out.writeInt(s.parentRef)
             out.writeInt(s.parentRawRef)
             out.writeInt(s.wheelchair)
-            writeOptString(out, s.platformCode)
-            writeOptString(out, s.stopCode)
-            writeOptString(out, s.description)
-            writeOptString(out, s.url)
-            writeOptString(out, s.ttsName)
-            writeOptString(out, s.zoneId)
-            writeOptString(out, s.timezone)
-            writeOptString(out, s.levelId)
-            writeOptString(out, s.stopAccess)
+            writeNullableString(out, s.platformCode)
+            writeNullableString(out, s.stopCode)
+            writeNullableString(out, s.description)
+            writeNullableString(out, s.url)
+            writeNullableString(out, s.ttsName)
+            writeNullableString(out, s.zoneId)
+            writeNullableString(out, s.timezone)
+            writeNullableString(out, s.levelId)
+            writeNullableString(out, s.stopAccess)
         }
     }
 
@@ -249,7 +252,20 @@ internal object SnapshotCodec {
             val name = inner.readUTF()
             val longName = if (inner.readBoolean()) inner.readUTF() else null
             val searchKey = inner.readUTF()
-            val rec = RouteRec(idRef, name, longName, searchKey, readFareInfo(inner))
+            val routeTypeCode = readOptInt(inner)
+            val agencyId = readNullableString(inner)
+            val agencyName = readNullableString(inner)
+            val fareInfo = readFareInfo(inner)
+            val rec = RouteRec(
+                idRef = idRef,
+                name = name,
+                longName = longName,
+                searchKey = searchKey,
+                routeTypeCode = routeTypeCode,
+                agencyId = agencyId,
+                agencyName = agencyName,
+                fareInfo = fareInfo,
+            )
             repeat(inner.readInt()) {
                 val label = inner.readUTF()
                 val dirName = inner.readUTF()
@@ -284,15 +300,15 @@ internal object SnapshotCodec {
                 parentRef = inner.readInt(),
                 parentRawRef = inner.readInt(),
                 wheelchair = inner.readInt(),
-                platformCode = readOptString(inner),
-                stopCode = readOptString(inner),
-                description = readOptString(inner),
-                url = readOptString(inner),
-                ttsName = readOptString(inner),
-                zoneId = readOptString(inner),
-                timezone = readOptString(inner),
-                levelId = readOptString(inner),
-                stopAccess = readOptString(inner),
+                platformCode = readNullableString(inner),
+                stopCode = readNullableString(inner),
+                description = readNullableString(inner),
+                url = readNullableString(inner),
+                ttsName = readNullableString(inner),
+                zoneId = readNullableString(inner),
+                timezone = readNullableString(inner),
+                levelId = readNullableString(inner),
+                stopAccess = readNullableString(inner),
             )
         }
 
@@ -310,8 +326,8 @@ internal object SnapshotCodec {
                 stairCount = readOptInt(inner),
                 maxSlope = readOptDouble(inner),
                 minWidth = readOptDouble(inner),
-                signpostedAs = readOptString(inner),
-                reversedSignpostedAs = readOptString(inner),
+                signpostedAs = readNullableString(inner),
+                reversedSignpostedAs = readNullableString(inner),
             )
         }
 
@@ -319,7 +335,7 @@ internal object SnapshotCodec {
             LevelRec(
                 id = inner.readUTF(),
                 index = readOptDouble(inner),
-                name = readOptString(inner),
+                name = readNullableString(inner),
             )
         }
 
@@ -404,10 +420,13 @@ internal object SnapshotCodec {
 
     // ── 序列化辅助 ──
 
-    /** 可空字符串:空串 = null(摄入期已把空白归一为 null)。 */
-    private fun writeOptString(out: DataOutput, value: String?) = out.writeUTF(value.orEmpty())
+    /** 可空字符串:bool + UTF(v5 统一编码;空串与 null 语义分明,不依赖摄入期归一)。 */
+    private fun writeNullableString(out: DataOutput, value: String?) {
+        out.writeBoolean(value != null)
+        value?.let { out.writeUTF(it) }
+    }
 
-    private fun readOptString(src: DataInput): String? = src.readUTF().takeIf { it.isNotEmpty() }
+    private fun readNullableString(src: DataInput): String? = if (src.readBoolean()) src.readUTF() else null
 
     private fun writeOptDouble(out: DataOutput, value: Double?) {
         out.writeBoolean(value != null)
@@ -422,12 +441,6 @@ internal object SnapshotCodec {
     }
 
     private fun readOptInt(src: DataInput): Int? = if (src.readBoolean()) src.readInt() else null
-    private fun writeNullableString(out: DataOutput, value: String?) {
-        out.writeBoolean(value != null)
-        value?.let { out.writeUTF(it) }
-    }
-
-    private fun readNullableString(src: DataInput): String? = if (src.readBoolean()) src.readUTF() else null
 
     private fun writeNullableInt(out: DataOutput, value: Int?) {
         out.writeBoolean(value != null)

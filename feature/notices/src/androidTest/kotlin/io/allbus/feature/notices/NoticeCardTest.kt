@@ -80,10 +80,14 @@ class NoticeCardTest {
         imageAlt = "示意图",
         ttsTitle = "语音标题",
         ttsBody = "因中山路道路施工，1路临时改经人民大道，请乘客留意站牌变化。",
-        scope = NoticeScope(
-            routeIds = setOf(RouteId("1")),
-            stopIds = setOf(StopId("人民广场")),
-            directionIds = setOf(DirectionId("0")),
+        scopes = listOf(
+            NoticeScope(
+                routeIds = setOf(RouteId("1")),
+                stopIds = setOf(StopId("人民广场")),
+                directionIds = setOf(DirectionId("0")),
+            ),
+            // 审查修复(P2):第二个实体独立成 scope,显示为「… 或 …」
+            NoticeScope(routeIds = setOf(RouteId("9"))),
         ),
         activePeriods = listOf(
             TimeRange(

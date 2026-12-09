@@ -256,15 +256,17 @@ class ProtocolCodecSpec {
         assertEquals("语音标题", notice.ttsTitle)
         assertEquals("语音正文", notice.ttsBody)
         assertEquals(
-            NoticeScope(
-                agencyIds = setOf("AG"),
-                routeIds = setOf(RouteId("r-1")),
-                routeTypes = setOf(3),
-                directionIds = setOf(io.allbus.core.model.DirectionId("0")),
-                tripIds = setOf("t-1"),
-                stopIds = setOf(StopId("s-1")),
+            listOf(
+                NoticeScope(
+                    agencyIds = setOf("AG"),
+                    routeIds = setOf(RouteId("r-1")),
+                    routeTypes = setOf(3),
+                    directionIds = setOf(io.allbus.core.model.DirectionId("0")),
+                    tripIds = setOf("t-1"),
+                    stopIds = setOf(StopId("s-1")),
+                ),
             ),
-            notice.scope,
+            notice.scopes,
         )
         assertEquals(1, notice.activePeriods.size)
         assertTrue(notice.activePeriods.single().start != null)
@@ -297,7 +299,7 @@ class ProtocolCodecSpec {
         assertNull(notice.imageAlt)
         assertNull(notice.ttsTitle)
         assertNull(notice.ttsBody)
-        assertEquals(NoticeScope(), notice.scope)
+        assertTrue(notice.scopes.isEmpty()) // 旧 wire 无 scope 字段 = 全局公告(空列表)
         assertTrue(notice.activePeriods.isEmpty())
     }
 

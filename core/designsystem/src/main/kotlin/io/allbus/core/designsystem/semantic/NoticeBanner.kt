@@ -78,42 +78,54 @@ fun noticeEffectLabel(effect: NoticeEffect): String? = when (effect) {
     NoticeEffect.UNKNOWN -> null
 }
 
-/** 作用域摘要:维度内多值用 "/"、维度间用 " · "(例:线路 1 · 站点 人民广场)。 */
+/**
+ * 作用域摘要:实体间 OR 用「或」分隔、维度内多值用资源分隔符
+ * (例:线路 1 · 站点 人民广场;[route 1] 或 [stop 2] → 两实体并列)。
+ */
 @Composable
-fun noticeScopeSummary(scope: NoticeScope): String? {
+fun noticeScopeSummary(scopes: List<NoticeScope>): String? {
+    val entityTexts = scopes.map { scopeEntitySummary(it) }.filterNotNull()
+    if (entityTexts.isEmpty()) return null
+    return entityTexts.joinToString(stringResource(R.string.notice_scope_or))
+}
+
+/** 单实体摘要;空 scope(不限定)→ null。 */
+@Composable
+private fun scopeEntitySummary(scope: NoticeScope): String? {
     if (scope.isEmpty) return null
+    val sep = stringResource(R.string.notice_scope_values_sep)
     val parts = ArrayList<String>(6)
     if (scope.routeIds.isNotEmpty()) {
         parts += stringResource(
             R.string.notice_scope_route,
-            scope.routeIds.joinToString("/") { it.raw },
+            scope.routeIds.joinToString(sep) { it.raw },
         )
     }
     if (scope.stopIds.isNotEmpty()) {
         parts += stringResource(
             R.string.notice_scope_stop,
-            scope.stopIds.joinToString("/") { it.raw },
+            scope.stopIds.joinToString(sep) { it.raw },
         )
     }
     if (scope.directionIds.isNotEmpty()) {
         parts += stringResource(
             R.string.notice_scope_direction,
-            scope.directionIds.joinToString("/") { it.raw },
+            scope.directionIds.joinToString(sep) { it.raw },
         )
     }
     if (scope.routeTypes.isNotEmpty()) {
         parts += stringResource(
             R.string.notice_scope_route_type,
-            scope.routeTypes.joinToString("/"),
+            scope.routeTypes.joinToString(sep),
         )
     }
     if (scope.agencyIds.isNotEmpty()) {
-        parts += stringResource(R.string.notice_scope_agency, scope.agencyIds.joinToString("/"))
+        parts += stringResource(R.string.notice_scope_agency, scope.agencyIds.joinToString(sep))
     }
     if (scope.tripIds.isNotEmpty()) {
-        parts += stringResource(R.string.notice_scope_trip, scope.tripIds.joinToString("/"))
+        parts += stringResource(R.string.notice_scope_trip, scope.tripIds.joinToString(sep))
     }
-    return parts.joinToString(" · ").takeIf { it.isNotEmpty() }
+    return parts.joinToString(stringResource(R.string.notice_scope_dims_sep)).takeIf { it.isNotEmpty() }
 }
 
 @Composable
@@ -203,7 +215,7 @@ private fun ScopedNoticeCard(
     onOpenUrl: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    val scopeText = noticeScopeSummary(notice.scope)
+    val scopeText = noticeScopeSummary(notice.scopes)
     var cardModifier = modifier
         .fillMaxWidth()
         .testTag("notice/banner/${notice.id}")
@@ -298,10 +310,12 @@ private fun previewScopedNotice(
     severity = severity,
     cause = NoticeCause.CONSTRUCTION,
     effect = NoticeEffect.DETOUR,
-    scope = NoticeScope(
-        routeIds = setOf(RouteId("1")),
-        stopIds = setOf(StopId("人民广场")),
-        directionIds = setOf(DirectionId("0")),
+    scopes = listOf(
+        NoticeScope(
+            routeIds = setOf(RouteId("1")),
+            stopIds = setOf(StopId("人民广场")),
+            directionIds = setOf(DirectionId("0")),
+        ),
     ),
 )
 

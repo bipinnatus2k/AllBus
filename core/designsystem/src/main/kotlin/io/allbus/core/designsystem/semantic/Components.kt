@@ -78,6 +78,8 @@ fun ArrivalCard(
     arrival: Arrival,
     routeLabel: String,
     modifier: Modifier = Modifier,
+    /** §19:到站增强 chips 只在后端声明 ARRIVAL_DETAILS 后展示;默认开启(旧调用方视觉不变)。 */
+    showDetails: Boolean = true,
 ) {
     Row(
         modifier = modifier
@@ -99,7 +101,9 @@ fun ArrivalCard(
             }
             // 可选增强信息:uncertainty/延误/站台/headsign/车牌/无障碍/拥挤度/路况。
             // 无数据时组件零布局,旧后端观感逐字节不变。
-            ArrivalDetailChips(arrival, Modifier.padding(top = 4.dp))
+            if (showDetails) {
+                ArrivalDetailChips(arrival, Modifier.padding(top = 4.dp))
+            }
         }
         OccupancyDot(arrival.occupancy)
         Spacer(Modifier.width(12.dp))

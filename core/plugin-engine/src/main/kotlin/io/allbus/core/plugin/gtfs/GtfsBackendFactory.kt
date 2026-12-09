@@ -5,9 +5,11 @@ import io.allbus.core.backend.BackendCoverage
 import io.allbus.core.backend.BackendId
 import io.allbus.core.backend.BackendManifest
 import io.allbus.core.backend.BackendPreparation
+import io.allbus.core.backend.BackendState
 import io.allbus.core.backend.CoverageReporter
 import io.allbus.core.backend.CoverageSource
 import io.allbus.core.backend.NativeBackendFactory
+import io.allbus.core.backend.Negotiation
 import io.allbus.core.backend.PreparationReporter
 import io.allbus.core.backend.ProviderConfig
 import io.allbus.core.backend.RequestHook
@@ -139,7 +141,11 @@ internal class GtfsBackend(
             GtfsSpec.frequencyCapabilities(idx.hasFrequencies)
         if (derived.isEmpty()) return
         val merged = manifest.capabilities + derived
-        if (merged != manifest.capabilities) manifest = manifest.copy(capabilities = merged)
+        if (merged == manifest.capabilities) return
+        // manifest 即协商(docs/architecture.md §4):派生能力并入也要重过一次协商
+        // (manifest ∩ 宿主支持集),Active 才写回可见 manifest;注册表每次 states() 都重协商,视图自然收敛。
+        val renegotiated = Negotiation.negotiate(manifest.copy(capabilities = merged))
+        if (renegotiated is BackendState.Active) manifest = renegotiated.manifest
     }
 
     override fun preparation(): BackendPreparation? = static.status.value?.toPreparation()

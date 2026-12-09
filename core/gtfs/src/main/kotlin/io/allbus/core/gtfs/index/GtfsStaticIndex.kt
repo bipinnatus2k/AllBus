@@ -12,6 +12,7 @@ import io.allbus.core.model.PathwayMode
 import io.allbus.core.model.RouteDetail
 import io.allbus.core.model.RouteDirection
 import io.allbus.core.model.RouteId
+import io.allbus.core.model.RouteMode
 import io.allbus.core.model.RouteSummary
 import io.allbus.core.model.StationInfo
 import io.allbus.core.model.StationLevel
@@ -132,9 +133,10 @@ class GtfsStaticIndex internal constructor(
     fun routes(query: String?): List<RouteSummary> {
         val out = ArrayList<RouteSummary>(routes.size)
         val q = query?.lowercase()
-        for (r in routes) {
+        for (idx in routes.indices) {
+            val r = routes[idx]
             if (q != null && !r.searchKey.contains(q)) continue
-            out.add(RouteSummary(RouteId(dict[r.idRef]), r.name, r.longName))
+            out.add(routeSummary(idx))
         }
         return out
     }
@@ -422,7 +424,11 @@ class GtfsStaticIndex internal constructor(
         return false
     }
 
-    /** 频率窗口内 [now, horizonEnd] 的班次;返回 true 表示被 [emit] 提前终止。 */
+    /**
+     * 频率窗口内 [now, horizonEnd] 的班次;返回 true 表示被 [emit] 提前终止。
+     * GTFS 语义:end_time 约束**首站发车实例**(start + k·headway < end),本站到达再叠加
+     * 站内偏移——先定实例数,再加 offset 逐个判定是否落在查询窗内。
+     */
     private fun scanFrequencyWindow(
         f: FrequencyRec,
         offset: Int,
@@ -432,17 +438,21 @@ class GtfsStaticIndex internal constructor(
         emit: (atSec: Long) -> Boolean,
     ): Boolean {
         val headway = f.headwaySec.toLong()
-        val base = dayStartSec + f.startSec + offset
-        val windowEnd = dayStartSec + f.endSec // end 独占
-        if (base >= windowEnd) return false
-        var k = if (nowSec <= base) 0L else (nowSec - base + headway - 1) / headway
-        while (true) {
-            val at = base + k * headway
-            if (at >= windowEnd || at > endSec) return false
+        val firstBase = dayStartSec + f.startSec // 首站发车锚点
+        val windowEnd = dayStartSec + f.endSec // end 独占:约束首站发车,不含本站偏移
+        if (firstBase >= windowEnd) return false
+        val instanceCount = (windowEnd - firstBase + headway - 1) / headway // start + k·headway < end
+        var k = if (nowSec <= firstBase + offset) {
+            0L
+        } else {
+            (nowSec - firstBase - offset + headway - 1) / headway
+        }
+        while (k < instanceCount) {
+            val at = firstBase + offset + k * headway // 本站到达/出发时刻
+            if (at > endSec) return false // 已超出查询窗(到达时刻随 k 单调递增)
             if (at >= nowSec && emit(at)) return true
             k++
         }
-        @Suppress("UNREACHABLE_CODE")
         return false
     }
 
@@ -459,8 +469,21 @@ class GtfsStaticIndex internal constructor(
     internal fun directionLabel(routeIdx: Int, directionIdx: Int): String =
         routes[routeIdx].directions[directionIdx].label
 
-    internal fun routeSummary(routeIdx: Int): RouteSummary =
-        RouteSummary(RouteId(dict[routes[routeIdx].idRef]), routes[routeIdx].name, routes[routeIdx].longName)
+    internal fun routeSummary(routeIdx: Int): RouteSummary {
+        val rec = routes[routeIdx]
+        return RouteSummary(
+            id = RouteId(dict[rec.idRef]),
+            name = rec.name,
+            longName = rec.longName,
+            routeTypeCode = rec.routeTypeCode,
+            mode = rec.routeTypeCode?.let(::routeModeOf),
+            agencyId = rec.agencyId,
+            agencyName = rec.agencyName,
+        )
+    }
+
+    /** GTFS route_type → 领域模式(见文件尾 [routeModeOfCode])。 */
+    private fun routeModeOf(code: Int): RouteMode? = routeModeOfCode(code)
 
     /** 原始 stop_id → 静态 platform_code(站台变更时 RT assigned_stop_id 的展示解析);无则 null。 */
     internal fun stopPlatformCode(rawStopId: String): String? =
@@ -538,10 +561,32 @@ private class NearestStopsHeap(private val capacity: Int) {
     }
 }
 
+/** GTFS route_type → 领域模式(扩展值/未知 → null,保留 routeTypeCode)。ingest/快照/查询共用。 */
+internal fun routeModeOfCode(code: Int): RouteMode? = when (code) {
+    0 -> RouteMode.TRAM
+    1 -> RouteMode.SUBWAY
+    2 -> RouteMode.RAIL
+    3 -> RouteMode.BUS
+    4 -> RouteMode.FERRY
+    5 -> RouteMode.CABLE_TRAM
+    6 -> RouteMode.AERIAL_LIFT
+    7 -> RouteMode.FUNICULAR
+    11, 12 -> RouteMode.TROLLEYBUS
+    else -> null
+}
+
 /** ingest 与快照加载共用的 RouteDetail 构建(众数 pattern → seq==下标;≥24h 归一 LocalTime)。 */
 internal fun buildRouteDetail(dict: StringDictionary, routeRec: RouteRec, stops: Array<StopRec>): RouteDetail =
     RouteDetail(
-        route = RouteSummary(RouteId(dict[routeRec.idRef]), routeRec.name, routeRec.longName),
+        route = RouteSummary(
+            id = RouteId(dict[routeRec.idRef]),
+            name = routeRec.name,
+            longName = routeRec.longName,
+            routeTypeCode = routeRec.routeTypeCode,
+            mode = routeRec.routeTypeCode?.let(::routeModeOfCode),
+            agencyId = routeRec.agencyId,
+            agencyName = routeRec.agencyName,
+        ),
         directions = routeRec.directions.map { d ->
             val fareInfo = d.fareInfo ?: routeRec.fareInfo
             RouteDirection(
@@ -654,6 +699,12 @@ internal class RouteRec(
     val name: String,
     val longName: String?,
     val searchKey: String,
+    /** GTFS route_type 原值(公告 route_type 实体命中/线路模式);缺行 → null。 */
+    val routeTypeCode: Int? = null,
+    /** routes.agency_id 原值;null = 未提供。 */
+    val agencyId: String? = null,
+    /** agency.txt 解析的机构名(优先线路 agency_id 命中,回退首行);null = 未提供。 */
+    val agencyName: String? = null,
     /** v1 线路级票价摘要(ingest 期计算;快照原样持久化)。 */
     val fareInfo: FareInfo? = null,
     val directions: MutableList<DirectionRec> = mutableListOf(),

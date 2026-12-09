@@ -12,10 +12,7 @@ data class StationInfo(
     val entrances: List<StopSummary> = emptyList(),
     val pathways: List<Pathway> = emptyList(),
     val levels: List<StationLevel> = emptyList(),
-) {
-    val hasPathways: Boolean get() = pathways.isNotEmpty()
-    val hasLevels: Boolean get() = levels.isNotEmpty()
-}
+)
 
 /** GTFS pathways.pathway_mode。 */
 enum class PathwayMode {

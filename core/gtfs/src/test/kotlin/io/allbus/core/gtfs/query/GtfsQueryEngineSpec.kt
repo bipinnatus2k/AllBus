@@ -837,6 +837,31 @@ class GtfsQueryEngineSpec {
         assertEquals("S4", m.replacementStops.single().stop.stopId.raw)
     }
 
+    /** 审查修复(P4):逐改道按 service_alert_id 关联告警;无 id 的改道不再兜底挂上本实体首条告警。 */
+    @Test
+    fun `routeRealtime_改道与告警逐条关联_无id不兜底`() = runTest {
+        val alert = RtAlert(id = "a1", title = "改道告警", body = "b", activeStartMs = null, activeEndMs = null, severityRaw = 3)
+        val snap = GtfsRtSnapshot(
+            vehicles = emptyList(),
+            tripUpdates = emptyList(),
+            alerts = listOf(alert),
+            fetchedAtMs = now,
+            stale = false,
+            tripModifications = listOf(
+                modificationEntity(listOf("T1"), serviceAlertId = "a1"),
+                modificationEntity(listOf("T2"), serviceAlertId = null),
+            ),
+        )
+        val mods = engine(index(), snap).routeRealtime(RouteId("R1"), DirectionId("0")).getOrNull()!!.modifications
+        assertEquals(2, mods.size)
+        val withAlert = mods.single { it.tripIds == listOf("T1") }
+        assertEquals("改道告警", withAlert.title)
+        val withoutAlert = mods.single { it.tripIds == listOf("T2") }
+        assertNull(withoutAlert.title) // 旧实现会把 a1 的标题兜底挂到这条
+        // 无告警关联时用行程 id 做稳定键
+        assertEquals("trip:T2", withoutAlert.id)
+    }
+
     // ── fareQuote ──
 
     private fun v2FareIndex(): GtfsStaticIndex = GtfsIngestor().ingest(
@@ -938,15 +963,19 @@ class GtfsQueryEngineSpec {
         assertEquals("语音标题", notice.ttsTitle)
         assertEquals("语音正文", notice.ttsBody)
         assertEquals(
-            NoticeScope(
-                agencyIds = setOf("AG"),
-                routeIds = setOf(RouteId("R1")),
-                routeTypes = setOf(3),
-                directionIds = setOf(DirectionId("0")),
-                tripIds = setOf("T1"),
-                stopIds = setOf(StopId("S2"), StopId("S3")),
+            listOf(
+                NoticeScope(
+                    agencyIds = setOf("AG"),
+                    routeIds = setOf(RouteId("R1")),
+                    routeTypes = setOf(3),
+                    directionIds = setOf(DirectionId("0")),
+                    tripIds = setOf("T1"),
+                    stopIds = setOf(StopId("S2")),
+                ),
+                // 每个 informed_entity 独立成 scope(元素之间 OR):[S3] 是第二个实体
+                NoticeScope(stopIds = setOf(StopId("S3"))),
             ),
-            notice.scope,
+            notice.scopes,
         )
         assertEquals(1, notice.activePeriods.size)
         assertEquals(now + 3_600_000, notice.activePeriods.single().end?.toEpochMilli())

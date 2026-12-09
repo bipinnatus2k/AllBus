@@ -95,6 +95,15 @@ class TransitClient(
         backend != null && cap in backend.manifest.capabilities
     }
 
+    /**
+     * 指定站点/城市的全部已声明能力(增强区块统一按集合门控:§19「manifest 声明后宿主才展示」);
+     * null = 主站点;无可用后端 = 空集(所有增强区块隐藏)。
+     */
+    suspend fun capabilities(site: SiteId? = null): Set<Capability> = onWork {
+        val backend = if (site == null) resolvePrimarySite()?.backend else registry.backendFor(site)
+        backend?.manifest?.capabilities ?: emptySet()
+    }
+
     // ── 一次性能力(显式引用版与主站点版都是一等成员;工单 05 收回 §7.3 的扩展函数裁定) ──
 
     /** 线路目录(显式站点):query 传 null 取全量,传值在 TTL 缓存的全量目录上过滤。 */
@@ -165,24 +174,16 @@ class TransitClient(
         onWork { withActive(Capability.NOTICES) { it.notices(cursor, pageSize) } }
 
     /** 公告(显式站点):线路/站点详情按自身站点取公告,避免跨后端串数据。 */
-    suspend fun notices(site: SiteId, cursor: Int = 0, pageSize: Int = 20): TransitOutcome<Page<Notice>> = onWork {
-        val backend = registry.backendFor(site)
-            ?: return@onWork TransitOutcome.Err(TransitError.Unsupported(Capability.NOTICES, "站点不可用: $site"))
-        if (Capability.NOTICES !in backend.manifest.capabilities) {
-            return@onWork TransitOutcome.Err(TransitError.Unsupported(Capability.NOTICES))
-        }
-        backend.notices(cursor, pageSize)
-    }
+    suspend fun notices(site: SiteId, cursor: Int = 0, pageSize: Int = 20): TransitOutcome<Page<Notice>> =
+        onWork { withBackendForSite(site, Capability.NOTICES) { it.notices(cursor, pageSize) } }
 
     /** 站点层级/站台/站内路径(显式站点)。未声明 STATION_DETAIL → Unsupported。 */
-    suspend fun stationDetail(site: SiteHandle, stopId: StopId): TransitOutcome<StationInfo> = onWork {
-        val backend = registry.backendFor(site.site)
-            ?: return@onWork TransitOutcome.Err(TransitError.Unsupported(Capability.STATION_DETAIL, "站点不可用: ${site.site}"))
-        if (Capability.STATION_DETAIL !in backend.manifest.capabilities) {
-            return@onWork TransitOutcome.Err(TransitError.Unsupported(Capability.STATION_DETAIL))
-        }
-        backend.stationDetail(stopId)
-    }
+    suspend fun stationDetail(site: SiteHandle, stopId: StopId): TransitOutcome<StationInfo> =
+        onWork { withBackendForSite(site.site, Capability.STATION_DETAIL) { it.stationDetail(stopId) } }
+
+    /** 站点层级(显式站点 id;详情 VM 免去先 activeSites 线性找 handle)。 */
+    suspend fun stationDetail(site: SiteId, stopId: StopId): TransitOutcome<StationInfo> =
+        onWork { withBackendForSite(site, Capability.STATION_DETAIL) { it.stationDetail(stopId) } }
 
     /** 站点层级(主站点)。 */
     suspend fun stationDetail(stopId: StopId): TransitOutcome<StationInfo> =
@@ -193,24 +194,12 @@ class TransitClient(
         }
 
     /** 起终点票价试算(显式站点)。未声明 FARE_QUOTE → Unsupported。 */
-    suspend fun fareQuote(site: SiteHandle, query: FareQuery): TransitOutcome<FareQuote> = onWork {
-        val backend = registry.backendFor(site.site)
-            ?: return@onWork TransitOutcome.Err(TransitError.Unsupported(Capability.FARE_QUOTE, "站点不可用: ${site.site}"))
-        if (Capability.FARE_QUOTE !in backend.manifest.capabilities) {
-            return@onWork TransitOutcome.Err(TransitError.Unsupported(Capability.FARE_QUOTE))
-        }
-        backend.fareQuote(query)
-    }
+    suspend fun fareQuote(site: SiteHandle, query: FareQuery): TransitOutcome<FareQuote> =
+        onWork { withBackendForSite(site.site, Capability.FARE_QUOTE) { it.fareQuote(query) } }
 
     /** 起终点票价试算(显式站点 id;未声明 FARE_QUOTE → Unsupported)。 */
-    suspend fun fareQuote(site: SiteId, query: FareQuery): TransitOutcome<FareQuote> = onWork {
-        val backend = registry.backendFor(site)
-            ?: return@onWork TransitOutcome.Err(TransitError.Unsupported(Capability.FARE_QUOTE, "站点不可用: $site"))
-        if (Capability.FARE_QUOTE !in backend.manifest.capabilities) {
-            return@onWork TransitOutcome.Err(TransitError.Unsupported(Capability.FARE_QUOTE))
-        }
-        backend.fareQuote(query)
-    }
+    suspend fun fareQuote(site: SiteId, query: FareQuery): TransitOutcome<FareQuote> =
+        onWork { withBackendForSite(site, Capability.FARE_QUOTE) { it.fareQuote(query) } }
 
     /** 起终点票价试算(主站点)。 */
     suspend fun fareQuote(query: FareQuery): TransitOutcome<FareQuote> =
@@ -364,6 +353,18 @@ class TransitClient(
             ?: return TransitOutcome.Err(TransitError.Unsupported(cap, "无激活后端"))
         if (cap !in site.backend.manifest.capabilities) return TransitOutcome.Err(TransitError.Unsupported(cap))
         return block(site.backend)
+    }
+
+    /** 显式站点版能力委派(站点解析 + 能力门控单点;主站点版见 [withActive])。 */
+    private suspend fun <T> withBackendForSite(
+        site: SiteId,
+        cap: Capability,
+        block: suspend (TransitBackend) -> TransitOutcome<T>,
+    ): TransitOutcome<T> {
+        val backend = registry.backendFor(site)
+            ?: return TransitOutcome.Err(TransitError.Unsupported(cap, "站点不可用: $site"))
+        if (cap !in backend.manifest.capabilities) return TransitOutcome.Err(TransitError.Unsupported(cap))
+        return block(backend)
     }
 
     private fun defaultPolicy(manifest: BackendManifest, cap: Capability): RefreshPolicy {

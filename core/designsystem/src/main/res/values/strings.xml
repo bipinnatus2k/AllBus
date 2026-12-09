@@ -110,6 +110,9 @@
     <string name="notice_scope_direction">方向 %1$s</string>
     <string name="notice_scope_trip">班次 %1$s</string>
     <string name="notice_scope_stop">站点 %1$s</string>
+    <string name="notice_scope_values_sep">/</string>
+    <string name="notice_scope_dims_sep"> · </string>
+    <string name="notice_scope_or"> 或 </string>
 
     <string name="notice_banner_title">运营提醒</string>
 </resources>

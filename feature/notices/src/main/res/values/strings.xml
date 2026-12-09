@@ -17,6 +17,7 @@
     <string name="notice_active_from">自 %1$s 起</string>
     <string name="notice_active_until">至 %1$s</string>
     <string name="notice_active_ongoing">持续生效</string>
+    <string name="notice_active_joined">；</string>
 
     <string name="notice_cd_image">公告图片</string>
     <string name="notice_cd_link">打开公告链接</string>

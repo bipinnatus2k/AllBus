@@ -1,6 +1,7 @@
 package io.allbus.core.model
 
 import java.time.Instant
+import kotlin.math.ceil
 
 /*
  * 实时与站点增强字段的公共小类型。
@@ -48,7 +49,20 @@ data class FrequencyInfo(
     val headwayMinSeconds: Int? = null,
     val headwayMaxSeconds: Int? = null,
     val isFrequencyBased: Boolean = true,
-)
+) {
+    /**
+     * headway 归一为「向上取整到分钟」的 (min, max) 区间;单一 headway 归一为 min == max。
+     * 缺省/非法(≤0)字段互相回退,两者皆缺 → null(UI 不渲染)。
+     */
+    fun headwayMinuteRange(): Pair<Int, Int>? {
+        val single = headwaySeconds?.takeIf { it > 0 }
+        val minSeconds = headwayMinSeconds?.takeIf { it > 0 } ?: single ?: return null
+        val maxSeconds = headwayMaxSeconds?.takeIf { it > 0 } ?: single ?: return null
+        val min = ceil(minSeconds / 60.0).toInt().coerceAtLeast(1)
+        val max = ceil(maxSeconds / 60.0).toInt().coerceAtLeast(1)
+        return minOf(min, max) to maxOf(min, max)
+    }
+}
 
 /** 生效/通信/影响时间窗(GTFS-RT TimeRange)。 */
 data class TimeRange(

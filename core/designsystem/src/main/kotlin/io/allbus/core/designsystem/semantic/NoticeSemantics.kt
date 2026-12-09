@@ -2,24 +2,12 @@ package io.allbus.core.designsystem.semantic
 
 import io.allbus.core.model.DirectionId
 import io.allbus.core.model.Notice
-import io.allbus.core.model.NoticeCause
-import io.allbus.core.model.NoticeEffect
 import io.allbus.core.model.NoticeSeverity
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.StopId
 import java.time.Instant
 
-/** 是否携带可展示的分类/富内容(severity/cause/effect/url/image/TTS);旧全局公告返回 false。 */
-fun Notice.hasNoticeDecorations(): Boolean =
-    severity != NoticeSeverity.UNKNOWN ||
-        cause != NoticeCause.UNKNOWN ||
-        effect != NoticeEffect.UNKNOWN ||
-        !url.isNullOrBlank() ||
-        !imageUrl.isNullOrBlank() ||
-        !ttsTitle.isNullOrBlank() ||
-        !ttsBody.isNullOrBlank()
-
-/** 公告是否应出现在当前线路/站点:必须有 scope(全局公告走公告屏),且命中任一维度。 */
+/** 公告是否应出现在当前线路/站点:必须有作用域(全局公告走公告屏),且命中任一实体(元素间 OR)。 */
 fun Notice.matchesScopedLocation(
     agencyId: String? = null,
     routeId: RouteId? = null,
@@ -29,8 +17,10 @@ fun Notice.matchesScopedLocation(
     routeType: Int? = null,
     activeAt: Instant? = null,
 ): Boolean {
-    if (scope.isEmpty) return false
-    if (!scope.matches(agencyId, routeId, stopId, directionId, tripId, routeType)) return false
+    // scopes 元素之间 OR(GTFS-RT informed_entity);空 scope 元素 = 不限定(全命中)
+    if (scopes.none { it.isEmpty || it.matches(agencyId, routeId, stopId, directionId, tripId, routeType) }) {
+        return false
+    }
     if (activeAt != null && activePeriods.isNotEmpty()) {
         return activePeriods.any { it.isActive(activeAt) }
     }

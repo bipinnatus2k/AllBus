@@ -11,8 +11,6 @@ import io.allbus.core.model.Congestion
 import io.allbus.core.model.DirectionId
 import io.allbus.core.model.Eta
 import io.allbus.core.model.FareInfo
-import io.allbus.core.model.FareMedia
-import io.allbus.core.model.FareMediaType
 import io.allbus.core.model.FarePaymentMethod
 import io.allbus.core.model.FareProduct
 import io.allbus.core.model.FareQuery
@@ -478,7 +476,10 @@ internal data class NoticeWire(
     val imageAlt: String? = null,
     val ttsTitle: String? = null,
     val ttsBody: String? = null,
+    /** 旧字段(保留兼容):单作用域对象。 */
     val scope: NoticeScopeWire? = null,
+    /** 作用域选择器,元素之间 OR(GTFS-RT informed_entity 多实体语义);空 = 全局公告。 */
+    val scopes: List<NoticeScopeWire> = emptyList(),
     val activePeriods: List<TimeRangeWire> = emptyList(),
 )
 
@@ -686,7 +687,8 @@ private fun NoticeWire.toNotice() = Notice(
     imageAlt = imageAlt,
     ttsTitle = ttsTitle,
     ttsBody = ttsBody,
-    scope = scope?.toScope() ?: NoticeScope(),
+    // 新 scopes 优先;旧单 scope 字段视为唯一实体(major 内 additive,双字段并存期)
+    scopes = (scopes.ifEmpty { listOfNotNull(scope) }).map { it.toScope() },
     activePeriods = activePeriods.map { it.toTimeRange() },
 )
 

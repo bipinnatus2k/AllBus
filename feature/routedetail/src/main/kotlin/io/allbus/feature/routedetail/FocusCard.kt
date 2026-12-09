@@ -62,6 +62,8 @@ fun FocusCard(
     onToggleFavorite: () -> Unit,
     onOpenStop: () -> Unit,
     modifier: Modifier = Modifier,
+    /** §19:到站增强区块(置信区间/车牌/无障碍/拥挤度…)只在后端声明 ARRIVAL_DETAILS 后展示。 */
+    showArrivalDetails: Boolean = true,
 ) {
     MochiGlassSurface(
         material = MochiTheme.materials.bar,
@@ -100,7 +102,7 @@ fun FocusCard(
                     WaitingRow(firstBus)
                 } else {
                     Column {
-                        FirstArrivalRow(arrivals[0])
+                        FirstArrivalRow(arrivals[0], showArrivalDetails)
                         if (arrivals.size > 1) {
                             Box(
                                 modifier = Modifier
@@ -109,7 +111,7 @@ fun FocusCard(
                                     .height(1.dp)
                                     .background(MochiTheme.colorScheme.outlineVariant),
                             )
-                            NextArrivalRow(arrivals[1])
+                            NextArrivalRow(arrivals[1], showArrivalDetails)
                         }
                     }
                 }
@@ -137,7 +139,7 @@ private fun WaitingRow(firstBus: LocalTime?) {
 }
 
 @Composable
-private fun FirstArrivalRow(arrival: Arrival) {
+private fun FirstArrivalRow(arrival: Arrival, showArrivalDetails: Boolean) {
     val spec = arrivalBadgeSpec(arrival.eta, arrival.stopsAway)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(modifier = Modifier.weight(1f)) {
@@ -170,14 +172,16 @@ private fun FirstArrivalRow(arrival: Arrival) {
                     color = MochiTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            // 可信度增强(不确定区间/延误/站台/headsign/车牌/无障碍/拥挤度/路况):有数据才占位
-            ArrivalDetailChips(arrival, Modifier.padding(top = 4.dp))
+            // 可信度增强(不确定区间/延误/站台/headsign/车牌/无障碍/拥挤度/路况):声明 ARRIVAL_DETAILS 且有数据才占位
+            if (showArrivalDetails) {
+                ArrivalDetailChips(arrival, Modifier.padding(top = 4.dp))
+            }
         }
     }
 }
 
 @Composable
-private fun NextArrivalRow(arrival: Arrival) {
+private fun NextArrivalRow(arrival: Arrival, showArrivalDetails: Boolean) {
     val spec = arrivalBadgeSpec(arrival.eta, arrival.stopsAway)
     Column {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -195,7 +199,10 @@ private fun NextArrivalRow(arrival: Arrival) {
                 )
             }
         }
-        ArrivalDetailChips(arrival, Modifier.padding(top = 4.dp))
+        // 可信度增强:声明 ARRIVAL_DETAILS 才展示(§19)
+        if (showArrivalDetails) {
+            ArrivalDetailChips(arrival, Modifier.padding(top = 4.dp))
+        }
     }
 }
 

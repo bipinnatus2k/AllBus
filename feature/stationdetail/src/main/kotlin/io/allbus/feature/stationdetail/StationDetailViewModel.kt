@@ -6,6 +6,7 @@ import io.allbus.core.data.FavoriteRepository
 import io.allbus.core.data.SiteId
 import io.allbus.core.data.StopRef
 import io.allbus.core.data.TransitClient
+import io.allbus.core.data.launchScopedNotices
 import io.allbus.core.data.stopFavoriteKey
 import io.allbus.core.data.toResolution
 import io.allbus.core.designsystem.semantic.scopedNotices
@@ -16,7 +17,6 @@ import io.allbus.core.model.RouteId
 import io.allbus.core.model.StationInfo
 import io.allbus.core.model.StopArrivals
 import io.allbus.core.model.StopId
-import io.allbus.core.model.TransitError
 import io.allbus.core.model.TransitOutcome
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,6 +33,8 @@ data class StationDetailUiState(
     val station: StationInfo? = null,
     /** 命中当前站点/线路的场景化公告(全局公告留在公告屏)。 */
     val scopedNotices: List<Notice> = emptyList(),
+    /** 本屏后端已声明能力(§19:到站增强区块只在声明后展示)。 */
+    val caps: Set<Capability> = emptySet(),
 )
 
 /**
@@ -62,25 +64,20 @@ class StationDetailViewModel(
     /** 场景化公告:独立状态流,失败只让横幅消失。 */
     private val notices = MutableStateFlow<List<Notice>>(emptyList())
 
+    /** 增强区块门控基线(§19):已声明能力集,初始空 = 全部隐藏,加载后按声明展示。 */
+    private val caps = MutableStateFlow<Set<Capability>>(emptySet())
+
     init {
         viewModelScope.launch {
             stationInfo.value = loadStationDetail()
         }
         loadNotices()
+        viewModelScope.launch { caps.value = transit.capabilities(site) }
     }
 
-    /** 非阻塞取数:显式 site 时经 activeSites 找到对应后端;失败/未声明能力 → null。 */
+    /** 非阻塞取数:显式 site 直达对应后端;失败/未声明能力 → null。 */
     private suspend fun loadStationDetail(): StationInfo? = runCatching {
-        val outcome = if (site == null) {
-            transit.stationDetail(stopId)
-        } else {
-            val handle = transit.activeSites().firstOrNull { it.site == site }
-            if (handle == null) {
-                TransitOutcome.Err(TransitError.Unsupported(Capability.STATION_DETAIL))
-            } else {
-                transit.stationDetail(handle, stopId)
-            }
-        }
+        val outcome = site?.let { transit.stationDetail(it, stopId) } ?: transit.stationDetail(stopId)
         when (outcome) {
             is TransitOutcome.Ok -> outcome.value
             is TransitOutcome.Err -> null
@@ -101,7 +98,8 @@ class StationDetailViewModel(
         favorite,
         stationInfo,
         notices,
-    ) { arrivals, fav, station, allNotices ->
+        caps,
+    ) { arrivals, fav, station, allNotices, declared ->
         StationDetailUiState(
             arrivals = arrivals,
             favorite = fav,
@@ -111,6 +109,7 @@ class StationDetailViewModel(
                 routeId = routeIdValue,
                 stopId = stopId,
             ),
+            caps = declared,
         )
     }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), StationDetailUiState())
@@ -120,17 +119,8 @@ class StationDetailViewModel(
      * 站点页无方向/行程上下文,按 stop/route(及其它未限定维度)过滤。
      */
     private fun loadNotices() {
-        viewModelScope.launch {
-            if (!transit.supports(Capability.NOTICE_SCOPES, site)) return@launch
-            val outcome = site?.let { transit.notices(it, cursor = 0, pageSize = 50) }
-                ?: transit.notices(cursor = 0, pageSize = 50)
-            when (outcome) {
-                is TransitOutcome.Ok -> notices.value = outcome.value.items
-                is TransitOutcome.Err -> Unit
-            }
-        }
+        viewModelScope.launchScopedNotices(transit, site) { notices.value = it }
     }
-
     fun refresh() {
         viewModelScope.launch {
             // 工单 03:调用方不再拼 PollKey,站点解算在数据层

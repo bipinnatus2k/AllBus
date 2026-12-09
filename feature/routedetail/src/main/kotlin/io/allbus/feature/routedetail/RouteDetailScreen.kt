@@ -34,6 +34,7 @@ import io.allbus.core.designsystem.semantic.StopTimeline
 import io.allbus.core.designsystem.semantic.errorText
 import io.allbus.core.designsystem.semantic.stopRealtimeViews
 import io.allbus.core.model.Arrival
+import io.allbus.core.model.Capability
 import io.allbus.core.model.DirectionId
 import io.allbus.core.model.Notice
 import io.allbus.core.model.Realtime
@@ -173,8 +174,20 @@ private fun RouteDetailContent(
     val pinMissingText = stringResource(R.string.route_pin_missing)
     val alertSavedText = stringResource(R.string.route_alert_saved)
     val stopNames = remember(direction) { direction.stops.map { it.name } }
-    // 临时改道/站点调整:无数据(旧后端/未携带)时整块不渲染
-    val modifications = state.realtime.dataOrNull?.modifications.orEmpty()
+    // §19 能力门控:改道横幅只在后端声明 TRIP_MODIFICATIONS 后展示;
+    // route_detail 静态改道 + route_realtime 实时改道合并去重(仅实现其一的后端也能展示)。
+    val modifications = remember(state.staticModifications, state.realtime, state.caps) {
+        if (Capability.TRIP_MODIFICATIONS !in state.caps) {
+            emptyList()
+        } else {
+            (state.staticModifications + state.realtime.dataOrNull?.modifications.orEmpty())
+                .distinctBy { it.id ?: it.tripIds }
+        }
+    }
+    // 票价/频率/到站增强同理按声明门控;字段缺失再隐藏(§19「字段缺失即隐藏」)
+    val showFareInfo = Capability.FARE_INFO in state.caps
+    val showFrequency = Capability.FREQUENCY_INFO in state.caps
+    val showArrivalDetails = Capability.ARRIVAL_DETAILS in state.caps
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -184,8 +197,8 @@ private fun RouteDetailContent(
                 firstBus = direction.firstBus,
                 lastBus = direction.lastBus,
                 fare = direction.fare,
-                fareInfo = direction.fareInfo,
-                frequency = direction.frequency,
+                fareInfo = if (showFareInfo) direction.fareInfo else null,
+                frequency = if (showFrequency) direction.frequency else null,
                 onToggleDirection = {
                     detail.directions.firstOrNull { it.id != dir }?.let { onDirectionSelect(it.id) }
                 },
@@ -207,6 +220,7 @@ private fun RouteDetailContent(
                     favorite = state.favorite,
                     onToggleFavorite = onToggleFavorite,
                     onOpenStop = { selectedStop?.let { onStopClick(it.stopId, detail.route.id) } },
+                    showArrivalDetails = showArrivalDetails,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
             }

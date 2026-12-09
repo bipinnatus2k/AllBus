@@ -21,6 +21,7 @@
     <!-- Detour / stop change (TripModifications; hidden when absent) -->
     <string name="route_modification_title">Detour / stop change</string>
     <string name="route_modification_replacement">Serving %1$s</string>
+    <string name="route_modification_replacement_sep">, </string>
 
     <!-- Frequency headway (direction summary) -->
     <string name="route_frequency_minutes">Every %1$d min</string>

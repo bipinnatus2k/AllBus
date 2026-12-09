@@ -86,8 +86,12 @@ data class Notice(
     val imageAlt: String? = null,
     val ttsTitle: String? = null,
     val ttsBody: String? = null,
-    /** 空 scope = 全局公告(旧后端行为)。 */
-    val scope: NoticeScope = NoticeScope(),
+    /**
+     * 作用域选择器,**元素之间 OR**(GTFS-RT informed_entity 多实体语义:任一实体命中即相关)。
+     * 每个元素内部维度之间 AND(同一实体的多字段同时限定);元素为空 = 不限定(全命中)。
+     * 空列表 = 全局公告(旧后端行为)。
+     */
+    val scopes: List<NoticeScope> = emptyList(),
     val activePeriods: List<TimeRange> = emptyList(),
 )
 

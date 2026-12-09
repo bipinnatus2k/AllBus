@@ -40,7 +40,7 @@ fun Notice.displayFlags(): NoticeDisplayFlags = NoticeDisplayFlags(
     hasSeverity = severity != NoticeSeverity.UNKNOWN,
     hasCause = cause != NoticeCause.UNKNOWN,
     hasEffect = effect != NoticeEffect.UNKNOWN,
-    hasScope = !scope.isEmpty,
+    hasScope = scopes.any { !it.isEmpty },
     hasImage = !imageUrl.isNullOrBlank(),
     hasLink = !url.isNullOrBlank(),
     hasTts = !ttsTitle.isNullOrBlank() || !ttsBody.isNullOrBlank(),

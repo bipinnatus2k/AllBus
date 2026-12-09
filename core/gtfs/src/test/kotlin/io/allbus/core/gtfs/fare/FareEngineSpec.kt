@@ -66,14 +66,12 @@ class FareEngineSpec {
         assertEquals("CNY", info.currency)
         assertEquals(FarePaymentMethod.BEFORE_BOARDING, info.paymentMethod)
         assertEquals(0, info.transfers)
-        assertTrue(info.description!!.contains("不可换乘"))
 
         val r2 = engine.summaryForRoute(RouteId("R2"))!!
         assertEquals(2.0, r2.amount!!, 0.0001)
         assertEquals(FarePaymentMethod.ON_BOARD, r2.paymentMethod)
         assertEquals(1, r2.transfers)
         assertEquals(90, r2.transferDurationMinutes) // 5400s 向上取整到分钟
-        assertTrue(r2.description!!.contains("90 分钟"))
 
         // 无规则命中的线路 → null
         assertNull(engine.summaryForRoute(RouteId("R9")))
@@ -233,7 +231,9 @@ class FareEngineSpec {
         )!!
         assertEquals(2.0, quote.amount!!, 0.0001)
         assertEquals(1, quote.transferCount)
-        assertTrue(quote.description!!.contains("免费"))
+        // 结构化换乘信息:免费换乘(count=1,free=true)
+        assertEquals(1, quote.transferInfo!!.count)
+        assertEquals(true, quote.transferInfo!!.free)
         // 免费换乘没有额外产品(只保留首腿产品)
         assertEquals(listOf("P1"), quote.products.map { it.id })
     }
@@ -299,6 +299,43 @@ class FareEngineSpec {
         )!!
         assertEquals(5.0, quote.amount!!, 0.0001)
         assertNull(quote.transferCount)
+    }
+
+    /**
+     * 审查修复(P5):三腿链两段 type=2 规则按**逐对购买**累计 AB + BC,
+     * 第二次换乘不再把首对已覆盖的 B 段重复计费(旧实现 total += AB 未扣 B 段)。
+     * 全程票 ALL=4.0 覆盖两腿:期望 4.0 + 4.0 = 8.0(旧实现 = 首腿2 + BC4 + AB4 = 10)。
+     */
+    @Test
+    fun `v2 type2多腿链_逐对购买累计_不重复计已覆盖段`() {
+        val tables = transferTables(
+            listOf(
+                FareTransferRuleRow("G1", "G2", 1, null, null, 2, "ALL"),
+                FareTransferRuleRow("G2", "G1", 2, null, null, 2, "ALL"),
+            ),
+        )
+        val quote = FareEngine(tables).quoteForLegs(
+            listOf(
+                FareLeg(RouteId("R1"), s1, s2),
+                FareLeg(RouteId("R2"), s2, s3),
+                FareLeg(RouteId("R1"), s3, s1),
+            ),
+            at = null,
+        )!!
+        assertEquals(4.0 + 4.0, quote.amount!!, 0.0001)
+        assertEquals(2, quote.transferCount)
+        assertTrue(quote.transferInfo!!.coversWholeJourney == true)
+    }
+
+    /** 单腿 quote 经 v1 transfers 声明结构化换乘信息(applied=false:未实际换乘)。 */
+    @Test
+    fun `v1 报价携带结构化换乘信息_未实际换乘`() {
+        val quote = FareEngine(attrsAndRules()).quote(
+            FareQuery(fromStopId = s1, toStopId = s2, routeId = RouteId("R1")),
+        )!!
+        // R1 命中最便宜 CHEAP(transfers=0) → 不可换乘
+        assertEquals(0, quote.transferInfo!!.count)
+        assertEquals(false, quote.transferInfo!!.applied)
     }
 
     @Test

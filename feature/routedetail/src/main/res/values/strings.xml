@@ -21,6 +21,7 @@
     <!-- 临时改道/站点调整(TripModifications;无数据整块隐藏) -->
     <string name="route_modification_title">临时改道/站点调整</string>
     <string name="route_modification_replacement">调整停靠 %1$s</string>
+    <string name="route_modification_replacement_sep">、</string>
 
     <!-- 频率制发车间隔(方向级摘要) -->
     <string name="route_frequency_minutes">每 %1$d 分钟一班</string>

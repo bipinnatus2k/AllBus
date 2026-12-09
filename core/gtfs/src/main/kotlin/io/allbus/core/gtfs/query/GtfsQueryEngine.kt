@@ -210,39 +210,66 @@ class GtfsQueryEngine(
 
     // ── TripModifications:feed 原始记录 → 领域改道(按所选静态行程的线路/方向过滤) ──
 
+    /**
+     * 一条 feed 实体的过滤投影:选中行程解析到静态索引后,与目标线路/方向匹配的部分。
+     * [tripIds] 非空 = 命中(空 = 该实体与本线路/方向无关,应整体跳过)。
+     */
+    private class ResolvedEntity(
+        val tripIds: List<String>,
+        val sampleTripIdx: Int?,
+        val routeId: RouteId?,
+        val directionId: DirectionId?,
+        val directionStops: List<StopOnRoute>,
+    )
+
+    /** 同一 feed 实体 → 按行程解析出线路/方向/站序上下文;[routeFilter] 为 null = 不过滤线路。 */
+    private fun resolveEntity(
+        entity: RtTripModifications,
+        routeFilter: RouteId?,
+        matchDirection: ((RouteId, DirectionId) -> Boolean)?,
+    ): ResolvedEntity? {
+        val resolved = resolveSelectedTrips(entity)
+            .filter { (_, tripIdx) ->
+                val rec = index.trips[tripIdx]
+                val routeMatches = routeFilter == null ||
+                    index.dict[index.routes[rec.routeIdx].idRef] == routeFilter.raw
+                val dirMatches = matchDirection?.let {
+                    rec.directionIdx >= 0 &&
+                        it(
+                            RouteId(index.dict[index.routes[rec.routeIdx].idRef]),
+                            DirectionId(index.directionLabel(rec.routeIdx, rec.directionIdx)),
+                        )
+                } ?: true
+                routeMatches && dirMatches
+            }
+        if (routeFilter != null && resolved.isEmpty()) return null
+        val sampleTripIdx = resolved.firstOrNull()?.second
+        val rec = sampleTripIdx?.let { index.trips[it] }
+        val routeId = rec?.let { index.routeSummary(it.routeIdx).id }
+        val directionId = rec?.takeIf { it.directionIdx >= 0 }?.let {
+            DirectionId(index.directionLabel(it.routeIdx, it.directionIdx))
+        }
+        val directionStops = if (routeId != null && directionId != null) {
+            index.routeDetail(routeId)?.direction(directionId)?.stops.orEmpty()
+        } else {
+            emptyList()
+        }
+        return ResolvedEntity(resolved.map { it.first }, sampleTripIdx, routeId, directionId, directionStops)
+    }
+
     private fun mapTripModificationsForDirection(
         snap: GtfsRtSnapshot,
         routeId: RouteId,
         directionId: DirectionId,
     ): List<TripModification> {
         if (snap.tripModifications.isEmpty()) return emptyList()
-        val directionStops = index.routeDetail(routeId)?.direction(directionId)?.stops.orEmpty()
         val alerts = snap.alerts.associateBy { it.id }
         val out = ArrayList<TripModification>()
         for (entity in snap.tripModifications) {
-            val matchingTrips = resolveSelectedTrips(entity)
-                .filter { (_, tripIdx) ->
-                    val rec = index.trips[tripIdx]
-                    rec.directionIdx >= 0 &&
-                        index.dict[index.routes[rec.routeIdx].idRef] == routeId.raw &&
-                        index.directionLabel(rec.routeIdx, rec.directionIdx) == directionId.raw
-                }
-            if (matchingTrips.isEmpty()) continue
-            val tripIds = matchingTrips.map { it.first }
-            val sampleTripIdx = matchingTrips.first().second
+            val resolved = resolveEntity(entity, routeId) { _, d -> d == directionId } ?: continue
+            if (resolved.tripIds.isEmpty()) continue
             for (m in entity.modifications) {
-                out.add(
-                    buildDomainModification(
-                        m = m,
-                        alerts = alerts,
-                        fallbackAlertId = entity.modifications.firstNotNullOfOrNull { it.serviceAlertId },
-                        tripIds = tripIds,
-                        routeId = routeId,
-                        directionId = directionId,
-                        directionStops = directionStops,
-                        sampleTripIdx = sampleTripIdx,
-                    ),
-                )
+                out.add(buildDomainModification(m, alerts, resolved.tripIds, resolved, routeId, directionId))
             }
         }
         return out
@@ -258,46 +285,16 @@ class GtfsQueryEngine(
         val alerts = snap.alerts.associateBy { it.id }
         val out = ArrayList<TripModification>()
         for (entity in snap.tripModifications) {
-            val allResolved = resolveSelectedTrips(entity)
-            val resolved = if (filterRouteId == null) {
-                allResolved
-            } else {
-                allResolved.filter { (_, tripIdx) ->
-                    val rec = index.trips[tripIdx]
-                    index.dict[index.routes[rec.routeIdx].idRef] == filterRouteId.raw
-                }
-            }
-            if (filterRouteId != null && resolved.isEmpty()) continue
+            val resolved = resolveEntity(entity, filterRouteId, matchDirection = null) ?: continue
             for (m in entity.modifications) {
                 val replaced = listOfNotNull(
-                    selectorStopId(m.startStopSelector, resolved.firstOrNull()?.second),
-                    selectorStopId(m.endStopSelector, resolved.firstOrNull()?.second),
+                    selectorStopId(m.startStopSelector, resolved.sampleTripIdx),
+                    selectorStopId(m.endStopSelector, resolved.sampleTripIdx),
                 ).distinct()
                 val affectsStop = replaced.any { it == stopId } ||
                     m.replacementStops.any { it.stopId == stopId.raw }
                 if (!affectsStop) continue
-                val rec = resolved.firstOrNull()?.let { index.trips[it.second] }
-                val routeId = rec?.let { index.routeSummary(it.routeIdx).id }
-                val directionId = rec?.takeIf { it.directionIdx >= 0 }?.let {
-                    DirectionId(index.directionLabel(it.routeIdx, it.directionIdx))
-                }
-                val directionStops = if (routeId != null && directionId != null) {
-                    index.routeDetail(routeId)?.direction(directionId)?.stops.orEmpty()
-                } else {
-                    emptyList()
-                }
-                out.add(
-                    buildDomainModification(
-                        m = m,
-                        alerts = alerts,
-                        fallbackAlertId = entity.modifications.firstNotNullOfOrNull { it.serviceAlertId },
-                        tripIds = resolved.map { it.first },
-                        routeId = routeId,
-                        directionId = directionId,
-                        directionStops = directionStops,
-                        sampleTripIdx = resolved.firstOrNull()?.second,
-                    ),
-                )
+                out.add(buildDomainModification(m, alerts, resolved.tripIds, resolved, resolved.routeId, resolved.directionId))
             }
         }
         return out
@@ -310,27 +307,25 @@ class GtfsQueryEngine(
             .mapNotNull { id -> index.tripIdxByRawId[id]?.let { id to it } }
             .toList()
 
-    @Suppress("LongParameterList") // 改道投影的上下文全部来自同一 feed 实体,拆对象反而增加噪音
+    /** 改道与告警按 Modification.service_alert_id 逐条关联(GTFS-RT 无实体级关联字段)。 */
     private fun buildDomainModification(
         m: RtModification,
         alerts: Map<String, RtAlert>,
-        fallbackAlertId: String?,
         tripIds: List<String>,
+        resolved: ResolvedEntity,
         routeId: RouteId?,
         directionId: DirectionId?,
-        directionStops: List<StopOnRoute>,
-        sampleTripIdx: Int?,
     ): TripModification {
-        val alert = (m.serviceAlertId ?: fallbackAlertId)?.let(alerts::get)
+        val alert = m.serviceAlertId?.let(alerts::get)
         val replaced = listOfNotNull(
-            selectorStopId(m.startStopSelector, sampleTripIdx),
-            selectorStopId(m.endStopSelector, sampleTripIdx),
+            selectorStopId(m.startStopSelector, resolved.sampleTripIdx),
+            selectorStopId(m.endStopSelector, resolved.sampleTripIdx),
         ).distinct()
         val replacements = m.replacementStops.mapIndexedNotNull { seq, rs ->
-            replacementStopAt(rs, seq, directionStops)
+            replacementStopAt(rs, seq, resolved.directionStops)
         }
         return TripModification(
-            id = m.serviceAlertId ?: tripIds.firstOrNull(),
+            id = m.serviceAlertId ?: "trip:${tripIds.firstOrNull()}", // 无告警关联时用行程 id 做稳定键
             routeId = routeId,
             directionId = directionId,
             tripIds = tripIds,
@@ -754,7 +749,7 @@ class GtfsQueryEngine(
                 imageAlt = cleanAlertText(imageAlt),
                 ttsTitle = cleanAlertText(ttsHeader),
                 ttsBody = cleanAlertText(ttsDescription),
-                scope = scopeOf(informedEntities),
+                scopes = scopeOf(informedEntities),
                 activePeriods = periods.map {
                     TimeRange(
                         start = it.startMs?.let(Instant::ofEpochMilli),
@@ -765,28 +760,23 @@ class GtfsQueryEngine(
         }
 
         /**
-         * EntitySelector 多值展开为 NoticeScope 的维度集合(同维度 OR)。
-         * 注意:GTFS-RT 多个 informed_entity 之间是 OR,而 NoticeScope 是跨维度 AND;
-         * 这里做并集展开,与既有模型能力保持一致(单实体公告完全精确)。
+         * 每个 informed_entity 独立成一个 NoticeScope(GTFS-RT 多实体之间是 OR:
+         * 任一实体命中即相关);元素内部维度之间 AND(同一实体的多字段同时限定)。
+         * 空 scope 元素 = 不限定(全命中,与 GTFS-RT 空实体语义一致)。
          */
-        private fun scopeOf(entities: List<RtEntitySelector>): NoticeScope {
-            if (entities.isEmpty()) return NoticeScope()
-            val agencyIds = LinkedHashSet<String>()
-            val routeIds = LinkedHashSet<RouteId>()
-            val routeTypes = LinkedHashSet<Int>()
-            val directionIds = LinkedHashSet<DirectionId>()
-            val tripIds = LinkedHashSet<String>()
-            val stopIds = LinkedHashSet<StopId>()
-            for (entity in entities) {
-                entity.agencyId?.takeIf { it.isNotBlank() }?.let(agencyIds::add)
-                (entity.routeId ?: entity.trip?.routeId)?.takeIf { it.isNotBlank() }?.let { routeIds.add(RouteId(it)) }
-                entity.routeTypeRaw?.let(routeTypes::add)
-                (entity.directionIdRaw ?: entity.trip?.directionId)?.let { directionIds.add(DirectionId(it.toString())) }
-                entity.trip?.tripId?.takeIf { it.isNotBlank() }?.let(tripIds::add)
-                entity.stopId?.takeIf { it.isNotBlank() }?.let { stopIds.add(StopId(it)) }
+        private fun scopeOf(entities: List<RtEntitySelector>): List<NoticeScope> =
+            entities.map { entity ->
+                NoticeScope(
+                    agencyIds = listOfNotNull(entity.agencyId?.takeIf { it.isNotBlank() }).toSet(),
+                    routeIds = listOfNotNull((entity.routeId ?: entity.trip?.routeId)?.takeIf { it.isNotBlank() })
+                        .mapTo(HashSet()) { RouteId(it) },
+                    routeTypes = listOfNotNull(entity.routeTypeRaw).toSet(),
+                    directionIds = listOfNotNull(entity.directionIdRaw ?: entity.trip?.directionId)
+                        .mapTo(HashSet()) { DirectionId(it.toString()) },
+                    tripIds = listOfNotNull(entity.trip?.tripId?.takeIf { it.isNotBlank() }).toSet(),
+                    stopIds = listOfNotNull(entity.stopId?.takeIf { it.isNotBlank() }).mapTo(HashSet()) { StopId(it) },
+                )
             }
-            return NoticeScope(agencyIds, routeIds, routeTypes, directionIds, tripIds, stopIds)
-        }
 
         private fun severityOf(raw: Int?): NoticeSeverity = when (raw) {
             2 -> NoticeSeverity.INFO

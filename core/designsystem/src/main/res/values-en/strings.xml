@@ -103,6 +103,9 @@
     <string name="notice_scope_direction">Direction %1$s</string>
     <string name="notice_scope_trip">Trip %1$s</string>
     <string name="notice_scope_stop">Stop %1$s</string>
+    <string name="notice_scope_values_sep">/</string>
+    <string name="notice_scope_dims_sep"> · </string>
+    <string name="notice_scope_or"> or </string>
 
     <string name="notice_banner_title">Service alerts</string>
 </resources>

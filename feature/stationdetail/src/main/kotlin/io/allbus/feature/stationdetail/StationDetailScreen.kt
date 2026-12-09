@@ -20,6 +20,7 @@ import io.allbus.core.component.layout.AppScaffold
 import io.allbus.core.designsystem.semantic.ArrivalCard
 import io.allbus.core.designsystem.semantic.RealtimeStateView
 import io.allbus.core.designsystem.semantic.ScopedNoticeBanner
+import io.allbus.core.model.Capability
 import io.allbus.core.model.Realtime
 import io.allbus.core.model.StopSummary
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -137,7 +138,7 @@ fun StationDetailScreen(
                             }
                         }
                         if (state.scopedNotices.isNotEmpty()) {
-                            item(key = "notice/banner") {
+                            item(key = "notice/banner", contentType = "notice-banner") {
                                 ScopedNoticeBanner(
                                     notices = state.scopedNotices,
                                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -153,7 +154,12 @@ fun StationDetailScreen(
                                 },
                                 contentType = { "arrival" },
                             ) { arrival ->
-                                ArrivalCard(arrival = arrival, routeLabel = routeArrivals.route.name)
+                                ArrivalCard(
+                                    arrival = arrival,
+                                    routeLabel = routeArrivals.route.name,
+                                    // §19:到站增强 chips 只在后端声明 ARRIVAL_DETAILS 后展示
+                                    showDetails = Capability.ARRIVAL_DETAILS in state.caps,
+                                )
                             }
                         }
                     }

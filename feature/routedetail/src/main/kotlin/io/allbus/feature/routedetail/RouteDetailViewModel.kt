@@ -9,6 +9,7 @@ import io.allbus.core.data.SiteId
 import io.allbus.core.data.SiteResolution
 import io.allbus.core.data.StopRef
 import io.allbus.core.data.TransitClient
+import io.allbus.core.data.launchScopedNotices
 import io.allbus.core.data.routeFavoriteKey
 import io.allbus.core.data.toResolution
 import io.allbus.core.designsystem.semantic.scopedNotices
@@ -24,6 +25,7 @@ import io.allbus.core.model.RouteRealtime
 import io.allbus.core.model.StopArrivals
 import io.allbus.core.model.StopId
 import io.allbus.core.model.TransitOutcome
+import io.allbus.core.model.TripModification
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -45,10 +47,14 @@ data class RouteDetailUiState(
     val realtime: Realtime<RouteRealtime> = Realtime.Loading,
     val favorite: Boolean = false,
     val selectedStopId: StopId? = null,
-/** 首末站票价试算;null = 后端无 FARE_QUOTE 或未命中。 */
+    /** 首末站票价试算;null = 后端无 FARE_QUOTE 或未命中。 */
     val fareQuote: FareQuote? = null,
+    /** route_detail 自带的静态改道(仅实现 route_detail 的后端);并入横幅展示。 */
+    val staticModifications: List<TripModification> = emptyList(),
     /** 命中当前线路/方向的场景化公告(作用域公告;全局公告留在公告屏)。 */
     val scopedNotices: List<Notice> = emptyList(),
+    /** 本屏后端已声明能力(§19:增强区块门控——票价/频率/改道/到站增强只在声明后展示)。 */
+    val caps: Set<Capability> = emptySet(),
 )
 
 /**
@@ -72,6 +78,7 @@ class RouteDetailViewModel(
     private val selectedStop = MutableStateFlow<StopId?>(null)
     private val fareQuote = MutableStateFlow<FareQuote?>(null)
     private val notices = MutableStateFlow<List<Notice>>(emptyList())
+    private val caps = MutableStateFlow<Set<Capability>>(emptySet())
 
     private var detailJob: Job? = null
     private var fareQuoteJob: Job? = null
@@ -116,7 +123,15 @@ class RouteDetailViewModel(
         favorite,
         fareQuote,
     ) { d, dir, rt, fav, quote ->
-        RouteDetailUiState(detail = d, directionId = dir, realtime = rt, favorite = fav, fareQuote = quote)
+        // route_detail 携带的静态改道并入实时改道(仅实现 route_detail 的自定义后端只有这一路)
+        RouteDetailUiState(
+            detail = d,
+            directionId = dir,
+            realtime = rt,
+            favorite = fav,
+            fareQuote = quote,
+            staticModifications = d?.getOrNull()?.modifications.orEmpty(),
+        )
     }
         .combine(notices) { s, allNotices ->
             val route = (s.detail as? TransitOutcome.Ok)?.value?.route
@@ -131,16 +146,24 @@ class RouteDetailViewModel(
             )
         }
         .combine(selectedStop) { s, sel -> s.copy(selectedStopId = sel) }
+        .combine(caps) { s, declared -> s.copy(caps = declared) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RouteDetailUiState())
 
     init {
         loadDetail()
         loadNotices()
+        loadCaps()
+    }
+
+    /** 增强区块门控基线(§19):读一次已声明能力,随会话内能力变化重读。 */
+    private fun loadCaps() {
+        viewModelScope.launch { caps.value = transit.capabilities(site) }
     }
 
     /** 详情加载失败后的手动重试;取消上一次在途请求,避免重复写状态。 */
     fun reloadDetail() {
         loadDetail()
+        loadCaps() // GTFS 派生能力在摄入后才并入 manifest,重试时可能已变化
     }
 
     private fun loadDetail() {
@@ -185,16 +208,7 @@ class RouteDetailViewModel(
      * 取 50 条覆盖首屏;UI 再用 NoticeScope.matches 按线路/方向过滤。
      */
     private fun loadNotices() {
-        viewModelScope.launch {
-            // 自定义后端未声明 NOTICE_SCOPES → 不展示场景化区块(老 NOTICES 仍走公告屏)
-            if (!transit.supports(Capability.NOTICE_SCOPES, site)) return@launch
-            val outcome = site?.let { transit.notices(it, cursor = 0, pageSize = 50) }
-                ?: transit.notices(cursor = 0, pageSize = 50)
-            when (outcome) {
-                is TransitOutcome.Ok -> notices.value = outcome.value.items
-                is TransitOutcome.Err -> Unit
-            }
-        }
+        viewModelScope.launchScopedNotices(transit, site) { notices.value = it }
     }
 
     /**

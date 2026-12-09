@@ -8,14 +8,13 @@ import io.allbus.core.model.FarePaymentMethod
 import io.allbus.core.model.FareProduct
 import io.allbus.core.model.FareQuery
 import io.allbus.core.model.FareQuote
+import io.allbus.core.model.FareTransferInfo
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.StopId
-import java.math.BigDecimal
-import java.math.RoundingMode
+import io.allbus.core.model.formatFareAmount
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
-import kotlin.math.abs
 import kotlin.math.ceil
 
 /** 报价用的单腿(同一线路上的起终点);FareQuery 对应单腿,多腿仅供引擎内部/测试。 */
@@ -84,15 +83,21 @@ class FareEngine(
             amountText = info.amountText,
             currency = info.currency,
             transferCount = info.transfers,
-            description = info.description,
+            // v1 transfers 语义 = 免费换乘次数;本次单腿试算未实际经过换乘
+            transferInfo = info.transfers?.let {
+                FareTransferInfo(count = it, free = true, windowMinutes = info.transferDurationMinutes)
+            },
         )
     }
 
     /**
      * 多腿报价:按 [fareTransferType] 处理换乘成本。
      *
-     * 官方 A→B→C 语义:type 0 = A+AB / S+BC;type 1 = A+AB+B / S+BC+C;
-     * type 2 = AB / S+BC。无法同时确定换乘时刻时(只有 [at] 为行程起点),
+     * 官方语义(每个连续 leg 对独立应用 transfer 规则):
+     * type 0 = 首腿产品 A + 换乘产品 AB;type 1 = A + AB + B(双腿产品都计);
+     * type 2 = 只计换乘产品 AB(该产品覆盖两腿)。
+     * 多腿链(A→B→C,两段 type 2 规则)按**逐对购买**累计:AB + BC(两产品并集恰覆盖全程)。
+     * 无法同时确定换乘时刻时(只有 [at] 为行程起点),
      * duration_limit 只做「非正数即失效」判定;正数限额视为可通过(见实施报告)。
      */
     @Suppress("CyclomaticComplexMethod") // 多腿 × 换乘类型 × 通配匹配的集中判定
@@ -139,6 +144,7 @@ class FareEngine(
                     if (cur.amount == null) amountKnown = false
                     cur.product?.let { products.add(it.toDomain()) }
                 }
+                // 逐对购买语义:首对 = 换乘产品替代首腿产品;后续对 = 新产品叠加(并集覆盖)
                 2 -> total = if (i == 1) transferAmount else total + transferAmount
                 else -> total += transferAmount
             }
@@ -148,17 +154,23 @@ class FareEngine(
             lastDurationLimit = transfer.durationLimitSeconds
         }
 
-        val description = when {
-            appliedTransfers > 0 -> transferDescription(appliedTransfers, lastTransferFree, lastTransferType, lastDurationLimit)
-            else -> availableTransferSummary(resolved.first().rule.legGroupId)
-        }
         return FareQuote(
             amount = if (amountKnown) total else null,
-            amountText = if (amountKnown) formatAmount(total) else null,
+            amountText = if (amountKnown) formatFareAmount(total) else null,
             currency = products.firstNotNullOfOrNull { it.currency },
             products = products.distinctBy { listOf(it.id, it.riderCategoryId, it.mediaId) },
             transferCount = if (appliedTransfers > 0) appliedTransfers else null,
-            description = description,
+            transferInfo = if (appliedTransfers > 0) {
+                FareTransferInfo(
+                    count = appliedTransfers,
+                    free = lastTransferFree,
+                    coversWholeJourney = lastTransferType?.takeIf { it == 2 }?.let { true },
+                    windowMinutes = lastDurationLimit?.takeIf { it > 0 }?.let { ceil(it / 60.0).toInt() },
+                    applied = true,
+                )
+            } else {
+                availableTransferInfo(resolved.first().rule.legGroupId)
+            },
         )
     }
 
@@ -178,31 +190,20 @@ class FareEngine(
         return if (!hasRules) tables.v1Attributes.mapTo(HashSet()) { it.fareId } else explicit
     }
 
-    private fun FareAttribute.toFareInfo(): FareInfo {
-        val minutes = transferDurationSeconds?.let { ceil(it / 60.0).toInt().coerceAtLeast(1) }
-        val description = buildString {
-            when {
-                transfers == null -> append("不限次换乘")
-                transfers == 0 -> append("不可换乘")
-                transfers == 1 -> append("可免费换乘 1 次")
-                else -> append("可免费换乘 $transfers 次")
-            }
-            if (minutes != null) append(" · $minutes 分钟内有效")
-        }
-        return FareInfo(
+    private fun FareAttribute.toFareInfo(): FareInfo =
+        FareInfo(
             amount = price,
             amountText = priceText,
             currency = currency,
-            description = description,
+            // 换乘语义全部走结构化字段(transfers/transferDurationMinutes),文案由 UI 拼接
             paymentMethod = when (paymentMethod) {
                 0 -> FarePaymentMethod.ON_BOARD
                 1 -> FarePaymentMethod.BEFORE_BOARDING
                 else -> null
             },
             transfers = transfers,
-            transferDurationMinutes = minutes,
+            transferDurationMinutes = transferDurationSeconds?.let { ceil(it / 60.0).toInt().coerceAtLeast(1) },
         )
-    }
 
     // ── v2 匹配 ──
 
@@ -331,25 +332,8 @@ class FareEngine(
         riderCategoryId = riderCategoryId,
     )
 
-    private fun transferDescription(
-        count: Int,
-        free: Boolean?,
-        type: Int?,
-        durationLimitSeconds: Int?,
-    ): String = buildString {
-        append("换乘 $count 次")
-        when (type) {
-            1 -> append(" · 加收换乘产品")
-            2 -> append(" · 换乘产品覆盖全程")
-            else -> append(if (free == true) " · 免费" else " · 加收换乘产品")
-        }
-        if (durationLimitSeconds != null && durationLimitSeconds > 0) {
-            append(" · 限 ${ceil(durationLimitSeconds / 60.0).toInt()} 分钟")
-        }
-    }
-
-    /** 单腿报价的「可用换乘规则」摘要(UI 票价详情用)。无匹配规则 → null。 */
-    private fun availableTransferSummary(legGroup: String?): String? {
+    /** 未发生换乘时,单腿报价可声明的「可用换乘规则」结构化摘要;无匹配规则 → null。 */
+    private fun availableTransferInfo(legGroup: String?): FareTransferInfo? {
         val rules = tables.transferRules.filter {
             (it.fromLegGroupId.isNullOrBlank() || it.fromLegGroupId == legGroup) &&
                 (it.toLegGroupId.isNullOrBlank() || it.toLegGroupId == legGroup)
@@ -357,24 +341,19 @@ class FareEngine(
         if (rules.isEmpty()) return null
         val free = rules.any { it.fareProductId == null || tables.products.firstOrNull { p -> p.id == it.fareProductId }?.amount == 0.0 }
         val maxCount = rules.mapNotNull { it.transferCount?.takeIf { c -> c >= 0 } }.maxOrNull()
-        val minutes = rules.mapNotNull { it.durationLimitSeconds?.takeIf { s -> s > 0 } }.maxOrNull()
-            ?.let { ceil(it / 60.0).toInt() }
-        return buildString {
-            append("换乘优惠")
-            if (maxCount != null) append(" · 最多 $maxCount 次")
-            append(if (free) " · 免费" else " · 见产品价格")
-            if (minutes != null) append(" · $minutes 分钟内")
-        }
+            ?: return FareTransferInfo(count = 0, free = free)
+        return FareTransferInfo(
+            count = maxCount,
+            free = free,
+            coversWholeJourney = rules.any { it.fareTransferType == 2 },
+            windowMinutes = rules.mapNotNull { it.durationLimitSeconds?.takeIf { s -> s > 0 } }.maxOrNull()
+                ?.let { ceil(it / 60.0).toInt() },
+        )
     }
 
     companion object {
-        /** 金额展示:两位小数(ISO 4217 常见精度);-0.00 归一为 0.00。 */
-        fun formatAmount(value: Double): String =
-            if (abs(value) < 0.000_001) {
-                "0.00"
-            } else {
-                BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP).toPlainString()
-            }
+        /** 金额展示:两位小数(ISO 4217 常见精度);-0.00 归一为 0.00。见 [formatFareAmount]。 */
+        fun formatAmount(value: Double): String = formatFareAmount(value)
 
         /** 旧 UI 的 fare 字符串(如 "2.00 CNY");无金额/币种 → null。 */
         fun legacyFareText(amountText: String?, amount: Double?, currency: String?): String? {

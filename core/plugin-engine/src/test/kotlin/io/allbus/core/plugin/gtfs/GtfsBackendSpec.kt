@@ -3,6 +3,7 @@ package io.allbus.core.plugin.gtfs
 import io.allbus.core.backend.BackendId
 import io.allbus.core.backend.BackendManifest
 import io.allbus.core.backend.BackendPreparation
+import io.allbus.core.backend.BackendState
 import io.allbus.core.backend.EngineKind
 import io.allbus.core.backend.NativeBackendFactory
 import io.allbus.core.backend.PreparationReporter
@@ -160,6 +161,33 @@ class GtfsBackendSpec {
         // rtFeedBytes 只有 trip_update,无 vehicle_position → 线路实时 Ok 空(合并 feed 里 VP 缺)
         assertTrue(backend.routeRealtime(RouteId("R1"), DirectionId("0")).getOrNull()?.vehicles?.isEmpty() == true)
         assertEquals(0, backend.notices(0, 20).getOrNull()!!.items.size) // 无 alert 实体 → Ok 空页
+
+        scope.cancel()
+        (backend as AutoCloseable).close()
+    }
+
+    /**
+     * 审查修复(S4):派生能力并入可见 manifest 也必须重过一次协商(manifest 即协商)——
+     * 协商后的 Active.manifest.capabilities 才是 TransitClient.supports/capabilities 读到的视图。
+     */
+    @Test
+    fun `派生能力并入后经协商写回_可见manifest与协商一致`() = runTest {
+        val fetcher = FakeFetcher().apply {
+            scripts["https://feed.example/gtfs.zip"] = { FeedResponse(200, null, null, SnapshotZip.miniBytes()) }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val factory = GtfsBackendFactory(fetcher, { tempDir() }, scope, MutableClock())
+        val backend = factory.create(manifest(gtfsJson), io.allbus.core.backend.ProviderConfig(), null).getOrNull()!!
+
+        val prep = awaitPrep(backend as PreparationReporter)
+        assertTrue("实际: $prep", prep is BackendPreparation.Ready)
+
+        // 派生能力已在 backend.manifest(协商视图)里,而非绕过协商只改内部 manifest
+        assertTrue(Capability.ROUTE_REALTIME in backend.manifest.capabilities)
+        // 协商态:重新 negotiate 得到的 Active manifest 应与 backend.manifest 一致
+        val renegotiated = io.allbus.core.backend.Negotiation.negotiate(backend.manifest)
+        assertTrue(renegotiated is BackendState.Active)
+        assertEquals(backend.manifest.capabilities, (renegotiated as BackendState.Active).manifest.capabilities)
 
         scope.cancel()
         (backend as AutoCloseable).close()

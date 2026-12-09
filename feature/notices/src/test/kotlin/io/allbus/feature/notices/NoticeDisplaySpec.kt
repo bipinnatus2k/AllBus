@@ -45,10 +45,12 @@ class NoticeDisplaySpec {
             imageAlt = "示意图",
             ttsTitle = "语音标题",
             ttsBody = "语音正文",
-            scope = NoticeScope(
-                routeIds = setOf(RouteId("1")),
-                stopIds = setOf(StopId("s1")),
-                directionIds = setOf(DirectionId("0")),
+            scopes = listOf(
+                NoticeScope(
+                    routeIds = setOf(RouteId("1")),
+                    stopIds = setOf(StopId("s1")),
+                    directionIds = setOf(DirectionId("0")),
+                ),
             ),
             activePeriods = listOf(TimeRange(Instant.parse("2026-11-10T00:00:00Z"), null)),
         ).displayFlags()

@@ -102,4 +102,99 @@ class GtfsStaticIndexSpec {
         // 车站也是独立坐标站点(S0 携带坐标)
         assertEquals(9, index.nearby(GeoPoint(31.20, 121.40), null).size)
     }
+
+    /** §19 P3:route_type/agency 解析进索引,公告 route_type/agency 实体可命中(此前恒 null)。 */
+    @Test
+    fun `routes与routeDetail携带routeType与agency`() {
+        val index = io.allbus.core.gtfs.ingest.GtfsIngestor().ingest(
+            io.allbus.core.gtfs.ingest.SnapshotZip.mini(),
+        ).getOrNull()!!
+        val r1 = index.routes(null).single { it.id.raw == "R1" }
+        assertEquals(3, r1.routeTypeCode)
+        assertEquals(io.allbus.core.model.RouteMode.BUS, r1.mode)
+        assertEquals("DAX", r1.agencyId)
+        assertEquals("示例公交", r1.agencyName)
+        val r2 = index.routes(null).single { it.id.raw == "R2" }
+        assertEquals(0, r2.routeTypeCode)
+        assertEquals(io.allbus.core.model.RouteMode.TRAM, r2.mode)
+
+        val detail = index.routeDetail(io.allbus.core.model.RouteId("R1"))!!
+        assertEquals(3, detail.route.routeTypeCode)
+        assertEquals("示例公交", detail.route.agencyName)
+    }
+
+    /** 多机构 feed:routes.agency_id 逐线路解析机构名;未知 agency_id 回退首行名称。 */
+    @Test
+    fun `agency多机构_按线路agency_id解析名称`() {
+        val index = io.allbus.core.gtfs.ingest.GtfsIngestor().ingest(
+            io.allbus.core.gtfs.ingest.SnapshotZip.mini(
+                overrides = mapOf(
+                    "agency.txt" to """
+                        agency_id,agency_name,agency_timezone,agency_url
+                        DAX,东岸公交,Asia/Shanghai,https://example.org
+                        WST,西港公交,Asia/Shanghai,https://example.org/wst
+                    """.trimIndent() + "\n",
+                    "routes.txt" to """
+                        route_id,agency_id,route_short_name,route_long_name,route_type
+                        R1,DAX,1,示例快线,3
+                        R2,WST,2,示例电车,0
+                    """.trimIndent() + "\n",
+                ),
+            ),
+        ).getOrNull()!!
+        val byId = index.routes(null).associateBy { it.id.raw }
+        assertEquals("东岸公交", byId.getValue("R1").agencyName)
+        assertEquals("西港公交", byId.getValue("R2").agencyName)
+    }
+
+    /**
+     * §19 P1:频率班次 end_time 约束**首站发车实例**(start + k·headway < end),
+     * 本站时刻 = 首站发车 + 站内偏移。首站窗口 10:00–10:30、headway 10 分钟、
+     * S3 站内偏移 20 分钟(T5 模板 09:30→09:40 到 S1… 简化为直接以 stop_times 偏移为准):
+     * 10:20/10:30 出发的两班在 S3 为 10:40/10:50,均晚于首站窗口 → 必须仍能出现(此前被错判为越窗)。
+     */
+    @Test
+    fun `频率班次_end_time约束首站发车_下游站叠加偏移`() = kotlinx.coroutines.test.runTest {
+        val index = io.allbus.core.gtfs.ingest.GtfsIngestor().ingest(
+            io.allbus.core.gtfs.ingest.SnapshotZip.mini(
+                overrides = mapOf(
+                    "stop_times.txt" to """
+                        trip_id,arrival_time,departure_time,stop_id,stop_sequence
+                        T5,09:30:00,09:30:00,S1,0
+                        T5,09:50:00,09:50:00,S3,1
+                    """.trimIndent() + "\n",
+                    "trips.txt" to """
+                        trip_id,route_id,direction_id,trip_headsign,service_id
+                        T5,R2,,火车站,WKDY
+                    """.trimIndent() + "\n",
+                ),
+                extra = mapOf(
+                    "frequencies.txt" to """
+                        trip_id,start_time,end_time,headway_secs,exact_times
+                        T5,10:00:00,10:25:00,900,0
+                    """.trimIndent() + "\n",
+                ),
+            ),
+        ).getOrNull()!!
+        // 查询时刻 10:00+08 = 07-02 02:00Z;首站发车实例 10:00/10:15(<10:25),S3 到达 10:20/10:35
+        val queryEngine = io.allbus.core.gtfs.query.GtfsQueryEngine(
+            index,
+            { _ -> null },
+            object : java.time.Clock() {
+                override fun getZone(): java.time.ZoneId = java.time.ZoneOffset.UTC
+                override fun withZone(zone: java.time.ZoneId): java.time.Clock = this
+                override fun instant(): java.time.Instant = java.time.Instant.parse("2026-07-02T02:00:00Z")
+            },
+        )
+        val sa = queryEngine.stopArrivals(StopId("S3"), io.allbus.core.model.RouteId("R2"), limit = 5)
+            .getOrNull()!!
+        val times = sa.routes.single().arrivals.map { (it.eta as io.allbus.core.model.Eta.Scheduled).time }
+        assertEquals(
+            listOf(
+                java.time.Instant.parse("2026-07-02T02:20:00Z"),
+                java.time.Instant.parse("2026-07-02T02:35:00Z"),
+            ),
+            times,
+        )
+    }
 }

@@ -366,13 +366,13 @@ class RouteDetailViewModelSpec {
                             title = "1路绕行",
                             body = "施工",
                             severity = NoticeSeverity.SEVERE,
-                            scope = NoticeScope(routeIds = setOf(RouteId("1"))),
+                            scopes = listOf(NoticeScope(routeIds = setOf(RouteId("1")))),
                         ),
                         Notice(
                             id = "other-route",
                             title = "2路公告",
                             body = "",
-                            scope = NoticeScope(routeIds = setOf(RouteId("2"))),
+                            scopes = listOf(NoticeScope(routeIds = setOf(RouteId("2")))),
                         ),
                         Notice(id = "global", title = "全局公告", body = ""),
                     ),
@@ -390,6 +390,59 @@ class RouteDetailViewModelSpec {
                 val loaded = awaitUntil { it.detail is TransitOutcome.Ok<*> && it.scopedNotices.isNotEmpty() }
                 assertEquals(listOf("match"), loaded.scopedNotices.map { it.id })
                 assertTrue(fake.noticesCalls >= 1)
+                cancelAndIgnoreRemainingEvents()
+            }
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
+
+    /** 审查修复(P3):route_type 型公告经 RouteSummary.routeTypeCode 命中(此前恒 null 漏公告)。 */
+    @Test
+    fun `scoped notices 按线路routeType命中`() = runTest(dispatcher) {
+        val fake = FakeBackend(
+            fakeManifest(
+                capabilities = setOf(
+                    Capability.ROUTE_DETAIL,
+                    Capability.ROUTE_REALTIME,
+                    Capability.NOTICES,
+                    Capability.NOTICE_SCOPES,
+                ),
+            ),
+        )
+        fake.detailHandler = { TransitOutcome.Ok(detail()) }
+        fake.realtimeHandler = { routeId, directionId -> TransitOutcome.Ok(realtime(routeId, directionId)) }
+        fake.noticesHandler = { _, _ ->
+            TransitOutcome.Ok(
+                Page(
+                    listOf(
+                        Notice(
+                            id = "bus-type",
+                            title = "公交系统公告",
+                            body = "影响全部公交线路",
+                            scopes = listOf(NoticeScope(routeTypes = setOf(3))),
+                        ),
+                        Notice(
+                            id = "subway-type",
+                            title = "地铁公告",
+                            body = "",
+                            scopes = listOf(NoticeScope(routeTypes = setOf(1))),
+                        ),
+                    ),
+                ),
+            )
+        }
+        val vm = RouteDetailViewModel(
+            transit = client(fake),
+            history = HistoryRepository(FakeSearchHistoryDao(), FakeBrowseHistoryDao()),
+            favorites = FavoriteRepository(FakeFavoriteDao()),
+            routeId = RouteId("1"),
+        )
+        try {
+            vm.state.test {
+                val loaded = awaitUntil { it.detail is TransitOutcome.Ok<*> && it.scopedNotices.isNotEmpty() }
+                // detail fixture 的线路 routeTypeCode=3(BUS):公交型命中,地铁型不命中
+                assertEquals(listOf("bus-type"), loaded.scopedNotices.map { it.id })
                 cancelAndIgnoreRemainingEvents()
             }
         } finally {
@@ -475,7 +528,7 @@ class RouteDetailViewModelSpec {
     }
 
     private fun detail(): RouteDetail = RouteDetail(
-        route = RouteSummary(RouteId("1"), "1路"),
+        route = RouteSummary(RouteId("1"), "1路", routeTypeCode = 3),
         directions = listOf(
             RouteDirection(
                 id = DirectionId("0"),

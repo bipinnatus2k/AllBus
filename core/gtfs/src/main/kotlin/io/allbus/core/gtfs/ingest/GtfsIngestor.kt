@@ -124,9 +124,6 @@ class GtfsIngestor(private val limits: IngestLimits = IngestLimits()) {
 
     private fun Table.int(row: List<String>, name: String): Int? = cell(row, name)?.toIntOrNull()
 
-    private fun Table.long(row: List<String>, name: String): Int? =
-        cell(row, name)?.toLongOrNull()?.takeIf { it in Int.MIN_VALUE..Int.MAX_VALUE }?.toInt()
-
     /**
      * GTFS Fares v1/v2 全表解析(文件级缺失 = 空;行级非法字段 = null/跳过)。
      * 任何表都不参与线路/站点索引构建,只在摄入尾部挂到索引上供 FareEngine 查询。
@@ -321,12 +318,19 @@ class GtfsIngestor(private val limits: IngestLimits = IngestLimits()) {
         // ── agency / feed_info ──
         var agencyName: String? = null
         var timezone = ZoneId.of("UTC")
+        // agency_id → 名称(多机构 feed:routes.agency_id 逐线路解析进 RouteRec)
+        val agencyNamesById = HashMap<String, String>()
         parseTable(zip, files, "agency.txt")?.let { t ->
+            val idC = t.col("agency_id")
             val nameC = t.col("agency_name")
             val tzC = t.col("agency_timezone")
-            t.rows.firstOrNull()?.let { r ->
-                agencyName = r.getOrNull(nameC)
-                r.getOrNull(tzC)?.let { tz ->
+            t.rows.forEach { r ->
+                val name = r.getOrNull(nameC)?.takeIf { it.isNotBlank() }
+                if (name != null) {
+                    agencyName ?: run { agencyName = name }
+                    r.getOrNull(idC)?.takeIf { it.isNotBlank() }?.let { agencyNamesById[it] = name }
+                }
+                r.getOrNull(tzC)?.takeIf { it.isNotBlank() }?.let { tz ->
                     runCatching { ZoneId.of(tz) }.getOrNull()?.let { timezone = it }
                 }
             }
@@ -343,7 +347,6 @@ class GtfsIngestor(private val limits: IngestLimits = IngestLimits()) {
         val routesTable = parseTable(zip, files, "routes.txt") ?: fail("routes.txt 缺失")
         val routes = ArrayList<RouteRec>()
         val routeIdxByIdRef = HashMap<Int, Int>()
-        val routeTypeByIdx = HashMap<Int, Int>()
         routesTable.rows.forEach { r ->
             val id = r.getOrNull(routesTable.col("route_id")) ?: return@forEach
             val type = r.getOrNull(routesTable.col("route_type"))?.toIntOrNull() ?: return@forEach
@@ -353,6 +356,7 @@ class GtfsIngestor(private val limits: IngestLimits = IngestLimits()) {
             val shortName = r.getOrNull(routesTable.col("route_short_name"))?.takeIf { it.isNotBlank() }
             val longName = r.getOrNull(routesTable.col("route_long_name"))?.takeIf { it.isNotBlank() }
             val name = shortName ?: longName ?: id
+            val agencyId = r.getOrNull(routesTable.col("agency_id"))?.takeIf { it.isNotBlank() }
             val idx = routes.size
             routes.add(
                 RouteRec(
@@ -360,11 +364,13 @@ class GtfsIngestor(private val limits: IngestLimits = IngestLimits()) {
                     name = name,
                     longName = longName,
                     searchKey = "${id.lowercase()} ${name.lowercase()} ${longName?.lowercase() ?: ""}".trim(),
+                    routeTypeCode = type,
+                    agencyId = agencyId,
+                    agencyName = agencyId?.let(agencyNamesById::get) ?: agencyName,
                     fareInfo = routeFareEngine.summaryForRoute(io.allbus.core.model.RouteId(id)),
                 ),
             )
             routeIdxByIdRef[idRef] = idx
-            routeTypeByIdx[idx] = type
         }
 
         // ── stops(location_type 0..4 全收;层级/站台/无障碍字段解析) ──

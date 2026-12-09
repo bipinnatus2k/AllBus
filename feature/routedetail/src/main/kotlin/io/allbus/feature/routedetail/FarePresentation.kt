@@ -4,9 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import io.allbus.core.model.FareInfo
 import io.allbus.core.model.FarePaymentMethod
-import java.math.BigDecimal
-import java.math.RoundingMode
-import kotlin.math.abs
+import io.allbus.core.model.formatFareAmount
 
 /**
  * 结构化票价的展示投影(GTFS Fares v1/v2 → 文案)。
@@ -16,18 +14,13 @@ internal object FarePresentation {
 
     /** 金额 + 币种,如 "2.00 CNY";金额/币种都缺 → null。 */
     fun amountLabel(amountText: String?, amount: Double?, currency: String?): String? {
-        val text = amountText?.trim()?.takeIf { it.isNotEmpty() } ?: amount?.let(::formatAmount) ?: return null
+        val text = amountText?.trim()?.takeIf { it.isNotEmpty() } ?: amount?.let(::formatFareAmount) ?: return null
         return if (currency.isNullOrBlank()) text else "$text ${currency.trim()}"
     }
 
     fun amountLabel(info: FareInfo): String? = amountLabel(info.amountText, info.amount, info.currency)
 
-    fun formatAmount(value: Double): String =
-        if (abs(value) < 0.000_001) {
-            "0.00"
-        } else {
-            BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP).toPlainString()
-        }
+    fun formatAmount(value: Double): String = formatFareAmount(value)
 
     fun riderCategoryText(category: String?): String? =
         category?.trim()?.takeIf { it.isNotEmpty() }

@@ -30,7 +30,6 @@ import io.allbus.core.model.FarePaymentMethod
 import io.allbus.core.model.FrequencyInfo
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
-import kotlin.math.ceil
 import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiIconButton
@@ -154,12 +153,7 @@ fun RouteMetaBar(
 /** 方向级 headway 文案:单一值「每 N 分钟一班」,区间「N–M 分钟一班」;缺省/非法 → null。 */
 @Composable
 private fun frequencyHeadwayText(info: FrequencyInfo?): String? {
-    if (info == null) return null
-    val single = info.headwaySeconds?.takeIf { it > 0 }
-    val minSeconds = info.headwayMinSeconds?.takeIf { it > 0 } ?: single ?: return null
-    val maxSeconds = info.headwayMaxSeconds?.takeIf { it > 0 } ?: single ?: return null
-    val minMinutes = ceil(minSeconds / 60.0).toInt().coerceAtLeast(1)
-    val maxMinutes = ceil(maxSeconds / 60.0).toInt().coerceAtLeast(1)
+    val (minMinutes, maxMinutes) = info?.headwayMinuteRange() ?: return null
     return if (minMinutes == maxMinutes) {
         stringResource(R.string.route_frequency_minutes, minMinutes)
     } else {

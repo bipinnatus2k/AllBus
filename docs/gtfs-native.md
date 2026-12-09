@@ -592,11 +592,12 @@ allbus.gtfsAuth({
 **UI**：
 - 到站卡/车辆卡按字段可选显示：置信区间、车牌、无障碍、拥挤百分比、路况、多车厢、站台、headsign、短名、延误、频率 headway；空字段不占布局。
 - 线路详情：结构化票价摘要/明细、频率 pill、临时改道横幅；站点详情：车站/站台/出入口/楼层/路径区块；公告屏与线路/站点详情：严重度/原因/影响/作用域/图片/链接/TTS。
-- 所有增强区块都遵循「字段缺失即隐藏」，旧 feed 与未声明能力的自定义后端视觉不变。
+- 所有增强区块都遵循「字段缺失即隐藏」，且按后端已声明能力门控（7 个新 Capability：宿主只展示声明过的区块；GTFS 后端按 feed 内容派生）。
+- 作用域公告语义 = GTFS-RT 原生：每个 informed_entity 独立成一个 `NoticeScope`，实体之间 OR（任一命中即相关）、实体内部维度 AND；`Notice.scope` 单数 wire 字段保留兼容（视为唯一实体）。
+- 公告取数按显式站点（线路/站点详情各自的 site），不再跨后端串数据；改道横幅合并 `route_detail` 静态改道与 `route_realtime` 实时改道（按 id/行程去重）。
 
 **已知边界**（记录而非隐藏）：
-- Fares v2 未实现无 `rule_priority` 时的「排除已列 network/area」语义、`duration_limit_type` 的真实时间评估、`fare_leg_join_rules` 的 effective leg 合并；v1 的 zone 约束不参与线路级摘要。
-- TripModifications 的 `start_times/service_dates` 未参与实例级过滤，`propagated_modification_delay`/`shape_id` 未映射，替换区段只取首末 selector 的 stop_id，未展开中间站。
-- `frequencies.txt` 的 `exact_times` 忽略（按 headway 语义）；方向 headway 摘要是全天 min/max，不区分时段；RT TripUpdate 预测无法从 `start_time` 还原 headway，`Arrival.frequency` 主要来自时刻表回退。
+- Fares v2 未实现无 `rule_priority` 时的「排除已列 network/area」语义、`duration_limit_type` 的真实时间评估、`fare_leg_join_rules` 的 effective leg 合并；v1 的 zone 约束不参与线路级摘要。多腿链 type=2 规则按「逐对购买」累计（换乘产品逐对覆盖,不重复计已覆盖段）；换乘文案为结构化 `FareTransferInfo`（文案由 UI 拼资源,核心层不产用户可见文字）。
+- TripModifications 的 `start_times/service_dates` 未参与实例级过滤，`propagated_modification_delay`/`shape_id` 未映射，替换区段只取首末 selector 的 stop_id，未展开中间站。改道与告警按 `Modification.service_alert_id` 逐条关联；无 id 的改道以 `trip:<trip_id>` 为稳定键且不挂告警文案。
+- `frequencies.txt` 的 `exact_times` 忽略（按 headway 语义）；`end_time` 约束**首站发车实例**（`start + k·headway < end`），本站到达叠加站内偏移；方向 headway 摘要是全天 min/max，不区分时段；RT TripUpdate 预测无法从 `start_time` 还原 headway，`Arrival.frequency` 主要来自时刻表回退。
 - 就近/搜索未按 parent_station 去重站台；`stop_access/stop_timezone` 已解析入快照但未进领域模型。
-- 自定义后端只有 `route_realtime` 推导出的到站不会携带 `modifications`；作用域公告目前按主站点加载（非主站点的线路/站点详情仍需站点级公告 API）。

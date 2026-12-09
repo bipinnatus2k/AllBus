@@ -95,7 +95,8 @@ internal fun DetourBanner(modifications: List<TripModification>, modifier: Modif
                 Text(
                     text = stringResource(
                         R.string.route_modification_replacement,
-                        spec.replacementStopNames.joinToString("、"),
+                        spec.replacementStopNames
+                            .joinToString(stringResource(R.string.route_modification_replacement_sep)),
                     ),
                     style = MochiTheme.textStyles.bodySmall,
                     color = scheme.onSecondaryContainer,

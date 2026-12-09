@@ -191,6 +191,18 @@ class SnapshotRoundTripSpec {
         }
     }
 
+    /** v5:RouteRec 的 route_type/agency 字段随快照保真(公告 route_type/agency 作用域命中依赖它)。 */
+    @Test
+    fun `roundtrip_线路routeType与agency保真`() {
+        val a = ingest()
+        val b = roundtrip(a)
+        assertEquals(a.routes(null), b.routes(null))
+        val r1 = b.routes(null).single { it.id.raw == "R1" }
+        assertEquals(3, r1.routeTypeCode)
+        assertEquals("DAX", r1.agencyId)
+        assertEquals("示例公交", r1.agencyName)
+    }
+
     @Test
     fun `magic不符_拒收`() {
         val bytes = "NOPE".toByteArray() + ByteArray(64)

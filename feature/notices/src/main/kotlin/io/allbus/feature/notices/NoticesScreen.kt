@@ -160,7 +160,7 @@ fun NoticeCard(
     val uriHandler = LocalUriHandler.current
     val openUrl: (String) -> Unit = onOpenUrl ?: { url -> runCatching { uriHandler.openUri(url) } }
     val flags = remember(notice) { notice.displayFlags() }
-    val scopeText = noticeScopeSummary(notice.scope)
+    val scopeText = noticeScopeSummary(notice.scopes)
     val activeText = if (flags.hasActivePeriods) noticeActivePeriodText(notice.activePeriods) else null
 
     Box(
@@ -372,7 +372,7 @@ private fun noticeActivePeriodText(periods: List<TimeRange>): String {
             else -> stringResource(R.string.notice_active_ongoing)
         }
     }
-    return parts.joinToString("；")
+    return parts.joinToString(stringResource(R.string.notice_active_joined))
 }
 
 // region Preview
@@ -423,10 +423,12 @@ private fun previewRichNotice(): Notice = Notice(
     imageAlt = "绕行示意图",
     ttsTitle = "1路绕行通知",
     ttsBody = "因中山路道路施工，1路自 11 月 20 日起临时改经人民大道，请乘客留意站牌变化。",
-    scope = NoticeScope(
-        routeIds = setOf(RouteId("1")),
-        stopIds = setOf(StopId("人民广场")),
-        directionIds = setOf(DirectionId("0")),
+    scopes = listOf(
+        NoticeScope(
+            routeIds = setOf(RouteId("1")),
+            stopIds = setOf(StopId("人民广场")),
+            directionIds = setOf(DirectionId("0")),
+        ),
     ),
     activePeriods = listOf(
         TimeRange(
