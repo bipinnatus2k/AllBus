@@ -138,8 +138,10 @@ GET /v1/notices?page=0
   - `effect`: `no_service|reduced_service|significant_delays|detour|additional_service|modified_service|other|stop_moved|no_effect|accessibility_issue`
   - `url` / `imageUrl` / `imageAlt` / `ttsTitle` / `ttsBody`
   - `scope`: `{ "agencyIds": [], "routeIds": [], "routeTypes": [], "directionIds": [], "tripIds": [], "stopIds": [] }`；空对象/缺省 = 全局公告
+  - `scopes`: 同形状对象数组（additive，2026-12-10 起；与单数 `scope` 双字段并存）。**多实体 OR 语义**（对齐 GTFS-RT informed_entity）：任一元素命中即整条公告相关，元素内部多维度 AND。与 `scope` 同时出现时 `scopes` 优先；全部元素为空对象或缺省 = 全局公告（作用域公告只进公告屏，不进线路/站点详情横幅）。
   - `activePeriods`: `[{ "start": "ISO-8601", "end": "ISO-8601" }]`
 - 无法识别的枚举值回退 `unknown`，不得导致解码失败。
+- `trip_modifications` 改道实体（additive）：无 `serviceAlertId` 的改道以 `trip:<trip_id>` 为稳定 `id`（标题/描述为空，不挂告警文案）。
 
 ### 2.7 新增能力（插件协议）
 

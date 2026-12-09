@@ -88,8 +88,9 @@ data class Notice(
     val ttsBody: String? = null,
     /**
      * 作用域选择器,**元素之间 OR**(GTFS-RT informed_entity 多实体语义:任一实体命中即相关)。
-     * 每个元素内部维度之间 AND(同一实体的多字段同时限定);元素为空 = 不限定(全命中)。
-     * 空列表 = 全局公告(旧后端行为)。
+     * 每个元素内部维度之间 AND(同一实体的多字段同时限定)。
+     * 空元素 = 不命中(解码端丢弃空实体:wire `scope:{}` 与全空 EntitySelector 均归一为空列表)。
+     * 空列表 = 全局公告(旧后端行为,走公告屏)。
      */
     val scopes: List<NoticeScope> = emptyList(),
     val activePeriods: List<TimeRange> = emptyList(),

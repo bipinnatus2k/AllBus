@@ -324,14 +324,15 @@ class GtfsIngestor(private val limits: IngestLimits = IngestLimits()) {
             val idC = t.col("agency_id")
             val nameC = t.col("agency_name")
             val tzC = t.col("agency_timezone")
+            // 首行优先:agency_name 与 timezone 都取首个有效值(与 firstOrNull 时代语义一致)
             t.rows.forEach { r ->
                 val name = r.getOrNull(nameC)?.takeIf { it.isNotBlank() }
                 if (name != null) {
-                    agencyName ?: run { agencyName = name }
-                    r.getOrNull(idC)?.takeIf { it.isNotBlank() }?.let { agencyNamesById[it] = name }
+                    if (agencyName == null) agencyName = name
+                    r.getOrNull(idC)?.takeIf { it.isNotBlank() }?.let { agencyNamesById.putIfAbsent(it, name) }
                 }
                 r.getOrNull(tzC)?.takeIf { it.isNotBlank() }?.let { tz ->
-                    runCatching { ZoneId.of(tz) }.getOrNull()?.let { timezone = it }
+                    runCatching { ZoneId.of(tz) }.getOrNull()?.let { if (timezone == ZoneId.of("UTC")) timezone = it }
                 }
             }
         }

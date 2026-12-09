@@ -90,10 +90,7 @@ class TransitClient(
     suspend fun supports(cap: Capability): Boolean = supports(cap, null)
 
     /** 指定站点/城市的能力声明(显式引用详情页用);null = 主站点。 */
-    suspend fun supports(cap: Capability, site: SiteId?): Boolean = onWork {
-        val backend = if (site == null) resolvePrimarySite()?.backend else registry.backendFor(site)
-        backend != null && cap in backend.manifest.capabilities
-    }
+    suspend fun supports(cap: Capability, site: SiteId?): Boolean = cap in capabilities(site)
 
     /**
      * 指定站点/城市的全部已声明能力(增强区块统一按集合门控:§19「manifest 声明后宿主才展示」);

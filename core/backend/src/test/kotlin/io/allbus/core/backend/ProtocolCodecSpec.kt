@@ -303,6 +303,49 @@ class ProtocolCodecSpec {
         assertTrue(notice.activePeriods.isEmpty())
     }
 
+    /** 审查修复:显式空 scope 对象(scope:{} / scopes:[{}])= 全局公告,解码期丢弃,不进线路/站点横幅。 */
+    @Test
+    fun `notices_空scope对象_归一为全局公告`() {
+        val data = buildJsonObject {
+            put(
+                "items",
+                buildJsonArray {
+                    add(
+                        buildJsonObject {
+                            put("id", "n-3")
+                            put("title", "显式空 scope")
+                            put("body", "b")
+                            put("scope", buildJsonObject { })
+                        },
+                    )
+                    add(
+                        buildJsonObject {
+                            put("id", "n-4")
+                            put("title", "空元素混命中实体")
+                            put("body", "b")
+                            put(
+                                "scopes",
+                                buildJsonArray {
+                                    add(buildJsonObject { })
+                                    add(
+                                        buildJsonObject {
+                                            put("routeIds", buildJsonArray { add(JsonPrimitive("r-1")) })
+                                        },
+                                    )
+                                },
+                            )
+                        },
+                    )
+                },
+            )
+            put("hasMore", false)
+        }
+        val items = codec.notices(envelope(data = data), pluginId, cursor = 0).getOrNull()!!.items
+        assertTrue(items[0].scopes.isEmpty()) // scope:{} → 全局公告(走公告屏,不进横幅)
+        // 空元素丢弃,只留命中实体;若空元素被当「不限定」会改变该公告为全局
+        assertEquals(listOf(NoticeScope(routeIds = setOf(RouteId("r-1")))), items[1].scopes)
+    }
+
     @Test
     fun `notices_非法枚举_回退UNKNOWN而不是Parse`() {
         val data = buildJsonObject {

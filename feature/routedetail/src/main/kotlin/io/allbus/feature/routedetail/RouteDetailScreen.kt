@@ -181,7 +181,7 @@ private fun RouteDetailContent(
             emptyList()
         } else {
             (state.staticModifications + state.realtime.dataOrNull?.modifications.orEmpty())
-                .distinctBy { it.id ?: it.tripIds }
+                .distinctBy { it.id to it.tripIds }
         }
     }
     // 票价/频率/到站增强同理按声明门控;字段缺失再隐藏(§19「字段缺失即隐藏」)

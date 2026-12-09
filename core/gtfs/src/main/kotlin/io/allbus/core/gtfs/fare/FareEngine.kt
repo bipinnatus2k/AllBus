@@ -91,12 +91,20 @@ class FareEngine(
     }
 
     /**
-     * 多腿报价:按 [fareTransferType] 处理换乘成本。
+     * 多腿报价:按 [fareTransferType] 处理换乘成本(GTFS Fares v2 官方语义,reference.md §fare_transfer_rules)。
      *
-     * 官方语义(每个连续 leg 对独立应用 transfer 规则):
-     * type 0 = 首腿产品 A + 换乘产品 AB;type 1 = A + AB + B(双腿产品都计);
-     * type 2 = 只计换乘产品 AB(该产品覆盖两腿)。
-     * 多腿链(A→B→C,两段 type 2 规则)按**逐对购买**累计:AB + BC(两产品并集恰覆盖全程)。
+     * 单对换乘:0/缺省 = 首腿产品 + 换乘产品(A + AB);1 = A + AB + B;2 = 只计换乘产品(AB)。
+     * 多腿链(A→B→C,两次换乘)官方处理表:
+     *
+     * | type | Processing A→B | Processing B→C |
+     * |------|----------------|----------------|
+     * | 0    | A + AB         | S + BC         |
+     * | 1    | A + AB + B     | S + BC + C     |
+     * | 2    | AB             | S + BC         |
+     *
+     * S = 已处理的前段 leg 与 transfer 的总成本(运行总量;type 2 首对不收首腿产品,由换乘产品替代)。
+     * 实现即「运行总量 + 每对增量」:type 0/2 增量 = 换乘产品,type 1 增量 = 换乘产品 + 到腿产品;
+     * type 2 首对以换乘产品**替换**运行初值(首腿产品不计)。
      * 无法同时确定换乘时刻时(只有 [at] 为行程起点),
      * duration_limit 只做「非正数即失效」判定;正数限额视为可通过(见实施报告)。
      */
@@ -144,7 +152,7 @@ class FareEngine(
                     if (cur.amount == null) amountKnown = false
                     cur.product?.let { products.add(it.toDomain()) }
                 }
-                // 逐对购买语义:首对 = 换乘产品替代首腿产品;后续对 = 新产品叠加(并集覆盖)
+                // type 2 首对:换乘产品替代首腿产品(官方「Processing A→B = AB」,首腿不另收)
                 2 -> total = if (i == 1) transferAmount else total + transferAmount
                 else -> total += transferAmount
             }
@@ -164,7 +172,7 @@ class FareEngine(
                 FareTransferInfo(
                     count = appliedTransfers,
                     free = lastTransferFree,
-                    coversWholeJourney = lastTransferType?.takeIf { it == 2 }?.let { true },
+                    coversWholeJourney = lastTransferType?.let { it == 2 },
                     windowMinutes = lastDurationLimit?.takeIf { it > 0 }?.let { ceil(it / 60.0).toInt() },
                     applied = true,
                 )
@@ -352,13 +360,10 @@ class FareEngine(
     }
 
     companion object {
-        /** 金额展示:两位小数(ISO 4217 常见精度);-0.00 归一为 0.00。见 [formatFareAmount]。 */
-        fun formatAmount(value: Double): String = formatFareAmount(value)
-
         /** 旧 UI 的 fare 字符串(如 "2.00 CNY");无金额/币种 → null。 */
         fun legacyFareText(amountText: String?, amount: Double?, currency: String?): String? {
             val text = amountText?.takeIf { it.isNotBlank() }
-                ?: amount?.let(::formatAmount)
+                ?: amount?.let(::formatFareAmount)
                 ?: return null
             return if (currency.isNullOrBlank()) text else "$text $currency"
         }

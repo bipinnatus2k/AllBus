@@ -64,7 +64,7 @@ class StationDetailViewModel(
     /** 场景化公告:独立状态流,失败只让横幅消失。 */
     private val notices = MutableStateFlow<List<Notice>>(emptyList())
 
-    /** 增强区块门控基线(§19):已声明能力集,初始空 = 全部隐藏,加载后按声明展示。 */
+    /** 增强区块门控基线(§19):已声明能力集,初始空 = 全部隐藏;init 与每次 refresh 重读。 */
     private val caps = MutableStateFlow<Set<Capability>>(emptySet())
 
     init {
@@ -125,6 +125,8 @@ class StationDetailViewModel(
         viewModelScope.launch {
             // 工单 03:调用方不再拼 PollKey,站点解算在数据层
             transit.refreshStopArrivals(site.toResolution(), stopId, routeIdValue)
+            // GTFS 派生能力在摄入 Ready 后才并入 manifest,下拉刷新顺带重读(首启窗口补齐增强区块)
+            caps.value = transit.capabilities(site)
         }
     }
 

@@ -269,7 +269,7 @@ class GtfsQueryEngine(
             val resolved = resolveEntity(entity, routeId) { _, d -> d == directionId } ?: continue
             if (resolved.tripIds.isEmpty()) continue
             for (m in entity.modifications) {
-                out.add(buildDomainModification(m, alerts, resolved.tripIds, resolved, routeId, directionId))
+                out.add(buildDomainModification(m, alerts, resolved))
             }
         }
         return out
@@ -286,6 +286,8 @@ class GtfsQueryEngine(
         val out = ArrayList<TripModification>()
         for (entity in snap.tripModifications) {
             val resolved = resolveEntity(entity, filterRouteId, matchDirection = null) ?: continue
+            // 无任何可解析行程 → 改道无处安放(否则产出 "trip:null" 退化键)
+            if (resolved.tripIds.isEmpty()) continue
             for (m in entity.modifications) {
                 val replaced = listOfNotNull(
                     selectorStopId(m.startStopSelector, resolved.sampleTripIdx),
@@ -294,7 +296,7 @@ class GtfsQueryEngine(
                 val affectsStop = replaced.any { it == stopId } ||
                     m.replacementStops.any { it.stopId == stopId.raw }
                 if (!affectsStop) continue
-                out.add(buildDomainModification(m, alerts, resolved.tripIds, resolved, resolved.routeId, resolved.directionId))
+                out.add(buildDomainModification(m, alerts, resolved))
             }
         }
         return out
@@ -311,10 +313,7 @@ class GtfsQueryEngine(
     private fun buildDomainModification(
         m: RtModification,
         alerts: Map<String, RtAlert>,
-        tripIds: List<String>,
         resolved: ResolvedEntity,
-        routeId: RouteId?,
-        directionId: DirectionId?,
     ): TripModification {
         val alert = m.serviceAlertId?.let(alerts::get)
         val replaced = listOfNotNull(
@@ -325,10 +324,10 @@ class GtfsQueryEngine(
             replacementStopAt(rs, seq, resolved.directionStops)
         }
         return TripModification(
-            id = m.serviceAlertId ?: "trip:${tripIds.firstOrNull()}", // 无告警关联时用行程 id 做稳定键
-            routeId = routeId,
-            directionId = directionId,
-            tripIds = tripIds,
+            id = m.serviceAlertId ?: "trip:${resolved.tripIds.firstOrNull()}", // 无告警关联时用行程 id 做稳定键
+            routeId = resolved.routeId,
+            directionId = resolved.directionId,
+            tripIds = resolved.tripIds,
             title = cleanAlertText(alert?.title),
             description = cleanAlertText(alert?.body),
             replacedStopIds = replaced,
@@ -762,7 +761,8 @@ class GtfsQueryEngine(
         /**
          * 每个 informed_entity 独立成一个 NoticeScope(GTFS-RT 多实体之间是 OR:
          * 任一实体命中即相关);元素内部维度之间 AND(同一实体的多字段同时限定)。
-         * 空 scope 元素 = 不限定(全命中,与 GTFS-RT 空实体语义一致)。
+         * 全空 EntitySelector(无效/退化实体)解码期丢弃;全部实体无效 → scopes=[]
+         * = 全局公告(与无实体 alert 同义)。
          */
         private fun scopeOf(entities: List<RtEntitySelector>): List<NoticeScope> =
             entities.map { entity ->
@@ -776,7 +776,7 @@ class GtfsQueryEngine(
                     tripIds = listOfNotNull(entity.trip?.tripId?.takeIf { it.isNotBlank() }).toSet(),
                     stopIds = listOfNotNull(entity.stopId?.takeIf { it.isNotBlank() }).mapTo(HashSet()) { StopId(it) },
                 )
-            }
+            }.filterNot { it.isEmpty }
 
         private fun severityOf(raw: Int?): NoticeSeverity = when (raw) {
             2 -> NoticeSeverity.INFO

@@ -155,7 +155,7 @@ class RouteDetailViewModel(
         loadCaps()
     }
 
-    /** 增强区块门控基线(§19):读一次已声明能力,随会话内能力变化重读。 */
+    /** 增强区块门控基线(§19):init 与 reloadDetail 各读一次(无能力变化观察;GTFS 派生能力重试时补齐)。 */
     private fun loadCaps() {
         viewModelScope.launch { caps.value = transit.capabilities(site) }
     }
@@ -205,7 +205,7 @@ class RouteDetailViewModel(
 
     /**
      * 场景化公告:独立协程加载,失败静默(不阻塞详情/到站;无作用域公告时横幅整块隐藏)。
-     * 取 50 条覆盖首屏;UI 再用 NoticeScope.matches 按线路/方向过滤。
+     * 取数在 launchScopedNotices;过滤按线路/方向/机构/routeType 在 state combine 中完成。
      */
     private fun loadNotices() {
         viewModelScope.launchScopedNotices(transit, site) { notices.value = it }

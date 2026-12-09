@@ -123,6 +123,14 @@ class GtfsStaticIndexSpec {
         assertEquals("示例公交", detail.route.agencyName)
     }
 
+    /** GTFS 扩展 route_type:11=Trolleybus、12=Monorail(审查修复:12 原误并入 TROLLEYBUS)。 */
+    @Test
+    fun `routeModeOfCode_扩展route_type映射`() {
+        assertEquals(io.allbus.core.model.RouteMode.TROLLEYBUS, routeModeOfCode(11))
+        assertEquals(io.allbus.core.model.RouteMode.MONORAIL, routeModeOfCode(12))
+        assertNull(routeModeOfCode(13)) // 未知扩展值 → null(保留 routeTypeCode)
+    }
+
     /** 多机构 feed:routes.agency_id 逐线路解析机构名;未知 agency_id 回退首行名称。 */
     @Test
     fun `agency多机构_按线路agency_id解析名称`() {

@@ -302,12 +302,55 @@ class FareEngineSpec {
     }
 
     /**
-     * 审查修复(P5):三腿链两段 type=2 规则按**逐对购买**累计 AB + BC,
-     * 第二次换乘不再把首对已覆盖的 B 段重复计费(旧实现 total += AB 未扣 B 段)。
-     * 全程票 ALL=4.0 覆盖两腿:期望 4.0 + 4.0 = 8.0(旧实现 = 首腿2 + BC4 + AB4 = 10)。
+     * 官方三腿处理表(reference.md §fare_transfer_type):0 = pair1「A+AB」、pair2「S+BC」
+     * (S = 已处理的前段 leg 与 transfer 总成本;type 0 的到腿产品由换乘产品覆盖,不另收)。
+     * 用非零换乘产品 T1 钉公式:2.0+1.0 → S=3.0 → +1.0 = **4.0**
+     * (若错误地把到腿产品也计入 pair2 会得 7.0,字面双计 S 会得 6.0)。
      */
     @Test
-    fun `v2 type2多腿链_逐对购买累计_不重复计已覆盖段`() {
+    fun `v2 type0三腿_官方A加AB与S加BC`() {
+        val tables = transferTables(
+            listOf(
+                FareTransferRuleRow("G1", "G2", 1, null, null, 0, "T1"),
+                FareTransferRuleRow("G2", "G1", 2, null, null, 0, "T1"),
+            ),
+        )
+        val quote = FareEngine(tables).quoteForLegs(
+            listOf(
+                FareLeg(RouteId("R1"), s1, s2), // 腿 A = P1 = 2.0
+                FareLeg(RouteId("R2"), s2, s3), // 腿 B = P2 = 3.0(B 产品由 AB 覆盖)
+                FareLeg(RouteId("R1"), s3, s1), // 腿 C = P1 = 2.0(C 产品由 BC 覆盖)
+            ),
+            at = null,
+        )!!
+        // pair1 = A+AB = 2+1;pair2 = S+BC = 3+1
+        assertEquals(2.0 + 1.0 + 1.0, quote.amount!!, 0.0001)
+        assertEquals(2, quote.transferCount)
+    }
+
+    /** type 1 三腿:pair1「A+AB+B」、pair2「S+BC+C」→ 2+1+3 → S=6 → 6+1+2 = **9.0**。 */
+    @Test
+    fun `v2 type1三腿_官方A加AB加B与S加BC加C`() {
+        val tables = transferTables(
+            listOf(
+                FareTransferRuleRow("G1", "G2", 1, null, null, 1, "T1"),
+                FareTransferRuleRow("G2", "G1", 2, null, null, 1, "T1"),
+            ),
+        )
+        val quote = FareEngine(tables).quoteForLegs(
+            listOf(
+                FareLeg(RouteId("R1"), s1, s2), // A = 2.0
+                FareLeg(RouteId("R2"), s2, s3), // B = 3.0
+                FareLeg(RouteId("R1"), s3, s1), // C = 2.0
+            ),
+            at = null,
+        )!!
+        assertEquals(2.0 + 1.0 + 3.0 + 1.0 + 2.0, quote.amount!!, 0.0001)
+    }
+
+    /** type 2 三腿:pair1「AB」(首腿不收)、pair2「S+BC」→ 4.0 → 4.0+4.0 = **8.0**。 */
+    @Test
+    fun `v2 type2三腿_首对替代首腿_后续S加BC`() {
         val tables = transferTables(
             listOf(
                 FareTransferRuleRow("G1", "G2", 1, null, null, 2, "ALL"),

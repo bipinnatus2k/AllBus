@@ -17,8 +17,9 @@ fun Notice.matchesScopedLocation(
     routeType: Int? = null,
     activeAt: Instant? = null,
 ): Boolean {
-    // scopes 元素之间 OR(GTFS-RT informed_entity);空 scope 元素 = 不限定(全命中)
-    if (scopes.none { it.isEmpty || it.matches(agencyId, routeId, stopId, directionId, tripId, routeType) }) {
+    // scopes 元素之间 OR(GTFS-RT informed_entity);空 scope 元素 = 不命中
+    // (解码期已丢弃空实体:wire scope:{} 与全空 EntitySelector 均归一为全局公告 scopes=[])
+    if (scopes.none { it.matches(agencyId, routeId, stopId, directionId, tripId, routeType) }) {
         return false
     }
     if (activeAt != null && activePeriods.isNotEmpty()) {

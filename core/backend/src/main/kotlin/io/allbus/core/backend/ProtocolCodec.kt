@@ -687,8 +687,11 @@ private fun NoticeWire.toNotice() = Notice(
     imageAlt = imageAlt,
     ttsTitle = ttsTitle,
     ttsBody = ttsBody,
-    // 新 scopes 优先;旧单 scope 字段视为唯一实体(major 内 additive,双字段并存期)
-    scopes = (scopes.ifEmpty { listOfNotNull(scope) }).map { it.toScope() },
+    // 新 scopes 优先;旧单 scope 字段视为唯一实体(major 内 additive,双字段并存期)。
+    // 空 scope 对象 = 全局公告(transit-api-v1 §Notices),解码期丢弃空元素,不进作用域匹配。
+    scopes = (scopes.ifEmpty { listOfNotNull(scope) })
+        .map { it.toScope() }
+        .filterNot { it.isEmpty },
     activePeriods = activePeriods.map { it.toTimeRange() },
 )
 

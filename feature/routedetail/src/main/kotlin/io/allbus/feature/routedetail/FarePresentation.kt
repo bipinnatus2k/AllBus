@@ -20,8 +20,6 @@ internal object FarePresentation {
 
     fun amountLabel(info: FareInfo): String? = amountLabel(info.amountText, info.amount, info.currency)
 
-    fun formatAmount(value: Double): String = formatFareAmount(value)
-
     fun riderCategoryText(category: String?): String? =
         category?.trim()?.takeIf { it.isNotEmpty() }
 

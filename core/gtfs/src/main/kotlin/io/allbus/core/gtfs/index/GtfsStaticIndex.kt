@@ -476,14 +476,11 @@ class GtfsStaticIndex internal constructor(
             name = rec.name,
             longName = rec.longName,
             routeTypeCode = rec.routeTypeCode,
-            mode = rec.routeTypeCode?.let(::routeModeOf),
+            mode = rec.routeTypeCode?.let(::routeModeOfCode),
             agencyId = rec.agencyId,
             agencyName = rec.agencyName,
         )
     }
-
-    /** GTFS route_type → 领域模式(见文件尾 [routeModeOfCode])。 */
-    private fun routeModeOf(code: Int): RouteMode? = routeModeOfCode(code)
 
     /** 原始 stop_id → 静态 platform_code(站台变更时 RT assigned_stop_id 的展示解析);无则 null。 */
     internal fun stopPlatformCode(rawStopId: String): String? =
@@ -571,7 +568,8 @@ internal fun routeModeOfCode(code: Int): RouteMode? = when (code) {
     5 -> RouteMode.CABLE_TRAM
     6 -> RouteMode.AERIAL_LIFT
     7 -> RouteMode.FUNICULAR
-    11, 12 -> RouteMode.TROLLEYBUS
+    11 -> RouteMode.TROLLEYBUS
+    12 -> RouteMode.MONORAIL
     else -> null
 }
 
