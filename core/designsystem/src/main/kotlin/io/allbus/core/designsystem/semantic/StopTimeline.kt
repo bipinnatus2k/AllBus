@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,18 +28,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.allbus.core.designsystem.R
@@ -78,6 +84,9 @@ data class RoadSegment(
 /** 尺寸/字号常量,取值对齐原版 BusLineView 的密度换算并适度紧凑化。 */
 private object BusLineMetrics {
     val stationWidth = 36.dp
+
+    /** 少站均分视口时的站宽上限:超过即失去「线路图」形态(1–2 站线路不做整屏超宽)。 */
+    val maxStationWidth = 120.dp
     val busRowTopPadding = 6.dp
     val busRowHeight = 22.dp
     val busRowGap = 2.dp
@@ -98,6 +107,9 @@ private object BusLineMetrics {
     val nameFontSelected = 20.sp
     val nameFontMin = 9.sp
     val autoSizeStep = 1.sp
+
+    /** 西文旋转站名的最大纵向长度(超出缩字号,仍超长则省略)。 */
+    val latinNameMaxLength = 150.dp
     const val LUMINANCE_DARK_THRESHOLD = 0.5f
 
     /** 连线 Y 坐标 = 站圈槽位中心。 */
@@ -114,6 +126,7 @@ private object BusLineMetrics {
  * 选中态由调用方持有([selectedStopId],null 回退首站),组件保持无状态,
  * 便于后续在图上叠加选中站信息卡。
  */
+@Suppress("LongMethod") // 线路图装配:自适应站宽 + 连线层 + 站列 + 车辆/图钉/选中标记多个 overlay 在同一画布层级
 @Composable
 fun StopTimeline(
     direction: RouteDirection,
@@ -150,18 +163,6 @@ fun StopTimeline(
     val scroll = rememberScrollState()
     val density = LocalDensity.current
 
-    // 选中站自动滚动到可视区右侧(原版 onTapUp 的 startScroll 行为)。
-    // 视口宽度由 ScrollState 在 Layout 阶段写入,这里在协程里读快照值,
-    // 不在组合期读写 state(避免反向写入与每次尺寸变化的重组)。
-    LaunchedEffect(selected.stopId, direction.stops.size) {
-        val stationPx = with(density) { BusLineMetrics.stationWidth.toPx() }
-        val viewportPx = snapshotFlow { scroll.viewportSize }.first { it > 0 }
-        val maxScroll = scroll.maxValue
-        if (maxScroll <= 0) return@LaunchedEffect
-        val target = (selectedCenterPx(selected.seq, stationPx) - viewportPx + stationPx).roundToInt()
-        scroll.animateScrollTo(target.coerceIn(0, maxScroll))
-    }
-
     // 车辆列表/最近车只在实时快照或选中站变化时重算(rolling 尺寸/快照逐帧读也不再重复分拣)
     val vehicles = remember(realtimeViews) {
         realtimeViews.firstOrNull()?.buses.orEmpty().distinctBy { it.vehicleId }
@@ -176,54 +177,82 @@ fun StopTimeline(
             .testTag("route/timeline")
             .semantics { contentDescription = cdTimeline },
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(scroll),
-        ) {
+        // 站宽自适应视口:站点少时均分整屏(线路图不被挤在左边一小截),
+        // 站点多时回退最小站宽并横向滚动。必须在 horizontalScroll 外层读宽度,
+        // 滚动容器给子项的宽度约束是无限的。
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            // 外层已对 stops.isEmpty() 提前返回;站宽 clamp 在 [最小站宽, 最大站宽]:
+            // 少站均分视口撑满,但 1–2 站线路不做整屏超宽(读不出线路图形态);多站回退最小站宽滚动
+            val stationWidth = remember(maxWidth, direction.stops.size) {
+                val even = maxWidth / direction.stops.size.toFloat()
+                even.coerceIn(BusLineMetrics.stationWidth, BusLineMetrics.maxStationWidth)
+            }
+            val stationPx = with(density) { stationWidth.toPx() }
+
+            // 选中站自动滚动到可视区右侧(原版 onTapUp 的 startScroll 行为)。
+            // 视口宽度 = 本 BoxWithConstraints 的 maxWidth(滚动容器撑满父宽),Layout 阶段
+            // 经 ScrollState 写入;这里在协程里读快照值,不在组合期读写 state(避免反向写入与重组)。
+            LaunchedEffect(selected.stopId, direction.stops.size, stationWidth) {
+                val viewportPx = snapshotFlow { scroll.viewportSize }.first { it > 0 }
+                val maxScroll = scroll.maxValue
+                if (maxScroll <= 0) return@LaunchedEffect
+                val target = (selectedCenterPx(selected.seq, stationPx) - viewportPx + stationPx).roundToInt()
+                scroll.animateScrollTo(target.coerceIn(0, maxScroll))
+            }
+
             Box(
                 modifier = Modifier
-                    .width(BusLineMetrics.stationWidth * direction.stops.size)
-                    // 连线层直接画在内容 Box 背后:少一个 Canvas 节点,尺寸换算与 Stroke 只在
-                    // 尺寸/参数变化时重建,绘制期不再分配。
-                    .stopsLineLayer(
-                        stops = direction.stops,
-                        selectedSeq = selected.seq,
-                        trafficSegments = trafficSegments,
-                        colorPass = colorPass,
-                        colorUnreach = colorUnreach,
-                        colorStation = colorStation,
-                        accent = accent,
-                    ),
+                    .fillMaxWidth()
+                    .horizontalScroll(scroll),
             ) {
-                Row {
-                    direction.stops.forEach { stop ->
-                        StationColumn(
-                            stop = stop,
-                            number = stop.seq + 1,
-                            selected = stop.stopId == selected.stopId,
+                Box(
+                    modifier = Modifier
+                        .width(stationWidth * direction.stops.size)
+                        // 连线层直接画在内容 Box 背后:少一个 Canvas 节点,尺寸换算与 Stroke 只在
+                        // 尺寸/参数变化时重建,绘制期不再分配。
+                        .stopsLineLayer(
+                            stops = direction.stops,
+                            selectedSeq = selected.seq,
+                            trafficSegments = trafficSegments,
+                            colorPass = colorPass,
+                            colorUnreach = colorUnreach,
+                            colorStation = colorStation,
                             accent = accent,
-                            contentColor = MochiTheme.colorScheme.onSurface,
-                            mutedColor = MochiTheme.colorScheme.onSurfaceVariant,
-                            railway = stop.stopId in railwayStops,
-                            colorRailway = colorPass,
-                            onClick = { onStopClick(stop.stopId) },
-                        )
+                            stationWidth = stationWidth,
+                        ),
+                ) {
+                    Row {
+                        direction.stops.forEach { stop ->
+                            StationColumn(
+                                stop = stop,
+                                number = stop.seq + 1,
+                                selected = stop.stopId == selected.stopId,
+                                accent = accent,
+                                contentColor = MochiTheme.colorScheme.onSurface,
+                                mutedColor = MochiTheme.colorScheme.onSurfaceVariant,
+                                railway = stop.stopId in railwayStops,
+                                colorRailway = colorPass,
+                                width = stationWidth,
+                                onClick = { onStopClick(stop.stopId) },
+                            )
+                        }
                     }
+                    SelectedMarkerArrow(selectedSeq = selected.seq, stationWidth = stationWidth)
+                    VehicleOverlay(
+                        vehicles = vehicles,
+                        nearestVehicleId = nearestVehicleId,
+                        stopsCount = direction.stops.size,
+                        stationWidth = stationWidth,
+                        tint = colorPass,
+                    )
+                    LocationPinOverlay(
+                        vehicles = vehicles,
+                        selectedSeq = selected.seq,
+                        stopsCount = direction.stops.size,
+                        stationWidth = stationWidth,
+                        tint = colorPass,
+                    )
                 }
-                SelectedMarkerArrow(selectedSeq = selected.seq)
-                VehicleOverlay(
-                    vehicles = vehicles,
-                    nearestVehicleId = nearestVehicleId,
-                    stopsCount = direction.stops.size,
-                    tint = colorPass,
-                )
-                LocationPinOverlay(
-                    vehicles = vehicles,
-                    selectedSeq = selected.seq,
-                    stopsCount = direction.stops.size,
-                    tint = colorPass,
-                )
             }
         }
         // 车辆身份/拥挤度/路况:有数据才渲染(空数据零布局,不扰动原线路图)。
@@ -245,8 +274,9 @@ private fun Modifier.stopsLineLayer(
     colorUnreach: Color,
     colorStation: Color,
     accent: Color,
+    stationWidth: Dp,
 ): Modifier = drawWithCache {
-    val stationPx = BusLineMetrics.stationWidth.toPx()
+    val stationPx = stationWidth.toPx()
     val lineY = BusLineMetrics.lineY.toPx()
     val strokeWidth = BusLineMetrics.strokeWidth.toPx()
     val stationRadius = BusLineMetrics.stationRadius.toPx()
@@ -342,11 +372,12 @@ private fun StationColumn(
     mutedColor: Color,
     railway: Boolean,
     colorRailway: Color,
+    width: Dp,
     onClick: () -> Unit,
 ) {
     Column(
         modifier = Modifier
-            .width(BusLineMetrics.stationWidth)
+            .width(width)
             .clickable(onClick = onClick)
             .semantics { contentDescription = stop.name },
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -384,34 +415,87 @@ private fun StationColumn(
     }
 }
 
-/** 竖排站名:CJK 逐字、拉丁逐词,超长词自动缩字号适配站宽。 */
+/**
+ * 站名:CJK 逐字竖排(原版《车来了》样式);纯拉丁/西文名沿时间轴旋转 90° 单行排,
+ * 不再把每个词压进 36dp 站宽里缩到 9sp。混排(含 CJK)仍走逐字/逐词竖排。
+ */
 @Composable
 private fun VerticalName(name: String, selected: Boolean, color: Color) {
-    val chunks = remember(name) { verticalChunks(name) }
     val font = if (selected) BusLineMetrics.nameFontSelected else BusLineMetrics.nameFont
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(BusLineMetrics.nameLineGap),
-    ) {
-        chunks.forEach { chunk ->
-            BasicText(
-                text = chunk,
-                // 收紧行高,还原原版竖排文字近乎连续的节奏
-                style = TextStyle(fontSize = font, lineHeight = font * 1.1f, color = color),
-                maxLines = 1,
-                autoSize = TextAutoSize.StepBased(
-                    minFontSize = BusLineMetrics.nameFontMin,
-                    maxFontSize = font,
-                    stepSize = BusLineMetrics.autoSizeStep,
-                ),
-            )
+    if (isCjkText(name)) {
+        val chunks = remember(name) { verticalChunks(name) }
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(BusLineMetrics.nameLineGap),
+        ) {
+            chunks.forEach { chunk ->
+                BasicText(
+                    text = chunk,
+                    // 收紧行高,还原原版竖排文字近乎连续的节奏
+                    style = TextStyle(fontSize = font, lineHeight = font * 1.1f, color = color),
+                    maxLines = 1,
+                    autoSize = TextAutoSize.StepBased(
+                        minFontSize = BusLineMetrics.nameFontMin,
+                        maxFontSize = font,
+                        stepSize = BusLineMetrics.autoSizeStep,
+                    ),
+                )
+            }
         }
+    } else {
+        RotatedLatinName(name = name, font = font, color = color)
     }
 }
 
+/** 西文站名整体旋转 90°(自下而上),宽度只占一个行高,长词也保持正常字号。 */
+@Composable
+private fun RotatedLatinName(name: String, font: TextUnit, color: Color) {
+    BasicText(
+        text = name,
+        style = TextStyle(fontSize = font, lineHeight = font * 1.1f, color = color),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        autoSize = TextAutoSize.StepBased(
+            minFontSize = BusLineMetrics.nameFontMin,
+            maxFontSize = font,
+            stepSize = BusLineMetrics.autoSizeStep,
+        ),
+        modifier = Modifier
+            .rotatedVerticalText(BusLineMetrics.latinNameMaxLength)
+            .padding(vertical = 2.dp),
+    )
+}
+
+/**
+ * 把横向文本节点旋转 90° 变成竖排:[layout] 交换上报的宽高,再用 [placeWithLayer]
+ * 以左上角为原点顺时针旋转、向右平移一个行高,让文字自上而下落在窄列内
+ * (CJK 站名也是自上而下,西文起点与序号对齐)。
+ * 测量时给文本一个最大长度 [maxLength],超长站名由 [TextAutoSize] 缩字号兜底。
+ */
+private fun Modifier.rotatedVerticalText(maxLength: Dp): Modifier = this
+    .layout { measurable, _ ->
+        val maxLengthPx = maxLength.roundToPx()
+        val placeable = measurable.measure(
+            Constraints(
+                minWidth = 0,
+                maxWidth = maxLengthPx,
+                minHeight = 0,
+                maxHeight = Constraints.Infinity,
+            ),
+        )
+        layout(placeable.height, placeable.width) {
+            placeable.placeWithLayer(0, 0) {
+                rotationZ = 90f
+                transformOrigin = TransformOrigin(0f, 0f)
+                // 旋转后内容落在 x ∈ [-height, 0],右移一个行高铺满上报宽度
+                translationX = placeable.height.toFloat()
+            }
+        }
+    }
+
 /** 选中站标记内的白色导航箭头(原版 ic_current_bus_station)。 */
 @Composable
-private fun SelectedMarkerArrow(selectedSeq: Int) {
+private fun SelectedMarkerArrow(selectedSeq: Int, stationWidth: Dp) {
     MochiIonicon(
         name = "navigate",
         contentDescription = null,
@@ -419,7 +503,7 @@ private fun SelectedMarkerArrow(selectedSeq: Int) {
         size = BusLineMetrics.markerArrowSize,
         modifier = Modifier
             .offset {
-                val stationPx = BusLineMetrics.stationWidth.toPx()
+                val stationPx = stationWidth.toPx()
                 val lineY = BusLineMetrics.lineY.toPx()
                 val arrowPx = BusLineMetrics.markerArrowSize.toPx()
                 IntOffset(
@@ -436,6 +520,7 @@ private fun VehicleOverlay(
     vehicles: List<BusOnRoute>,
     nearestVehicleId: VehicleId?,
     stopsCount: Int,
+    stationWidth: Dp,
     tint: Color,
 ) {
     vehicles.filter { it.status != VehicleStatus.OFFLINE }.forEach { bus ->
@@ -449,7 +534,7 @@ private fun VehicleOverlay(
             size = busSize,
             modifier = Modifier
                 .offset {
-                    val stationPx = BusLineMetrics.stationWidth.toPx()
+                    val stationPx = stationWidth.toPx()
                     val contentPx = stationPx * stopsCount
                     val iconPx = busSize.toPx()
                     val bottomPx = (BusLineMetrics.busRowTopPadding + BusLineMetrics.busRowHeight).toPx()
@@ -465,12 +550,18 @@ private fun VehicleOverlay(
  * 有车正驶向/停靠选中站、且不与公交图标矩形重叠时才显示(原版 hit() 规则)。
  */
 @Composable
-private fun LocationPinOverlay(vehicles: List<BusOnRoute>, selectedSeq: Int, stopsCount: Int, tint: Color) {
+private fun LocationPinOverlay(
+    vehicles: List<BusOnRoute>,
+    selectedSeq: Int,
+    stopsCount: Int,
+    stationWidth: Dp,
+    tint: Color,
+) {
     val bus = vehicles
         .firstOrNull { it.atStopSeq == selectedSeq && it.status != VehicleStatus.OFFLINE }
         ?: return
     val overlaps = with(LocalDensity.current) {
-        val stationPx = BusLineMetrics.stationWidth.toPx()
+        val stationPx = stationWidth.toPx()
         val contentPx = stationPx * stopsCount
         val busCenter = busCenterPx(bus, stationPx, contentPx, BusLineMetrics.busIcon.toPx())
         val pinCenter = selectedCenterPx(selectedSeq, stationPx)
@@ -485,7 +576,7 @@ private fun LocationPinOverlay(vehicles: List<BusOnRoute>, selectedSeq: Int, sto
         size = BusLineMetrics.pinSize,
         modifier = Modifier
             .offset {
-                val stationPx = BusLineMetrics.stationWidth.toPx()
+                val stationPx = stationWidth.toPx()
                 val markerTopPx = BusLineMetrics.lineY.toPx() - BusLineMetrics.markerRadius.toPx()
                 val pinPx = BusLineMetrics.pinSize.toPx()
                 IntOffset(
@@ -510,6 +601,9 @@ private fun busCenterPx(bus: BusOnRoute, stationPx: Float, contentPx: Float, ico
     }
     return center.coerceIn(iconPx / 2f, (contentPx - iconPx / 2f).coerceAtLeast(iconPx / 2f))
 }
+
+/** 站名是否包含 CJK 字符;非 CJK(拉丁/西里尔等)站名走旋转单行排。 */
+private fun isCjkText(name: String): Boolean = name.any(::isVerticalSingleChar)
 
 /**
  * 竖排分块:CJK(含 CJK 标点/全角符号)逐字成块,拉丁字母/数字等连续串成词,

@@ -104,7 +104,8 @@ class ScheduleFareSectionSpec {
                 DirectionSchedule(direction = direction, quote = null)
             }
         }
-        compose.onNodeWithText("票价 2 元").assertExists()
+        compose.onNodeWithText("票价").assertExists()
+        compose.onNodeWithText("2 元").assertExists()
         compose.onAllNodesWithText("票价明细").assertCountEquals(0)
     }
 }

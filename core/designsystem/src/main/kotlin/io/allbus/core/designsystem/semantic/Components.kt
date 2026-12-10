@@ -2,6 +2,7 @@ package io.allbus.core.designsystem.semantic
 
 import android.content.res.Configuration
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +28,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import io.allbus.core.designsystem.R
@@ -72,6 +74,10 @@ fun OccupancyDot(occupancy: Occupancy?, modifier: Modifier = Modifier) {
 
 /**
  * 到站卡片:线路标签 + 车辆 + 角标 + 满载度。
+ * [onClick] 非空时整行可点(站点详情 → 线路详情)。
+ *
+ * 车辆标签只显示后端给出的人类可读 label:vehicleId 是内部引用,
+ * 直接回退会把 chelaile 之类的长哈希(busId)漏到界面上。
  */
 @Composable
 fun ArrivalCard(
@@ -80,23 +86,27 @@ fun ArrivalCard(
     modifier: Modifier = Modifier,
     /** §19:到站增强 chips 只在后端声明 ARRIVAL_DETAILS 后展示;默认开启(旧调用方视觉不变)。 */
     showDetails: Boolean = true,
+    onClick: (() -> Unit)? = null,
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 16.dp, vertical = 8.dp)
             .testTag("arrival/card"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(routeLabel, style = MochiTheme.textStyles.titleMedium)
-            val vehicle = arrival.vehicleLabel ?: arrival.vehicleId?.raw
+            Text(routeLabel, style = MochiTheme.textStyles.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val vehicle = arrival.vehicleLabel?.takeIf { it.isNotBlank() }
             if (vehicle != null) {
                 Text(
                     vehicle,
                     style = MochiTheme.textStyles.bodyMedium,
                     color = MochiTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             // 可选增强信息:uncertainty/延误/站台/headsign/车牌/无障碍/拥挤度/路况。

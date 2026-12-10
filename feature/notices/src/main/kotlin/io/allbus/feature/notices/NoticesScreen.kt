@@ -76,26 +76,42 @@ fun NoticesScreen(
 ) {
     val items = viewModel.notices.collectAsLazyPagingItems()
     val filter by viewModel.severityFilter.collectAsStateWithLifecycle()
+    val severityAvailable by viewModel.showSeverityFilter.collectAsStateWithLifecycle()
+    val refreshState = items.loadState.refresh
+    val refreshError = (refreshState as? LoadState.Error)?.error
+    val transitError = (refreshError as? NoticeLoadException)?.error
+    val unsupported = transitError is TransitError.Unsupported
     AppScaffold(modifier = modifier, title = stringResource(R.string.notices_title)) {
         Column(Modifier.fillMaxSize()) {
-            NoticeFilterBar(
-                selected = filter,
-                onSelect = viewModel::setSeverityFilter,
-            )
-            when (val refresh = items.loadState.refresh) {
-                is LoadState.Error -> Text(
-                    errorText((refresh.error as? TransitError) ?: TransitError.Network()),
+            // 降级:数据源未提供严重度分类(全 UNKNOWN)或根本不支持公告时,筛选 chips 整排隐藏
+            if (severityAvailable && !unsupported) {
+                NoticeFilterBar(
+                    selected = filter,
+                    onSelect = viewModel::setSeverityFilter,
+                )
+            }
+            when {
+                unsupported -> Text(
+                    stringResource(R.string.notices_unsupported),
+                    style = MochiTheme.textStyles.bodyMedium,
+                    color = MochiTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(16.dp).testTag("notice/unsupported"),
+                )
+
+                refreshError != null -> Text(
+                    errorText(transitError ?: TransitError.Network()),
                     color = MochiTheme.colorScheme.error,
                     modifier = Modifier.padding(16.dp),
                 )
-                LoadState.Loading -> Text(
+
+                refreshState is LoadState.Loading -> Text(
                     stringResource(R.string.notices_loading),
                     modifier = Modifier.padding(16.dp),
                 )
+
                 else -> Unit
             }
-            val refreshing = items.loadState.refresh
-            if (items.itemCount == 0 && refreshing is LoadState.NotLoading) {
+            if (items.itemCount == 0 && refreshState is LoadState.NotLoading && !unsupported) {
                 Text(
                     stringResource(R.string.notices_empty),
                     style = MochiTheme.textStyles.bodyMedium,

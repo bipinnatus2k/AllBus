@@ -5,15 +5,9 @@ import androidx.paging.PagingSource.LoadParams
 import androidx.paging.PagingSource.LoadResult
 import androidx.paging.PagingState
 import io.allbus.core.backend.BackendCoverage
-import io.allbus.core.backend.CapabilityResolver
 import io.allbus.core.backend.CoverageSource
-import io.allbus.core.backend.RouteDetailCache
-import io.allbus.core.data.BackendRegistry
-import io.allbus.core.data.BackendSelector
 import io.allbus.core.data.HistoryRepository
 import io.allbus.core.data.LocationProvider
-import io.allbus.core.data.PollEngine
-import io.allbus.core.data.RealtimeOrchestrator
 import io.allbus.core.data.TransitClient
 import io.allbus.core.database.testing.FakeBrowseHistoryDao
 import io.allbus.core.database.testing.FakeSearchHistoryDao
@@ -27,6 +21,7 @@ import io.allbus.core.model.StopSummary
 import io.allbus.core.model.TransitOutcome
 import io.allbus.core.testing.FakeBackend
 import io.allbus.core.testing.fakeManifest
+import io.allbus.core.testing.testClient
 import java.time.Clock
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -159,20 +154,7 @@ class HomeDetailPagingSpec {
         assertEquals(DETAIL_PAGE_SIZE, source.getRefreshKey(state))
     }
 
-    private fun client(backend: FakeBackend): TransitClient {
-        val clock = Clock.systemUTC()
-        val poller = PollEngine(clock)
-        val cache = RouteDetailCache(clock)
-        val orchestrator = RealtimeOrchestrator(CapabilityResolver(cache), poller, clock)
-        return TransitClient(
-            registry = BackendRegistry(listOf(backend)),
-            orchestrator = orchestrator,
-            detailCache = cache,
-            poller = poller,
-            selector = BackendSelector { null },
-            clock = clock,
-        )
-    }
+    private fun client(backend: FakeBackend): TransitClient = testClient(backend)
 
     private class FakeLocationProvider(private val point: GeoPoint?) : LocationProvider {
         override suspend fun lastKnownLocation(): GeoPoint? = point

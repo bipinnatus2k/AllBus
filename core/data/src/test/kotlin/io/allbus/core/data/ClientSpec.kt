@@ -137,6 +137,18 @@ class ClientSpec {
         assertEquals(2, failing.catalogCalls) // 错误不缓存
     }
 
+    /** 空目录不缓存:目录内空表(搜索型后端带 query 才有结果)不占 TTL,每次都允许重拉。 */
+    @Test
+    fun `空目录不缓存_后续请求重打后端`() = runTest {
+        val backend = fullBackend("empty-catalog").apply {
+            catalogHandler = { TransitOutcome.Ok(emptyList()) }
+        }
+        val c = client(backend)
+        c.routeCatalog()
+        c.routeCatalog()
+        assertEquals(2, backend.catalogCalls)
+    }
+
     @Test
     fun `切换激活后端后_目录缓存不复用`() = runTest {
         val a = fullBackend("a")
@@ -177,6 +189,27 @@ class ClientSpec {
         assertEquals(1, filtered.size)
         assertEquals("r-101", filtered[0].id.raw)
         assertEquals(1, backend.catalogCalls) // 复用缓存
+    }
+
+    @Test
+    fun `搜索型目录_关键字传给后端_空全量缓存不污染搜索`() = runTest {
+        // 车来了式后端:query=null 返回空目录,只有带关键字才返回结果
+        val backend = FakeBackend(fakeManifest(id = "search", capabilities = setOf(Capability.ROUTE_CATALOG)))
+        val queries = mutableListOf<String?>()
+        backend.catalogHandler = { query ->
+            queries += query
+            if (query.isNullOrBlank()) {
+                TransitOutcome.Ok(emptyList())
+            } else {
+                TransitOutcome.Ok(listOf(RouteSummary(RouteId("r-71"), "71路")))
+            }
+        }
+        val c = client(backend)
+
+        assertTrue(c.routeCatalog().getOrNull()!!.isEmpty()) // 先取一次空全量(旧路径)
+        val found = c.routeCatalog("71").getOrNull()!!
+        assertEquals(listOf("r-71"), found.map { it.id.raw })
+        assertEquals(listOf(null, "71"), queries) // 关键字必须透传到后端
     }
 
     @Test

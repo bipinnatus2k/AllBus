@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,6 +31,7 @@ import io.allbus.core.designsystem.semantic.RealtimeStateView
 import io.allbus.core.designsystem.semantic.ScopedNoticeBanner
 import io.allbus.core.designsystem.semantic.StopTimeline
 import io.allbus.core.designsystem.semantic.errorText
+import io.allbus.core.designsystem.semantic.rememberShownMochiSheetState
 import io.allbus.core.designsystem.semantic.stopRealtimeViews
 import io.allbus.core.model.Arrival
 import io.allbus.core.model.Capability
@@ -59,7 +59,6 @@ import ui.feice.mochi.basic.MochiSheet
 import ui.feice.mochi.basic.MochiSheetContent
 import ui.feice.mochi.basic.MochiToastHost
 import ui.feice.mochi.basic.Text
-import ui.feice.mochi.basic.rememberMochiSheetState
 import ui.feice.mochi.basic.rememberMochiToastState
 import ui.feice.mochi.icons.MochiIconStyle
 import ui.feice.mochi.icons.MochiIonicon
@@ -167,7 +166,8 @@ private fun RouteDetailContent(
 
     val dir = state.directionId ?: detail.directions.first().id
     val direction = detail.directions.first { it.id == dir }
-    val selectedStop = state.selectedStopId?.let { direction.stop(it) }
+    // 卡片始终有参照站:VM 进入即自动选中(最近站/首站),这里再兜底首站,避免加载窗口内卡片闪没。
+    val selectedStop = state.selectedStopId?.let { direction.stop(it) } ?: direction.stops.firstOrNull()
     val refreshing = (state.realtime as? Realtime.Ready)?.refreshing == true
     val fetchedAtMs = (state.realtime as? Realtime.Ready)?.fetchedAtMs
     val pinDoneText = stringResource(R.string.route_pin_done)
@@ -306,7 +306,7 @@ private fun AlertRuleSheet(
     onDismiss: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
-    val sheetState = rememberMochiSheetState()
+    val sheetState = rememberShownMochiSheetState()
     MochiSheet(state = sheetState, onDismiss = onDismiss, modifier = modifier) {
         MochiSheetContent {
             AlertConfigBottomDialogContent(

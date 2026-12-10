@@ -22,6 +22,7 @@ import io.allbus.core.designsystem.semantic.RealtimeStateView
 import io.allbus.core.designsystem.semantic.ScopedNoticeBanner
 import io.allbus.core.model.Capability
 import io.allbus.core.model.Realtime
+import io.allbus.core.model.RouteId
 import io.allbus.core.model.StopSummary
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -51,6 +52,8 @@ fun StationDetailScreen(
     onPinToWidget: suspend (StopSummary, String?) -> Boolean,
     modifier: Modifier = Modifier,
     onNavigateUp: () -> Unit = {},
+    /** 点击到站行 → 该线路详情(站点页原本整行无点击反馈)。 */
+    onNavigateRoute: (RouteId) -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val toastState = rememberMochiToastState()
@@ -159,6 +162,7 @@ fun StationDetailScreen(
                                     routeLabel = routeArrivals.route.name,
                                     // §19:到站增强 chips 只在后端声明 ARRIVAL_DETAILS 后展示
                                     showDetails = Capability.ARRIVAL_DETAILS in state.caps,
+                                    onClick = { onNavigateRoute(routeArrivals.route.id) },
                                 )
                             }
                         }

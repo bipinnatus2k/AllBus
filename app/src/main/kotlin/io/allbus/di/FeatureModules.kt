@@ -26,7 +26,14 @@ val featureModules = module {
     viewModel { NearbyStopDetailViewModel(get(), get(), get(), get()) }
     viewModel { SearchViewModel(get(), get()) }
     viewModel { (routeId: String, backendId: String?, cityId: String?) ->
-        RouteDetailViewModel(get(), get(), get(), RouteId(routeId), SiteId.of(backendId, cityId))
+        RouteDetailViewModel(
+            transit = get(),
+            history = get(),
+            favorites = get(),
+            routeId = RouteId(routeId),
+            site = SiteId.of(backendId, cityId),
+            location = get(),
+        )
     }
     viewModel { (stopId: String, routeId: String?, backendId: String?, cityId: String?) ->
         StationDetailViewModel(

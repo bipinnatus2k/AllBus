@@ -35,6 +35,7 @@ import io.allbus.core.data.RouteRowState
 import io.allbus.core.data.RowRealtime
 import io.allbus.core.data.SiteId
 import io.allbus.core.designsystem.semantic.ErrorState
+import io.allbus.core.designsystem.semantic.rememberShownMochiSheetState
 import io.allbus.core.designsystem.theme.AllBusTheme
 import io.allbus.core.model.Arrival
 import io.allbus.core.model.Eta
@@ -50,7 +51,6 @@ import ui.feice.mochi.basic.MochiActivityIndicator
 import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.MochiSheet
 import ui.feice.mochi.basic.MochiSheetContent
-import ui.feice.mochi.basic.rememberMochiSheetState
 import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
 
@@ -99,7 +99,7 @@ fun AlertConfigSheet(
     val scope = rememberCoroutineScope()
     // 弹层壳换 MochiSheet(§四 #16):实色面板不做玻璃(§七.5);默认 Medium/Large 两档,
     // navigator 保持默认 null(单页弹层)。内容组件签名归 feature/alert(C 包),两包解耦。
-    val sheetState = rememberMochiSheetState()
+    val sheetState = rememberShownMochiSheetState()
     MochiSheet(state = sheetState, modifier = modifier, onDismiss = onDismiss) {
         MochiSheetContent {
             AlertConfigBottomDialogContent(

@@ -4,17 +4,11 @@ import androidx.lifecycle.viewModelScope
 import app.cash.turbine.ReceiveTurbine
 import app.cash.turbine.test
 import io.allbus.core.backend.BackendCoverage
-import io.allbus.core.backend.CapabilityResolver
 import io.allbus.core.backend.CoverageSource
-import io.allbus.core.backend.RouteDetailCache
-import io.allbus.core.data.BackendRegistry
-import io.allbus.core.data.BackendSelector
 import io.allbus.core.data.FavoriteRepository
 import io.allbus.core.data.HistoryKind
 import io.allbus.core.data.HistoryRepository
 import io.allbus.core.data.LocationProvider
-import io.allbus.core.data.PollEngine
-import io.allbus.core.data.RealtimeOrchestrator
 import io.allbus.core.data.RowRealtime
 import io.allbus.core.data.TransitClient
 import io.allbus.core.data.TransitRowRepository
@@ -37,7 +31,7 @@ import io.allbus.core.model.StopSummary
 import io.allbus.core.model.TransitOutcome
 import io.allbus.core.testing.FakeBackend
 import io.allbus.core.testing.fakeManifest
-import java.time.Clock
+import io.allbus.core.testing.testClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -308,20 +302,7 @@ class HomeViewModelSpec {
         return HomeViewModel(client, history, favorites, location, rows, preview)
     }
 
-    private fun client(backend: FakeBackend): TransitClient {
-        val clock = Clock.systemUTC()
-        val poller = PollEngine(clock)
-        val cache = RouteDetailCache(clock)
-        val orchestrator = RealtimeOrchestrator(CapabilityResolver(cache), poller, clock)
-        return TransitClient(
-            registry = BackendRegistry(listOf(backend)),
-            orchestrator = orchestrator,
-            detailCache = cache,
-            poller = poller,
-            selector = BackendSelector { null },
-            clock = clock,
-        )
-    }
+    private fun client(backend: FakeBackend): TransitClient = testClient(backend)
 
     private suspend fun <T> ReceiveTurbine<T>.awaitUntil(predicate: (T) -> Boolean): T {
         while (true) {

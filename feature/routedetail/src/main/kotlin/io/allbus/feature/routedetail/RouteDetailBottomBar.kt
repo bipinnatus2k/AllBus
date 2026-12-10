@@ -1,34 +1,30 @@
 package io.allbus.feature.routedetail
 
 import android.content.res.Configuration
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import io.allbus.core.designsystem.theme.AllBusTheme
+import ui.feice.mochi.basic.MochiBarGroupItem
+import ui.feice.mochi.basic.MochiFloatingToolbar
 import ui.feice.mochi.basic.Text
-import ui.feice.mochi.effect.glass.LocalMochiBackdrop
-import ui.feice.mochi.effect.glass.MochiGlassCapsule
 import ui.feice.mochi.icons.MochiIonicon
 import ui.feice.mochi.theme.MochiTheme
 
 /**
- * 底部操作栏(smartbus-beijing BottomBar 还原,三键全真接线):
- * 上车提醒 → 提醒配置弹层;视图切换 → 横向线路图 ↔ 纵向站点时间轴;快捷方式 → 钉选小组件。
- * M3 Surface 条 → MochiGlassCapsule 玻璃胶囊(docs/liquid-glass-migration.md §四#12,
- * 原型 dock/操作行同款):backdrop 取 LocalMochiBackdrop.current,玻璃关时回退纯色胶囊;
- * 布局仍占内容流(不悬浮遮挡时间轴),三键点击/testTag 语义不变。
+ * 底部操作栏:直接使用组件库的 [MochiFloatingToolbar](iOS 26 浮动工具栏),
+ * 不再自绘玻璃胶囊。三项均为 [MochiBarGroupItem],图标 + 小字一行,
+ * testTag 语义保持不变;窗口 inset 由外层 AppScaffold 统一让出,这里传 0 避免双重避让。
  */
 @Composable
 fun RouteDetailBottomBar(
@@ -38,68 +34,66 @@ fun RouteDetailBottomBar(
     onPinWidget: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    MochiGlassCapsule(
-        backdrop = LocalMochiBackdrop.current,
-        material = MochiTheme.materials.bar,
-        contentAlignment = Alignment.Center,
+    MochiFloatingToolbar(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
+            .testTag("route/bottom-toolbar"),
+        windowInsets = WindowInsets(0),
     ) {
-        Row(modifier = Modifier.fillMaxWidth().height(56.dp)) {
-            BottomBarItem(
-                iconName = "notifications",
-                label = stringResource(R.string.route_bar_alert),
-                tag = "route/bar-alert",
-                onClick = onOpenAlert,
-                modifier = Modifier.weight(1f),
-            )
-            BottomBarItem(
-                iconName = if (isVerticalView) "grid" else "list",
-                label = stringResource(
-                    if (isVerticalView) R.string.route_bar_view_horizontal else R.string.route_bar_view_vertical,
-                ),
-                tag = "route/bar-view",
-                onClick = onToggleView,
-                modifier = Modifier.weight(1f),
-            )
-            BottomBarItem(
-                iconName = "add-circle",
-                label = stringResource(R.string.route_bar_pin),
-                tag = "route/bar-pin",
-                onClick = onPinWidget,
-                modifier = Modifier.weight(1f),
-            )
-        }
+        BottomBarItem(
+            iconName = "notifications",
+            label = stringResource(R.string.route_bar_alert),
+            tag = "route/bar-alert",
+            onClick = onOpenAlert,
+        )
+        BottomBarItem(
+            iconName = if (isVerticalView) "grid" else "list",
+            label = stringResource(
+                if (isVerticalView) R.string.route_bar_view_horizontal else R.string.route_bar_view_vertical,
+            ),
+            tag = "route/bar-view",
+            onClick = onToggleView,
+        )
+        BottomBarItem(
+            iconName = "add-circle",
+            label = stringResource(R.string.route_bar_pin),
+            tag = "route/bar-pin",
+            onClick = onPinWidget,
+        )
     }
 }
 
 @Composable
-private fun BottomBarItem(
+private fun RowScope.BottomBarItem(
     iconName: String,
     label: String,
     tag: String,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
-    // 图标/文字读 Mochi 主题 ink 槽:玻璃语境下与玻璃面色同源,玻璃关时同样是品牌 ink 色。
     val contentColor = MochiTheme.colorScheme.onSurfaceVariant
-    Column(
-        modifier = modifier
-            .clickable(onClick = onClick)
-            .testTag(tag),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+    MochiBarGroupItem(
+        onClick = onClick,
+        modifier = Modifier.testTag(tag),
+        width = 90.dp,
     ) {
-        Box(modifier = Modifier.height(24.dp), contentAlignment = Alignment.Center) {
-            MochiIonicon(name = iconName, contentDescription = label, tint = contentColor)
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(1.dp),
+        ) {
+            MochiIonicon(
+                name = iconName,
+                contentDescription = label,
+                tint = contentColor,
+                size = 18.dp,
+            )
+            Text(
+                text = label,
+                style = MochiTheme.textStyles.footnote,
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
-        Text(
-            text = label,
-            style = MochiTheme.textStyles.footnote,
-            color = contentColor,
-            maxLines = 1,
-        )
     }
 }
 

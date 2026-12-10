@@ -26,6 +26,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
@@ -170,8 +171,8 @@ fun AllBusNavHost(
 
 /**
  * 屏幕外壳:玻璃取样来源层(光场 + MochiNavHost)与来源层之外的同级 dock。
- * dock 与旧 NavHost 行为一致:所有页面都可见(画在来源层之外、盖在页面上),
- * 底部留白经 [LocalMochiBottomBarInset] 交给各屏。
+ * dock 只在根页(4 Tab)显示;详情页压栈时隐藏,且不再向详情页注入底部 dock 留白,
+ * 避免一页出现「详情操作栏 + 首页 dock」两个底栏。
  */
 @Composable
 private fun ScreenChrome(
@@ -183,6 +184,8 @@ private fun ScreenChrome(
     content: @Composable (route: String) -> Unit,
 ) {
     Box(modifier = modifier) {
+        // 当前路由是快照状态:push 后立即隐藏 dock,pop 回根页时恢复
+        val showDock = navigator.current == RootRoute
         val tabScrollBehavior = rememberMochiTabBarScrollBehavior()
         // dock 全高(dock 胶囊 + 底部留白 + 导航栏 inset):mochi 标题骨架经
         // MochiTabScaffoldDefaults.contentBottomPadding() 自动消费,各屏不再手写避让魔法数(§5.1)
@@ -195,7 +198,7 @@ private fun ScreenChrome(
         val estimatedDockInset = AllBusDockDefaults.Height + AllBusDockDefaults.BottomMargin + navigationBarBottom
         val dockInset = if (dockHeightPx > 0) with(density) { dockHeightPx.toDp() } else estimatedDockInset
         val backdrop = LocalMochiBackdrop.current
-        CompositionLocalProvider(LocalMochiBottomBarInset provides dockInset) {
+        CompositionLocalProvider(LocalMochiBottomBarInset provides if (showDock) dockInset else 0.dp) {
             // 玻璃取样来源层:光场在最底部(玻璃才有可折射的背景)+ MochiNavHost;backdrop 为 null 时是 no-op
             Box(modifier = Modifier.mochiBackdropSource(backdrop)) {
                 AllBusLightField()
@@ -209,15 +212,17 @@ private fun ScreenChrome(
         }
 
         // dock 画在来源层之外的兄弟(玻璃不能画在来源里面,MochiBackdrop.kt:42);玻璃开关随主题 bar 材质
-        AllBusDockBar(
-            selectedIndex = selectedIndex,
-            onSelect = { index -> onSelectTab(DockTabKeys[index]) },
-            items = dockItems,
-            scrollBehavior = tabScrollBehavior,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .onSizeChanged { dockHeightPx = it.height },
-        )
+        if (showDock) {
+            AllBusDockBar(
+                selectedIndex = selectedIndex,
+                onSelect = { index -> onSelectTab(DockTabKeys[index]) },
+                items = dockItems,
+                scrollBehavior = tabScrollBehavior,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .onSizeChanged { dockHeightPx = it.height },
+            )
+        }
     }
 }
 
@@ -271,6 +276,15 @@ private fun AppNavContent(
                     WidgetPinner.pin(context, stop, routeId, SiteId.of(route.backendId, route.cityId))
                 },
                 onNavigateUp = onNavigateUp,
+                onNavigateRoute = { routeId ->
+                    pushRoute(
+                        AppRoute.RouteDetail(
+                            routeId = routeId.raw,
+                            backendId = route.backendId,
+                            cityId = route.cityId,
+                        ),
+                    )
+                },
             )
 
             AppRoute.FavoriteDetail -> FavoriteDetailScreen(

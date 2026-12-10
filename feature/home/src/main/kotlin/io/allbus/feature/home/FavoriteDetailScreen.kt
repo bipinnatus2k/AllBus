@@ -11,6 +11,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.PagingData
@@ -18,6 +19,7 @@ import androidx.paging.PagingSource
 import androidx.paging.PagingSource.LoadParams
 import androidx.paging.PagingSource.LoadResult
 import androidx.paging.PagingState
+import androidx.paging.cachedIn
 import androidx.paging.compose.collectAsLazyPagingItems
 import io.allbus.core.data.FavoriteEntry
 import io.allbus.core.data.FavoriteRepository
@@ -137,13 +139,14 @@ class FavoriteDetailViewModel(
 
     /**
      * 收藏分页(线路+站点,ts 降序)。
-     * 必须是 VM 属性:collectAsLazyPagingItems 以 Flow 实例为 remember key,
-     * 每次组合新建 Pager/Flow 会重置分页并重新加载。
+     * 必须是 VM 属性 + cachedIn:collectAsLazyPagingItems 以 Flow 实例为 remember key,
+     * 每次组合新建 Pager/Flow 会重置分页;cachedIn 在 viewModelScope 共享同一上游。
      */
     val data: Flow<PagingData<FavoriteEntry>> =
         Pager(PagingConfig(pageSize = DETAIL_PAGE_SIZE, enablePlaceholders = false)) {
             FavoriteDetailDataSource(favorites)
         }.flow
+            .cachedIn(viewModelScope)
 
     /** 行静态流:线路(收藏时记录的参照站/方向)或站点。 */
     fun observeRowStatic(entry: FavoriteEntry): Flow<HomeRow> = rows.favoriteRowStatic(entry)

@@ -1,12 +1,6 @@
 package io.allbus.feature.notices
 
 import androidx.paging.PagingSource
-import io.allbus.core.backend.CapabilityResolver
-import io.allbus.core.backend.RouteDetailCache
-import io.allbus.core.data.BackendRegistry
-import io.allbus.core.data.BackendSelector
-import io.allbus.core.data.PollEngine
-import io.allbus.core.data.RealtimeOrchestrator
 import io.allbus.core.data.TransitClient
 import io.allbus.core.model.Capability
 import io.allbus.core.model.Notice
@@ -15,7 +9,7 @@ import io.allbus.core.model.TransitError
 import io.allbus.core.model.TransitOutcome
 import io.allbus.core.testing.FakeBackend
 import io.allbus.core.testing.fakeManifest
-import java.time.Clock
+import io.allbus.core.testing.testClient
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -78,18 +72,5 @@ class NoticePagingSourceSpec {
         placeholdersEnabled = false,
     )
 
-    private fun client(backend: FakeBackend): TransitClient {
-        val clock = Clock.systemUTC()
-        val poller = PollEngine(clock)
-        val cache = RouteDetailCache(clock)
-        val orchestrator = RealtimeOrchestrator(CapabilityResolver(cache), poller, clock)
-        return TransitClient(
-            registry = BackendRegistry(listOf(backend)),
-            orchestrator = orchestrator,
-            detailCache = cache,
-            poller = poller,
-            selector = BackendSelector { null },
-            clock = clock,
-        )
-    }
+    private fun client(backend: FakeBackend): TransitClient = testClient(backend)
 }

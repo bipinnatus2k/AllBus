@@ -61,6 +61,7 @@ import io.allbus.core.backend.SettingKind
 import io.allbus.core.backend.SettingSpec
 import io.allbus.core.component.layout.AppScaffold
 import io.allbus.core.data.CityDirectory
+import io.allbus.core.designsystem.semantic.rememberShownMochiSheetState
 import io.allbus.core.model.CityInfo
 import ui.feice.mochi.basic.MochiBarIconButton
 import ui.feice.mochi.basic.MochiButton
@@ -72,7 +73,6 @@ import ui.feice.mochi.basic.MochiSheetContent
 import ui.feice.mochi.basic.MochiSwitch
 import ui.feice.mochi.basic.MochiToastHost
 import ui.feice.mochi.basic.Text
-import ui.feice.mochi.basic.rememberMochiSheetState
 import ui.feice.mochi.basic.rememberMochiToastState
 import ui.feice.mochi.icons.MochiIonicon
 import ui.feice.mochi.list.LocalMochiListItemSpacing
@@ -720,7 +720,7 @@ private fun CitySelector(
     autoCityId: String?,
     onSelect: (String) -> Unit,
 ) {
-    val sheetState = rememberMochiSheetState()
+    val sheetState = rememberShownMochiSheetState()
     var open by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     val selectedCity = cities.firstOrNull { it.id == selected }

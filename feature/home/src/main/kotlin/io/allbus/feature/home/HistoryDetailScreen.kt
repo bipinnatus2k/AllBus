@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.PagingData
@@ -16,6 +17,7 @@ import androidx.paging.PagingSource
 import androidx.paging.PagingSource.LoadParams
 import androidx.paging.PagingSource.LoadResult
 import androidx.paging.PagingState
+import androidx.paging.cachedIn
 import androidx.paging.compose.collectAsLazyPagingItems
 import io.allbus.core.data.HistoryEntry
 import io.allbus.core.data.HistoryRepository
@@ -123,13 +125,15 @@ class HistoryDetailViewModel(
 
     /**
      * 浏览历史分页(线路+站点混排,与主页预览同 ts 顺序)。
-     * 必须是 VM 属性:collectAsLazyPagingItems 以 Flow 实例为 remember key,
-     * 每次组合新建 Pager/Flow 会重置分页并重新加载。
+     * 必须是 VM 属性 + cachedIn:collectAsLazyPagingItems 以 Flow 实例为 remember key,
+     * 每次组合新建 Pager/Flow 会重置分页;cachedIn 在 viewModelScope 共享同一上游
+     * (重组/重新订阅不再触发重复加载,崩溃根因修复)。
      */
     val data: Flow<PagingData<HistoryEntry>> =
         Pager(PagingConfig(pageSize = DETAIL_PAGE_SIZE, enablePlaceholders = false)) {
             HistoryDetailDataSource(history)
         }.flow
+            .cachedIn(viewModelScope)
 
     /** 行静态流(QUERY 无行):线路(参照站/方向)或站点。 */
     fun observeRowStatic(entry: HistoryEntry): Flow<HomeRow>? = rows.historyRowStatic(entry)

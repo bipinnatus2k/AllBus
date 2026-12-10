@@ -3,6 +3,7 @@
     <string name="notices_title">公告</string>
     <string name="notices_loading">加载中…</string>
     <string name="notices_empty">暂无公告</string>
+    <string name="notices_unsupported">当前数据源不支持公告</string>
 
     <string name="notices_filter_all">全部</string>
     <string name="notices_filter_severe">严重</string>

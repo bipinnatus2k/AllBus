@@ -6,21 +6,15 @@ import io.allbus.core.alerting.AlertRule
 import io.allbus.core.alerting.AlertRuleRepository
 import io.allbus.core.backend.BackendManifest
 import io.allbus.core.backend.BackendState
-import io.allbus.core.backend.CapabilityResolver
 import io.allbus.core.backend.ProviderConfig
-import io.allbus.core.backend.RouteDetailCache
-import io.allbus.core.data.BackendRegistry
-import io.allbus.core.data.BackendSelector
 import io.allbus.core.data.CityDirectory
-import io.allbus.core.data.PollEngine
-import io.allbus.core.data.RealtimeOrchestrator
 import io.allbus.core.data.TransitClient
 import io.allbus.core.database.AlertRuleDao
 import io.allbus.core.database.AlertRuleEntity
 import io.allbus.core.model.Capability
 import io.allbus.core.testing.FakeBackend
 import io.allbus.core.testing.fakeManifest
-import java.time.Clock
+import io.allbus.core.testing.testClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
@@ -162,20 +156,7 @@ class SettingsViewModelSpec {
         vm.viewModelScope.cancel()
     }
 
-    private fun client(vararg backends: FakeBackend): TransitClient {
-        val clock = Clock.systemUTC()
-        val poller = PollEngine(clock)
-        val cache = RouteDetailCache(clock)
-        val orchestrator = RealtimeOrchestrator(CapabilityResolver(cache), poller, clock)
-        return TransitClient(
-            registry = BackendRegistry(backends.toList()),
-            orchestrator = orchestrator,
-            detailCache = cache,
-            poller = poller,
-            selector = BackendSelector { null },
-            clock = clock,
-        )
-    }
+    private fun client(vararg backends: FakeBackend): TransitClient = testClient(*backends)
 }
 
 private class FakeSettingsGateway : BackendSettingsGateway {

@@ -13,9 +13,12 @@
     <!-- 发车时刻表弹层(协议无 timetable,展示方向级可用字段) -->
     <string name="route_schedule_title">%1$s 发车时刻表</string>
     <string name="route_depart_to">开往 %1$s</string>
-    <string name="route_first_bus">首班 %1$s</string>
-    <string name="route_last_bus">末班 %1$s</string>
-    <string name="route_stop_count">%1$d 站</string>
+    <string name="route_first_bus_label">首班车</string>
+    <string name="route_last_bus_label">末班车</string>
+    <string name="route_fare_label">票价</string>
+    <string name="route_stop_count_label">站点数</string>
+    <string name="route_stop_count_value">%1$d 站</string>
+    <string name="route_schedule_no_data">暂无数据</string>
     <string name="route_platform_code">站台 %1$s</string>
 
     <!-- 临时改道/站点调整(TripModifications;无数据整块隐藏) -->

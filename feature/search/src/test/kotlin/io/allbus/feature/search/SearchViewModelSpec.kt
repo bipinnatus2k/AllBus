@@ -3,14 +3,8 @@ package io.allbus.feature.search
 import androidx.lifecycle.viewModelScope
 import app.cash.turbine.test
 import io.allbus.core.backend.BackendId
-import io.allbus.core.backend.CapabilityResolver
-import io.allbus.core.backend.RouteDetailCache
 import io.allbus.core.backend.TransitBackend
-import io.allbus.core.data.BackendRegistry
-import io.allbus.core.data.BackendSelector
 import io.allbus.core.data.HistoryRepository
-import io.allbus.core.data.PollEngine
-import io.allbus.core.data.RealtimeOrchestrator
 import io.allbus.core.data.SearchRepository
 import io.allbus.core.data.SiteId
 import io.allbus.core.data.TransitClient
@@ -23,7 +17,7 @@ import io.allbus.core.model.TransitOutcome
 import io.allbus.core.testing.FakeBackend
 import io.allbus.core.testing.fakeManifest
 import io.allbus.core.testing.routeSummary
-import java.time.Clock
+import io.allbus.core.testing.testClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
@@ -137,18 +131,5 @@ class SearchViewModelSpec {
         vm.viewModelScope.cancel()
     }
 
-    private fun client(backend: TransitBackend): TransitClient {
-        val clock = Clock.systemUTC()
-        val poller = PollEngine(clock)
-        val cache = RouteDetailCache(clock)
-        val orchestrator = RealtimeOrchestrator(CapabilityResolver(cache), poller, clock)
-        return TransitClient(
-            registry = BackendRegistry(listOf(backend)),
-            orchestrator = orchestrator,
-            detailCache = cache,
-            poller = poller,
-            selector = BackendSelector { null },
-            clock = clock,
-        )
-    }
+    private fun client(backend: TransitBackend): TransitClient = testClient(backend)
 }

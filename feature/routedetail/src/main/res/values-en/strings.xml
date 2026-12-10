@@ -13,9 +13,12 @@
     <!-- Timetable sheet (no protocol timetable; direction-level fields only) -->
     <string name="route_schedule_title">%1$s timetable</string>
     <string name="route_depart_to">To %1$s</string>
-    <string name="route_first_bus">First bus %1$s</string>
-    <string name="route_last_bus">Last bus %1$s</string>
-    <string name="route_stop_count">%1$d stops</string>
+    <string name="route_first_bus_label">First bus</string>
+    <string name="route_last_bus_label">Last bus</string>
+    <string name="route_fare_label">Fare</string>
+    <string name="route_stop_count_label">Stops</string>
+    <string name="route_stop_count_value">%1$d stops</string>
+    <string name="route_schedule_no_data">No data</string>
     <string name="route_platform_code">Platform %1$s</string>
 
     <!-- Detour / stop change (TripModifications; hidden when absent) -->

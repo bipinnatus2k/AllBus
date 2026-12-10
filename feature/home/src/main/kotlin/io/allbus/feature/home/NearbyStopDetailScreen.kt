@@ -11,6 +11,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.PagingData
@@ -18,6 +19,7 @@ import androidx.paging.PagingSource
 import androidx.paging.PagingSource.LoadParams
 import androidx.paging.PagingSource.LoadResult
 import androidx.paging.PagingState
+import androidx.paging.cachedIn
 import androidx.paging.compose.collectAsLazyPagingItems
 import io.allbus.core.data.LocationProvider
 import io.allbus.core.data.SiteId
@@ -177,13 +179,14 @@ class NearbyStopDetailViewModel(
 
     /**
      * 附近候选分页(距离升序)。
-     * 必须是 VM 属性:collectAsLazyPagingItems 以 Flow 实例为 remember key,
-     * 每次组合新建 Pager/Flow 会重置分页并重新加载。
+     * 必须是 VM 属性 + cachedIn:collectAsLazyPagingItems 以 Flow 实例为 remember key,
+     * 每次组合新建 Pager/Flow 会重置分页;cachedIn 在 viewModelScope 共享同一上游。
      */
     val data: Flow<PagingData<NearbyCandidate>> =
         Pager(PagingConfig(pageSize = DETAIL_PAGE_SIZE, enablePlaceholders = false)) {
             NearbyStopDetailDataSource(client, location)
         }.flow
+            .cachedIn(viewModelScope)
 
     /** 种子站的行初始值:主页预览的线路/到站直接打底(非种子站为 null → 卡内骨架)。 */
     fun seedRow(candidate: NearbyCandidate): HomeRow.Stop? =

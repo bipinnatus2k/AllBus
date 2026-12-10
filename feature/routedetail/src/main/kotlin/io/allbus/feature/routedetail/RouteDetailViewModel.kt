@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.allbus.core.data.FavoriteRepository
 import io.allbus.core.data.HistoryRepository
+import io.allbus.core.data.LocationProvider
 import io.allbus.core.data.RouteRef
 import io.allbus.core.data.SiteId
 import io.allbus.core.data.SiteResolution
@@ -26,6 +27,7 @@ import io.allbus.core.model.StopArrivals
 import io.allbus.core.model.StopId
 import io.allbus.core.model.TransitOutcome
 import io.allbus.core.model.TripModification
+import io.allbus.core.model.distanceMetersTo
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -71,6 +73,8 @@ class RouteDetailViewModel(
     val routeId: RouteId,
     /** 本屏线路所属站点;null = 主站点(docs multi-backend.md §7)。 */
     val site: SiteId? = null,
+    /** 进入时用于自动选最近站;null = 无法定位,退回首站。 */
+    private val location: LocationProvider? = null,
 ) : ViewModel() {
 
     private val detail = MutableStateFlow<TransitOutcome<RouteDetail>?>(null)
@@ -176,10 +180,34 @@ class RouteDetailViewModel(
                     detail.value = outcome
                     val first = outcome.value.directions.firstOrNull()?.id
                     direction.value = first
-                    first?.let { loadFareQuote(outcome.value, it) }
+                    // 卡片必须始终有选中站:先落首站,定位到达后再尽量升级为最近站
+                    selectedStop.value = first?.let { outcome.value.direction(it)?.stops?.firstOrNull()?.stopId }
+                    first?.let {
+                        loadFareQuote(outcome.value, it)
+                        autoSelectNearest(outcome.value, it)
+                    }
                 }
                 is TransitOutcome.Err -> detail.value = outcome
             }
+        }
+    }
+
+    /**
+     * 自动选中离用户最近的站点(进入时):
+     * 立刻选中首站保证卡片不空,定位结果回来后仅在用户尚未手选时替换为最近站;
+     * 无定位/站点无坐标 → 保持首站。
+     */
+    private fun autoSelectNearest(currentDetail: RouteDetail, directionId: DirectionId) {
+        val provider = location ?: return
+        val initial = selectedStop.value
+        viewModelScope.launch {
+            val point = provider.lastKnownLocation() ?: return@launch
+            if (selectedStop.value != initial || direction.value != directionId) return@launch // 用户已手选/已换向
+            val nearest = currentDetail.direction(directionId)?.stops.orEmpty()
+                .mapNotNull { stop -> stop.position?.let { stop to it } }
+                .minByOrNull { (_, position) -> point.distanceMetersTo(position) }
+                ?: return@launch
+            selectedStop.value = nearest.first.stopId
         }
     }
 
@@ -227,12 +255,18 @@ class RouteDetailViewModel(
 
     fun switchDirection(id: DirectionId) {
         direction.value = id
-        detail.value?.getOrNull()?.let { loadFareQuote(it, id) }
+        val detail = detail.value?.getOrNull() ?: return
+        // 选中站必须存在于新方向;否则回退新方向首站(卡片始终有内容)
+        val stops = detail.direction(id)?.stops.orEmpty()
+        if (stops.none { it.stopId == selectedStop.value }) {
+            selectedStop.value = stops.firstOrNull()?.stopId
+        }
+        loadFareQuote(detail, id)
     }
 
-    /** 选中站(toggle 语义:再点取消,仿 web 版);收藏与提醒以此为参照站。 */
+    /** 选中站:详情页始终保留一个参照站(点已选中的站不取消,避免卡片消失)。 */
     fun selectStop(id: StopId) {
-        selectedStop.value = if (selectedStop.value == id) null else id
+        selectedStop.value = id
     }
 
     fun refresh() {

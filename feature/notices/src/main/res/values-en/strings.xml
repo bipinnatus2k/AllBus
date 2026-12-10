@@ -3,6 +3,7 @@
     <string name="notices_title">Notices</string>
     <string name="notices_loading">Loading…</string>
     <string name="notices_empty">No notices</string>
+    <string name="notices_unsupported">This data source does not provide notices</string>
 
     <string name="notices_filter_all">All</string>
     <string name="notices_filter_severe">Severe</string>

@@ -61,7 +61,11 @@ class TransitClient(
     /** 目录缓存按**站点**隔离(docs/multi-backend.md §9.3):同后端不同城市目录本就不同。 */
     private val catalogCache = mutableMapOf<SiteId, CachedCatalog>()
 
-    private class CachedCatalog(val routes: List<RouteSummary>, val atMs: Long)
+    private class CachedCatalog(val routes: List<RouteSummary>, val atMs: Long) {
+        /** TTL 内且目录非空(空目录不作为缓存命中,搜索型后端必须每次带 query 重拉)。 */
+        fun isFresh(nowMs: Long, ttlMs: Long): Boolean =
+            nowMs - atMs < ttlMs && routes.isNotEmpty()
+    }
 
     // ── 后端协商视图 ───────────────────────────────────────────────────────────
 
@@ -126,17 +130,27 @@ class TransitClient(
         site: SiteHandle,
         query: String?,
     ): TransitOutcome<List<RouteSummary>> {
-        val all = cachedCatalog(site)
-        if (query == null) return all
-        return all.flatMap { list ->
-            TransitOutcome.Ok(
-                list.filter {
-                    it.name.contains(query, ignoreCase = true) ||
-                        it.longName?.contains(query, ignoreCase = true) == true
-                },
-            )
+        if (query == null) return cachedCatalog(site)
+        // 目录型后端:全量目录已在缓存里 → 本地过滤,不必每次按键重拉。
+        catalogMutex.withLock {
+            catalogCache[site.site]?.takeIf { it.isFresh(clock.millis(), catalogTtlMs) }
+        }?.let { cached -> return filterCatalog(cached.routes, query) }
+        // 搜索型后端(如车来了):上游没有全量目录,route_catalog 必须带关键字才会返回结果。
+        // 不能先以 null 取全量再本地过滤,否则会拿到空目录并缓存。
+        if (Capability.ROUTE_CATALOG !in site.backend.manifest.capabilities) {
+            return TransitOutcome.Err(TransitError.Unsupported(Capability.ROUTE_CATALOG))
         }
+        return site.backend.routeCatalog(query).flatMap { list -> filterCatalog(list, query) }
     }
+
+    /** 名称过滤兜底:即使后端忽略 query(静态目录型),宿主仍只返回命中项。 */
+    private fun filterCatalog(routes: List<RouteSummary>, query: String): TransitOutcome<List<RouteSummary>> =
+        TransitOutcome.Ok(
+            routes.filter {
+                it.name.contains(query, ignoreCase = true) ||
+                    it.longName?.contains(query, ignoreCase = true) == true
+            },
+        )
 
     /**
      * 线路详情(显式引用):按 [RouteRef.site] 直达对应后端与城市,**不经覆盖路由**
@@ -335,7 +349,9 @@ class TransitClient(
             }
             when (val outcome = site.backend.routeCatalog(null)) {
                 is TransitOutcome.Ok -> {
-                    catalogCache[site.site] = CachedCatalog(outcome.value, now)
+                    // 空目录不缓存:搜索型后端(目录必须带 query)返回空表会击穿 TTL 每次重拉;
+                    // 目录型后端真为空也只浪费一次上游调用
+                    if (outcome.value.isNotEmpty()) catalogCache[site.site] = CachedCatalog(outcome.value, now)
                     outcome
                 }
                 is TransitOutcome.Err -> outcome

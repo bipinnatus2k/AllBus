@@ -3,14 +3,9 @@ package io.allbus.feature.routedetail
 import androidx.lifecycle.viewModelScope
 import app.cash.turbine.ReceiveTurbine
 import app.cash.turbine.test
-import io.allbus.core.backend.CapabilityResolver
-import io.allbus.core.backend.RouteDetailCache
-import io.allbus.core.data.BackendRegistry
-import io.allbus.core.data.BackendSelector
 import io.allbus.core.data.FavoriteRepository
 import io.allbus.core.data.HistoryRepository
-import io.allbus.core.data.PollEngine
-import io.allbus.core.data.RealtimeOrchestrator
+import io.allbus.core.data.LocationProvider
 import io.allbus.core.data.TransitClient
 import io.allbus.core.database.testing.FakeBrowseHistoryDao
 import io.allbus.core.database.testing.FakeFavoriteDao
@@ -22,6 +17,7 @@ import io.allbus.core.model.DirectionId
 import io.allbus.core.model.Eta
 import io.allbus.core.model.FareQuery
 import io.allbus.core.model.FareQuote
+import io.allbus.core.model.GeoPoint
 import io.allbus.core.model.Notice
 import io.allbus.core.model.NoticeScope
 import io.allbus.core.model.NoticeSeverity
@@ -42,7 +38,7 @@ import io.allbus.core.model.VehicleId
 import io.allbus.core.model.VehicleStatus
 import io.allbus.core.testing.FakeBackend
 import io.allbus.core.testing.fakeManifest
-import java.time.Clock
+import io.allbus.core.testing.testClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
@@ -215,7 +211,7 @@ class RouteDetailViewModelSpec {
     }
 
     @Test
-    fun `favorite without selection falls back to first stop of direction`() = runTest(dispatcher) {
+    fun `favorite keeps selected stop across direction switch`() = runTest(dispatcher) {
         val fake = FakeBackend(fakeManifest(capabilities = setOf(Capability.ROUTE_DETAIL)))
         fake.detailHandler = { TransitOutcome.Ok(detail()) }
         val favorites = FakeFavoriteDao()
@@ -233,7 +229,8 @@ class RouteDetailViewModelSpec {
                 vm.toggleFavorite()
                 awaitUntil { it.favorite }
                 val entity = favorites.items["route::1"]!!
-                assertEquals("s2", entity.refStopId)
+                // 自动选中的 s1 在反方向仍存在 → 随方向保留,不退回首站 s2
+                assertEquals("s1", entity.refStopId)
                 assertEquals("1", entity.refDirectionId)
                 cancelAndIgnoreRemainingEvents()
             }
@@ -243,7 +240,7 @@ class RouteDetailViewModelSpec {
     }
 
     @Test
-    fun `select stop toggles off when tapped again`() = runTest(dispatcher) {
+    fun `select stop keeps selection when tapped again`() = runTest(dispatcher) {
         val fake = FakeBackend(fakeManifest(capabilities = setOf(Capability.ROUTE_DETAIL)))
         fake.detailHandler = { TransitOutcome.Ok(detail()) }
         val vm = RouteDetailViewModel(
@@ -256,10 +253,59 @@ class RouteDetailViewModelSpec {
         try {
             vm.state.test {
                 awaitUntil { it.detail is TransitOutcome.Ok<*> }
-                vm.selectStop(StopId("s1"))
-                awaitUntil { it.selectedStopId == StopId("s1") }
-                vm.selectStop(StopId("s1"))
-                awaitUntil { it.selectedStopId == null }
+                // 自动选中 s1;切换到 s2 后再点 s2,不应取消
+                vm.selectStop(StopId("s2"))
+                awaitUntil { it.selectedStopId == StopId("s2") }
+                vm.selectStop(StopId("s2"))
+                runCurrent()
+                assertEquals(StopId("s2"), vm.state.value.selectedStopId)
+                cancelAndIgnoreRemainingEvents()
+            }
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun `进入时无定位_自动选中首站`() = runTest(dispatcher) {
+        val fake = FakeBackend(fakeManifest(capabilities = setOf(Capability.ROUTE_DETAIL)))
+        fake.detailHandler = { TransitOutcome.Ok(detail()) }
+        val vm = RouteDetailViewModel(
+            transit = client(fake),
+            history = HistoryRepository(FakeSearchHistoryDao(), FakeBrowseHistoryDao()),
+            favorites = FavoriteRepository(FakeFavoriteDao()),
+            routeId = RouteId("1"),
+            location = FakeLocationProvider(null),
+        )
+
+        try {
+            vm.state.test {
+                val loaded = awaitUntil { it.detail is TransitOutcome.Ok<*> }
+                assertEquals("s1", loaded.selectedStopId?.raw)
+                cancelAndIgnoreRemainingEvents()
+            }
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun `进入时有定位_自动选中最近站`() = runTest(dispatcher) {
+        val fake = FakeBackend(fakeManifest(capabilities = setOf(Capability.ROUTE_DETAIL)))
+        fake.detailHandler = { TransitOutcome.Ok(detailWithPositions()) }
+        val vm = RouteDetailViewModel(
+            transit = client(fake),
+            history = HistoryRepository(FakeSearchHistoryDao(), FakeBrowseHistoryDao()),
+            favorites = FavoriteRepository(FakeFavoriteDao()),
+            routeId = RouteId("1"),
+            // 定位点贴近 s2
+            location = FakeLocationProvider(GeoPoint(30.0009, 120.0)),
+        )
+
+        try {
+            vm.state.test {
+                val loaded = awaitUntil { it.selectedStopId?.raw == "s2" }
+                assertEquals("s2", loaded.selectedStopId?.raw)
                 cancelAndIgnoreRemainingEvents()
             }
         } finally {
@@ -329,13 +375,15 @@ class RouteDetailViewModelSpec {
 
         try {
             vm.arrivalsForSelected.test {
-                assertEquals(null, awaitItem())
-                vm.selectStop(StopId("s1"))
-                val ready = awaitUntil { it is Realtime.Ready<*> } as Realtime.Ready<*>
+                // 进入即自动选中首站,到站流随之启动
+                val first = awaitUntil { it is Realtime.Ready<*> } as Realtime.Ready<*>
+                assertEquals("s1", (first.data as StopArrivals).stop.id.raw)
+                vm.selectStop(StopId("s2"))
+                val ready = awaitUntil {
+                    (it as? Realtime.Ready<*>)?.data?.let { d -> (d as StopArrivals).stop.id.raw } == "s2"
+                } as Realtime.Ready<*>
                 val arrival = (ready.data as StopArrivals).routes.single().arrivals.single()
                 assertEquals(5, (arrival.eta as Eta.In).minutes)
-                vm.selectStop(StopId("s1"))
-                awaitUntil { it == null }
                 cancelAndIgnoreRemainingEvents()
             }
         } finally {
@@ -549,6 +597,25 @@ class RouteDetailViewModelSpec {
         ),
     )
 
+    /** 带坐标的方向:定位点 (30.0009,120.0) 离 s2(30.001,120.0) 约 11m,离 s1 约 111m。 */
+    private fun detailWithPositions(): RouteDetail = RouteDetail(
+        route = RouteSummary(RouteId("1"), "1路", routeTypeCode = 3),
+        directions = listOf(
+            RouteDirection(
+                id = DirectionId("0"),
+                name = "去程",
+                stops = listOf(
+                    StopOnRoute(StopId("s1"), "站1", 0, position = GeoPoint(30.002, 120.0)),
+                    StopOnRoute(StopId("s2"), "站2", 1, position = GeoPoint(30.001, 120.0)),
+                ),
+            ),
+        ),
+    )
+
+    private class FakeLocationProvider(private val point: GeoPoint?) : LocationProvider {
+        override suspend fun lastKnownLocation(): GeoPoint? = point
+    }
+
     private fun realtime(routeId: RouteId, directionId: DirectionId): RouteRealtime = RouteRealtime(
         routeId = routeId,
         directionId = directionId,
@@ -561,18 +628,5 @@ class RouteDetailViewModelSpec {
         ),
     )
 
-    private fun client(backend: FakeBackend): TransitClient {
-        val clock = Clock.systemUTC()
-        val poller = PollEngine(clock)
-        val cache = RouteDetailCache(clock)
-        val orchestrator = RealtimeOrchestrator(CapabilityResolver(cache), poller, clock)
-        return TransitClient(
-            registry = BackendRegistry(listOf(backend)),
-            orchestrator = orchestrator,
-            detailCache = cache,
-            poller = poller,
-            selector = BackendSelector { null },
-            clock = clock,
-        )
-    }
+    private fun client(backend: FakeBackend): TransitClient = testClient(backend)
 }

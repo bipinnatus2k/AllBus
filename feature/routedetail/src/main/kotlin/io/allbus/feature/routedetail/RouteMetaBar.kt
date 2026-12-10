@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -30,8 +29,8 @@ import io.allbus.core.model.FarePaymentMethod
 import io.allbus.core.model.FrequencyInfo
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
-import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.MochiChip
 import ui.feice.mochi.basic.MochiIconButton
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.icons.MochiIonicon
@@ -126,15 +125,20 @@ fun RouteMetaBar(
                     maxLines = 1,
                 )
             }
-            MochiButton(onClick = onOpenSchedule, style = MochiButtonStyle.Outlined) {
-                MochiIonicon(
-                    name = "time",
-                    contentDescription = null,
-                    size = 14.dp,
-                )
-                Spacer(Modifier.width(4.dp))
-                Text(stringResource(R.string.route_schedule), style = MochiTheme.textStyles.labelMedium)
-            }
+            // 时刻表入口用与信息胶囊同级的紧凑 chip(原 Outlined 按钮相对胶囊过大),
+            // 点击打开发车时刻表弹层。
+            MochiChip(
+                label = stringResource(R.string.route_schedule),
+                selected = false,
+                onClick = onOpenSchedule,
+                leadingIcon = {
+                    MochiIonicon(
+                        name = "time",
+                        contentDescription = null,
+                        size = 14.dp,
+                    )
+                },
+            )
         }
         // 结构化票价的支付/换乘/票种/介质:只在有数据时出现,旧 fare 字符串路径零变化
         val fareDetails = fareInfo?.let { fareDetailChips(it) }.orEmpty()
