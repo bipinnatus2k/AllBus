@@ -117,6 +117,7 @@ class MigrationTest {
                 "INSERT INTO favorites (key, type, refId, name, ts) VALUES ('stop:s1', 'stop', 's1', '中心站', 200)",
             )
             db.execSQL("INSERT INTO browse_history (kind, refId, name, ts) VALUES ('route', '1', '1路', 100)")
+            db.execSQL("INSERT INTO search_history (kind, refId, name, ts) VALUES ('query', '中心站', '中心站', 50)")
             db.execSQL("INSERT INTO alert_rules (stopId, routeId, leadMinutes, enabled) VALUES ('s1', '1', 3, 1)")
             db.execSQL(
                 "INSERT INTO widget_pin (appWidgetId, stopId, routeId, directionId) VALUES (7, 's1', '1', NULL)",
@@ -136,14 +137,35 @@ class MigrationTest {
             cursor.moveToNext()
             assertEquals("stop::s1", cursor.getString(0))
         }
-        // 其余四表加了可空列且旧行保留
-        listOf("search_history", "browse_history", "alert_rules", "widget_pin").forEach { table ->
+        // 其余四表加了可空列且旧行保留。先断言行数:空表会让逐行检查空转。
+        val expectedRows = mapOf("search_history" to 1, "browse_history" to 1, "alert_rules" to 1, "widget_pin" to 1)
+        expectedRows.forEach { (table, rows) ->
             db.query("SELECT backendId, cityId FROM $table").use { cursor ->
-                if (cursor.moveToFirst()) {
-                    assertNull("$table.backendId", cursor.getString(0))
-                    assertNull("$table.cityId", cursor.getString(1))
-                }
+                assertEquals("$table 行数", rows, cursor.count)
+                cursor.moveToFirst()
+                assertNull("$table.backendId", cursor.getString(0))
+                assertNull("$table.cityId", cursor.getString(1))
             }
+        }
+        // 用户可见列同样不能在迁移中丢值
+        db.query("SELECT name, ts FROM search_history").use { cursor ->
+            assertEquals(1, cursor.count)
+            cursor.moveToFirst()
+            assertEquals("中心站", cursor.getString(0))
+            assertEquals(50, cursor.getLong(1))
+        }
+        db.query("SELECT name, ts FROM browse_history").use { cursor ->
+            assertEquals(1, cursor.count)
+            cursor.moveToFirst()
+            assertEquals("1路", cursor.getString(0))
+            assertEquals(100, cursor.getLong(1))
+        }
+        db.query("SELECT name FROM favorites ORDER BY ts").use { cursor ->
+            assertEquals(2, cursor.count)
+            cursor.moveToFirst()
+            assertEquals("1路", cursor.getString(0))
+            cursor.moveToNext()
+            assertEquals("中心站", cursor.getString(0))
         }
         db.query("SELECT kind, refId FROM browse_history").use { cursor ->
             assertEquals(1, cursor.count)
@@ -163,6 +185,40 @@ class MigrationTest {
         db.query("SELECT COUNT(*) FROM arrival_cache").use { cursor ->
             cursor.moveToFirst()
             assertEquals("裸缓存应被清空", 0, cursor.getInt(0))
+        }
+    }
+
+    @Test
+    fun migrate5ToCurrent_addsAlightAndCommuteTablesAndKeepsExistingRows() {
+        createDatabaseAt(version = 5) { db ->
+            db.execSQL(
+                "INSERT INTO favorites (key, type, refId, name, ts) VALUES ('route:demo/:1', 'route', '1', '1路', 100)",
+            )
+            db.execSQL("INSERT INTO alert_rules (stopId, routeId, leadMinutes, enabled) VALUES ('s1', '1', 3, 1)")
+        }
+
+        val db = openCurrent()
+
+        // 旧表原样保留(5→6 只建新表,不改旧表)
+        db.query("SELECT key, name FROM favorites").use { cursor ->
+            assertEquals(1, cursor.count)
+            cursor.moveToFirst()
+            assertEquals("route:demo/:1", cursor.getString(0))
+            assertEquals("1路", cursor.getString(1))
+        }
+        db.query("SELECT stopId, leadMinutes, enabled FROM alert_rules").use { cursor ->
+            assertEquals(1, cursor.count)
+            cursor.moveToFirst()
+            assertEquals("s1", cursor.getString(0))
+            assertEquals(3, cursor.getInt(1))
+            assertEquals(1, cursor.getInt(2))
+        }
+        // 两张新表已建好且为空
+        listOf("alight_alerts", "commute_tasks").forEach { table ->
+            db.query("SELECT COUNT(*) FROM $table").use { cursor ->
+                cursor.moveToFirst()
+                assertEquals("$table 迁移后应为空表", 0, cursor.getInt(0))
+            }
         }
     }
 

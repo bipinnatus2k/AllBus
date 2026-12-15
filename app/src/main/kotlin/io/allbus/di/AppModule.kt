@@ -41,7 +41,6 @@ import java.time.Clock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.withContext
 import org.koin.android.ext.koin.androidContext
 import org.koin.dsl.module
@@ -74,9 +73,11 @@ val appModule = module {
         TripScheduleCoordinator(androidContext(), get(), get()).also { it.start(appScope) }
     }
 
-    // 「运营变动」全局开关(方案 §3.3):存储由数据层工单加入 SettingsStore。
-    // 暂时恒定「开」;合并后改为读 SettingsStore 的真实流(见工单 02 汇报)。
-    single<ServiceChangeSwitch> { ServiceChangeSwitch { flowOf(true) } }
+    // 「运营变动」全局开关(方案 §3.3):与通勤任务自身的「推送运营变动」同时满足才推送。
+    // 后台逻辑只认 ServiceChangeSwitch 这个接缝,存储落在这里对接。
+    single<ServiceChangeSwitch> {
+        ServiceChangeSwitch { get<io.allbus.core.datastore.SettingsStore>().operationalAlertsEnabledFlow() }
+    }
 
     // 下车提醒页 / 通勤任务页尚未建成:先不给深链(通知仍可显示,点击无动作);
     // 工单 13/14 建成后在这里换成对应路由的 PendingIntent。
