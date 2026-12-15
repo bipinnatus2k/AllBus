@@ -6,4 +6,22 @@
     <string name="alert_notification_stop">Stop alerts</string>
     <string name="alert_default_route">Bus</string>
     <string name="alert_foreground_title">Following bus arrivals</string>
+
+    <string name="alight_channel_name">Alight alerts</string>
+    <string name="alight_channel_desc">Alerts when you approach your stop</string>
+    <string name="alight_channel_silent_name">Alight alerts (silent)</string>
+    <string name="alight_channel_silent_desc">Alerts when you approach your stop, without vibration</string>
+    <string name="alight_foreground_title">Tracking your alight alert</string>
+    <string name="alight_notify_stops">%1$d stops to go</string>
+    <string name="alight_notify_minutes">Arriving in %1$d min</string>
+    <string name="alight_notify_at_stop">Arriving now</string>
+    <string name="alight_notify_fallback">Approaching your stop</string>
+
+    <string name="commute_channel_name">Commute reminders</string>
+    <string name="commute_channel_desc">Scheduled commute updates</string>
+    <string name="commute_push_title">%1$s · Commute</string>
+    <string name="commute_arrival_at_stop">Arriving now</string>
+    <string name="commute_arrival_minutes">in %1$d min</string>
+    <string name="commute_first_last">First/last %1$s–%2$s</string>
+    <string name="commute_notice_line">Service notice: %1$s</string>
 </resources>

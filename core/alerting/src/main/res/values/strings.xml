@@ -6,4 +6,22 @@
     <string name="alert_notification_stop">停止提醒</string>
     <string name="alert_default_route">公交</string>
     <string name="alert_foreground_title">正在跟随公交到站</string>
+
+    <string name="alight_channel_name">下车提醒</string>
+    <string name="alight_channel_desc">接近下车站时提醒你</string>
+    <string name="alight_channel_silent_name">下车提醒（不震动）</string>
+    <string name="alight_channel_silent_desc">接近下车站时提醒你，但不震动</string>
+    <string name="alight_foreground_title">正在跟踪下车提醒</string>
+    <string name="alight_notify_stops">还有 %1$d 站</string>
+    <string name="alight_notify_minutes">预计 %1$d 分钟后到站</string>
+    <string name="alight_notify_at_stop">即将到站</string>
+    <string name="alight_notify_fallback">即将到达下车站</string>
+
+    <string name="commute_channel_name">定时通勤推送</string>
+    <string name="commute_channel_desc">按设定的时间推送通勤信息</string>
+    <string name="commute_push_title">%1$s · 通勤推送</string>
+    <string name="commute_arrival_at_stop">即将到站</string>
+    <string name="commute_arrival_minutes">%1$d 分钟后</string>
+    <string name="commute_first_last">首末班 %1$s–%2$s</string>
+    <string name="commute_notice_line">运营公告：%1$s</string>
 </resources>

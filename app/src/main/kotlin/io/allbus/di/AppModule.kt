@@ -7,6 +7,12 @@ import io.allbus.MainActivity
 import io.allbus.core.alerting.AlertNavigation
 import io.allbus.core.alerting.AlertRuleRepository
 import io.allbus.core.alerting.AlertScheduleCoordinator
+import io.allbus.core.alerting.AlightAlertRepository
+import io.allbus.core.alerting.AlightNavigation
+import io.allbus.core.alerting.CommuteNavigation
+import io.allbus.core.alerting.CommuteTaskRepository
+import io.allbus.core.alerting.ServiceChangeSwitch
+import io.allbus.core.alerting.TripScheduleCoordinator
 import io.allbus.core.backend.BackendId
 import io.allbus.core.backend.PluginEngine
 import io.allbus.core.data.AndroidLocationProvider
@@ -34,6 +40,7 @@ import java.time.Clock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.withContext
 import org.koin.android.ext.koin.androidContext
 import org.koin.dsl.module
@@ -47,6 +54,8 @@ val appModule = module {
     single { get<AllBusDatabase>().browseHistoryDao() }
     single { get<AllBusDatabase>().favoriteDao() }
     single { get<AllBusDatabase>().alertRuleDao() }
+    single { get<AllBusDatabase>().alightAlertDao() }
+    single { get<AllBusDatabase>().commuteTaskDao() }
     single { io.allbus.core.datastore.SettingsStore(androidContext()) }
 
     // 提醒规则的领域归属(工单 12);调度对账从 App 启动即生效
@@ -54,6 +63,22 @@ val appModule = module {
     single {
         AlertScheduleCoordinator(androidContext(), get()).also { it.start(appScope) }
     }
+
+    // 下车提醒 / 定时通勤推送的领域归属与调度对账(工单 02)
+    single { AlightAlertRepository(get()) }
+    single { CommuteTaskRepository(get()) }
+    single {
+        TripScheduleCoordinator(androidContext(), get(), get()).also { it.start(appScope) }
+    }
+
+    // 「运营变动」全局开关(方案 §3.3):存储由数据层工单加入 SettingsStore。
+    // 暂时恒定「开」;合并后改为读 SettingsStore 的真实流(见工单 02 汇报)。
+    single<ServiceChangeSwitch> { ServiceChangeSwitch { flowOf(true) } }
+
+    // 下车提醒页 / 通勤任务页尚未建成:先不给深链(通知仍可显示,点击无动作);
+    // 工单 13/14 建成后在这里换成对应路由的 PendingIntent。
+    single<AlightNavigation> { AlightNavigation { _, _ -> null } }
+    single<CommuteNavigation> { CommuteNavigation { _, _ -> null } }
 
     // 提醒通知点击 → 站点详情深链(allbus://station?stopId=...&routeId=...&backendId=...&cityId=...)
     single<AlertNavigation> {

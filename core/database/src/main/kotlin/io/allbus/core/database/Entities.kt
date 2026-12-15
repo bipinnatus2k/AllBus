@@ -91,3 +91,69 @@ data class ArrivalCacheEntity(
     val json: String,
     val fetchedAt: Long,
 )
+
+/**
+ * 下车提醒(设计稿「单次行程」):一程一行,跟踪一辆车,接近下车站时提醒。
+ *
+ * 不复用 `alert_rules`:到站规则是「同一站点长期布防」,下车提醒是「这一趟车」的
+ * 单次状态机(车辆、上/下车站、提醒方式、状态、最近看到时间),两者生命周期与
+ * 唯一性语义不同;合并进一张表会让大部分列对其中一种规则永远为 NULL。
+ *
+ * [status] 取值见 `AlightAlertStatus`;只有 `active` 的行进入跟踪。
+ * [lastSeenAt] = 最近一次在线路实时里看到这辆车的时刻(epoch millis),车辆长时间
+ * 从实时中消失时据此结束跟踪,避免永远占着前台服务。
+ */
+@Entity(tableName = "alight_alerts", indices = [Index("status")])
+data class AlightAlertEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val routeId: String,
+    val routeName: String,
+    val directionId: String,
+    /** 跟踪的车辆 id(线路实时里的 VehicleId.raw)。 */
+    val vehicleId: String,
+    val boardingStopId: String,
+    val boardingStopName: String,
+    val alightStopId: String,
+    val alightStopName: String,
+    /** 提醒方式:stops / time / either。 */
+    val triggerMode: String,
+    /** 按站数:剩余站数 ≤ 该值提醒。 */
+    val stopThreshold: Int,
+    /** 按时间:预计到达分钟数 ≤ 该值提醒。 */
+    val minuteThreshold: Int,
+    val vibrate: Boolean = true,
+    val showOnLockScreen: Boolean = true,
+    val createdAt: Long,
+    val lastSeenAt: Long? = null,
+    val status: String,
+    val backendId: String? = null,
+    val cityId: String? = null,
+)
+
+/**
+ * 定时通勤推送任务(设计稿「定时通勤推送」):一个任务 = 一个站点 + 一组线路 + 一个时刻。
+ *
+ * [routes] 是 JSON 数组 `[{"id":"...","name":"..."}]`:线路列表是一组随任务整体替换的
+ * 展示项,单独建关联表会让「整组替换」变成多表事务,收益不抵复杂度。
+ * [lastTriggeredAt] 记录上次触发时刻(epoch millis),用于「同一天不重复推送」与
+ * 「仅一次」任务触发后停用。
+ */
+@Entity(tableName = "commute_tasks", indices = [Index("enabled")])
+data class CommuteTaskEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val stopId: String,
+    val stopName: String,
+    /** 线路列表(JSON);解析失败按空列表处理,不让坏行拖垮后台任务。 */
+    val routes: String,
+    val hour: Int,
+    val minute: Int,
+    /** 重复方式:daily / weekdays / once。 */
+    val repeatMode: String,
+    val pushArrivals: Boolean = true,
+    val pushFirstLast: Boolean = true,
+    val pushServiceChanges: Boolean = true,
+    val enabled: Boolean = true,
+    val lastTriggeredAt: Long? = null,
+    val backendId: String? = null,
+    val cityId: String? = null,
+)
