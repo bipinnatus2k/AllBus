@@ -15,8 +15,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         WidgetPinEntity::class,
         AlertRuleEntity::class,
         ArrivalCacheEntity::class,
+        AlightAlertEntity::class,
+        CommuteTaskEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class AllBusDatabase : RoomDatabase() {
@@ -26,6 +28,8 @@ abstract class AllBusDatabase : RoomDatabase() {
     abstract fun widgetPinDao(): WidgetPinDao
     abstract fun alertRuleDao(): AlertRuleDao
     abstract fun arrivalCacheDao(): ArrivalCacheDao
+    abstract fun alightAlertDao(): AlightAlertDao
+    abstract fun commuteTaskDao(): CommuteTaskDao
 
     companion object {
         internal val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -94,11 +98,69 @@ abstract class AllBusDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v6:下车提醒与定时通勤推送(设计稿「单次行程」「定时通勤推送」)。
+         *
+         * 只新增两张表,不动任何既有表——旧行原样保留,升级后可空表运行。
+         * 表结构必须与 `schemas/.../6.json` 逐列一致,否则 Room 启动校验失败。
+         */
+        internal val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `alight_alerts` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `routeId` TEXT NOT NULL,
+                        `routeName` TEXT NOT NULL,
+                        `directionId` TEXT NOT NULL,
+                        `vehicleId` TEXT NOT NULL,
+                        `boardingStopId` TEXT NOT NULL,
+                        `boardingStopName` TEXT NOT NULL,
+                        `alightStopId` TEXT NOT NULL,
+                        `alightStopName` TEXT NOT NULL,
+                        `triggerMode` TEXT NOT NULL,
+                        `stopThreshold` INTEGER NOT NULL,
+                        `minuteThreshold` INTEGER NOT NULL,
+                        `vibrate` INTEGER NOT NULL,
+                        `showOnLockScreen` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `lastSeenAt` INTEGER,
+                        `status` TEXT NOT NULL,
+                        `backendId` TEXT,
+                        `cityId` TEXT
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_alight_alerts_status` ON `alight_alerts` (`status`)")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `commute_tasks` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `stopId` TEXT NOT NULL,
+                        `stopName` TEXT NOT NULL,
+                        `routes` TEXT NOT NULL,
+                        `hour` INTEGER NOT NULL,
+                        `minute` INTEGER NOT NULL,
+                        `repeatMode` TEXT NOT NULL,
+                        `pushArrivals` INTEGER NOT NULL,
+                        `pushFirstLast` INTEGER NOT NULL,
+                        `pushServiceChanges` INTEGER NOT NULL,
+                        `enabled` INTEGER NOT NULL,
+                        `lastTriggeredAt` INTEGER,
+                        `backendId` TEXT,
+                        `cityId` TEXT
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_commute_tasks_enabled` ON `commute_tasks` (`enabled`)")
+            }
+        }
+
         fun create(context: Context): AllBusDatabase =
             // 不启用 destructive fallback:未来 schema 变更必须显式提供 Migration;
             // 缺失时启动即失败,而不是静默清空用户历史/收藏/提醒。
             Room.databaseBuilder(context, AllBusDatabase::class.java, "allbus.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .build()
     }
 }

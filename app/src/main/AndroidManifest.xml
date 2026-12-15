@@ -57,6 +57,12 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
+        <!-- 下车提醒前台 Service(跟踪指定车辆,dataSync 类型;工单 02) -->
+        <service
+            android:name="io.allbus.core.alerting.AlightAlertService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
         <!-- 「停止提醒」动作接收器 -->
         <receiver
             android:name="io.allbus.core.alerting.AlertActionReceiver"
