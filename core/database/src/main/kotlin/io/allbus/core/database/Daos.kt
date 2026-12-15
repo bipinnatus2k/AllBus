@@ -98,6 +98,10 @@ interface FavoriteDao {
 
     @Delete
     suspend fun delete(entry: FavoriteEntity)
+
+    /** 批量删除(关注详情页批量编辑);主键由仓库按 favoriteKey 生成。 */
+    @Query("DELETE FROM favorites WHERE key IN (:keys)")
+    suspend fun deleteByKeys(keys: List<String>)
 }
 
 @Dao

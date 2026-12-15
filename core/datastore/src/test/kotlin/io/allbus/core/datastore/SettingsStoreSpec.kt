@@ -1,23 +1,20 @@
 package io.allbus.core.datastore
 
-import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.emptyPreferences
 import io.allbus.core.backend.BackendId
 import io.allbus.core.backend.BackendManifest
 import io.allbus.core.backend.EngineKind
 import io.allbus.core.backend.SettingKind
 import io.allbus.core.backend.SettingSpec
+import io.allbus.core.model.BackgroundMode
 import io.allbus.core.model.Capability
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
+import io.allbus.core.model.ThemeColor
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-
 /**
  * SettingsStore 读写语义(JVM)。
  * 用内存版 [DataStore] 替身隔离文件 I/O(datastore 的 Android FileStorage 只能在设备上跑);
@@ -27,7 +24,7 @@ class SettingsStoreSpec {
 
     @Test
     fun `active backend defaults to null then round-trips`() = runTest {
-        val settings = SettingsStore(FakePreferencesDataStore())
+        val settings = SettingsStore(InMemoryPreferencesDataStore())
         assertNull(settings.activeBackendId())
         settings.setActiveBackendId("io.allbus.demo")
         assertEquals("io.allbus.demo", settings.activeBackendId())
@@ -35,7 +32,7 @@ class SettingsStoreSpec {
 
     @Test
     fun `plugins are enabled by default and can be disabled`() = runTest {
-        val settings = SettingsStore(FakePreferencesDataStore())
+        val settings = SettingsStore(InMemoryPreferencesDataStore())
         assertTrue(settings.isPluginEnabled("io.allbus.reference"))
 
         settings.setPluginEnabled("io.allbus.reference", false)
@@ -48,7 +45,7 @@ class SettingsStoreSpec {
 
     @Test
     fun `backend config splits values and secrets and omits blanks`() = runTest {
-        val settings = SettingsStore(FakePreferencesDataStore())
+        val settings = SettingsStore(InMemoryPreferencesDataStore())
         val manifest = BackendManifest(
             id = BackendId("io.allbus.reference"),
             name = "Reference",
@@ -83,7 +80,7 @@ class SettingsStoreSpec {
 
     @Test
     fun `refresh interval override parses long and clears`() = runTest {
-        val settings = SettingsStore(FakePreferencesDataStore())
+        val settings = SettingsStore(InMemoryPreferencesDataStore())
         assertNull(settings.refreshIntervalOverrideMs())
 
         settings.setRefreshIntervalOverrideMs(30_000)
@@ -92,17 +89,139 @@ class SettingsStoreSpec {
         settings.setRefreshIntervalOverrideMs(null)
         assertNull(settings.refreshIntervalOverrideMs())
     }
-}
 
-/** 纯 JVM DataStore 替身;edit/updateData 语义与生产实现一致。 */
-private class FakePreferencesDataStore : DataStore<Preferences> {
-    private val state = MutableStateFlow<Preferences>(emptyPreferences())
+    // ── 通知设置 ────────────────────────────────────────────────────────────
 
-    override val data: Flow<Preferences> = state
+    @Test
+    fun `通知三开关默认值_到站与运营变开_服务通知关`() = runTest {
+        val settings = SettingsStore(InMemoryPreferencesDataStore())
 
-    override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences {
-        val updated = transform(state.value)
-        state.value = updated
-        return updated
+        assertTrue(settings.arrivalAlertsEnabledFlow().first())
+        assertTrue(settings.operationalAlertsEnabledFlow().first())
+        assertFalse(settings.serviceAlertsEnabledFlow().first())
+    }
+
+    @Test
+    fun `通知三开关读写往返`() = runTest {
+        val settings = SettingsStore(InMemoryPreferencesDataStore())
+
+        settings.setArrivalAlertsEnabled(false)
+        settings.setOperationalAlertsEnabled(false)
+        settings.setServiceAlertsEnabled(true)
+
+        assertFalse(settings.arrivalAlertsEnabledFlow().first())
+        assertFalse(settings.operationalAlertsEnabledFlow().first())
+        assertTrue(settings.serviceAlertsEnabledFlow().first())
+    }
+
+    @Test
+    fun `提前提醒站数默认2_写入越界按1到20截断`() = runTest {
+        val settings = SettingsStore(InMemoryPreferencesDataStore())
+        assertEquals(2, settings.alertLeadStopsFlow().first())
+
+        settings.setAlertLeadStops(5)
+        assertEquals(5, settings.alertLeadStopsFlow().first())
+
+        settings.setAlertLeadStops(0)
+        assertEquals(1, settings.alertLeadStopsFlow().first())
+
+        settings.setAlertLeadStops(99)
+        assertEquals(20, settings.alertLeadStopsFlow().first())
+    }
+
+    @Test
+    fun `提前提醒分钟数默认1_写入越界按1到60截断`() = runTest {
+        val settings = SettingsStore(InMemoryPreferencesDataStore())
+        assertEquals(1, settings.alertLeadMinutesFlow().first())
+
+        settings.setAlertLeadMinutes(5)
+        assertEquals(5, settings.alertLeadMinutesFlow().first())
+
+        settings.setAlertLeadMinutes(0)
+        assertEquals(1, settings.alertLeadMinutesFlow().first())
+
+        settings.setAlertLeadMinutes(999)
+        assertEquals(60, settings.alertLeadMinutesFlow().first())
+    }
+
+    @Test
+    fun `免打扰时段默认23点到7点且启用`() = runTest {
+        val settings = SettingsStore(InMemoryPreferencesDataStore())
+
+        assertEquals(
+            QuietHours(enabled = true, startMinuteOfDay = 23 * 60, endMinuteOfDay = 7 * 60),
+            settings.quietHoursFlow().first(),
+        )
+    }
+
+    @Test
+    fun `免打扰时段读写往返_越界分钟截断`() = runTest {
+        val settings = SettingsStore(InMemoryPreferencesDataStore())
+
+        settings.setQuietHours(
+            QuietHours(enabled = false, startMinuteOfDay = 22 * 60, endMinuteOfDay = 6 * 60 + 30),
+        )
+        assertEquals(
+            QuietHours(enabled = false, startMinuteOfDay = 22 * 60, endMinuteOfDay = 6 * 60 + 30),
+            settings.quietHoursFlow().first(),
+        )
+
+        settings.setQuietHours(QuietHours(startMinuteOfDay = -1, endMinuteOfDay = 2000))
+        val clamped = settings.quietHoursFlow().first()
+        assertEquals(0, clamped.startMinuteOfDay)
+        assertEquals(1439, clamped.endMinuteOfDay)
+    }
+
+    @Test
+    fun `提醒声音默认值_自定义标识往返_空串回退默认`() = runTest {
+        val settings = SettingsStore(InMemoryPreferencesDataStore())
+        assertEquals(DEFAULT_REMINDER_SOUND, settings.reminderSoundFlow().first())
+
+        settings.setReminderSound("chime")
+        assertEquals("chime", settings.reminderSoundFlow().first())
+
+        settings.setReminderSound("  ")
+        assertEquals(DEFAULT_REMINDER_SOUND, settings.reminderSoundFlow().first())
+    }
+
+    // ── 外观设置 ────────────────────────────────────────────────────────────
+
+    @Test
+    fun `外观设置默认值`() = runTest {
+        val settings = SettingsStore(InMemoryPreferencesDataStore())
+
+        assertEquals(BackgroundMode.AUTO, settings.backgroundModeFlow().first())
+        assertEquals(ThemeColor.BLUE, settings.themeColorFlow().first())
+        assertEquals(50, settings.ambienceStrengthFlow().first())
+        assertFalse(settings.showMapEnabledFlow().first())
+        assertTrue(settings.followDayNightEnabledFlow().first())
+    }
+
+    @Test
+    fun `外观设置读写往返`() = runTest {
+        val settings = SettingsStore(InMemoryPreferencesDataStore())
+
+        settings.setBackgroundMode(BackgroundMode.WEATHER)
+        settings.setThemeColor(ThemeColor.PINK)
+        settings.setAmbienceStrength(80)
+        settings.setShowMapEnabled(true)
+        settings.setFollowDayNightEnabled(false)
+
+        assertEquals(BackgroundMode.WEATHER, settings.backgroundModeFlow().first())
+        assertEquals(ThemeColor.PINK, settings.themeColorFlow().first())
+        assertEquals(80, settings.ambienceStrengthFlow().first())
+        assertTrue(settings.showMapEnabledFlow().first())
+        assertFalse(settings.followDayNightEnabledFlow().first())
+    }
+
+    @Test
+    fun `氛围强度越界按0到100截断`() = runTest {
+        val settings = SettingsStore(InMemoryPreferencesDataStore())
+
+        settings.setAmbienceStrength(-10)
+        assertEquals(0, settings.ambienceStrengthFlow().first())
+
+        settings.setAmbienceStrength(150)
+        assertEquals(100, settings.ambienceStrengthFlow().first())
     }
 }

@@ -21,6 +21,7 @@ import io.allbus.core.data.SearchRepository
 import io.allbus.core.data.TransitClient
 import io.allbus.core.data.TransitRowRepository
 import io.allbus.core.database.AllBusDatabase
+import io.allbus.core.datastore.NoticeReadRepository
 import io.allbus.core.plugin.PluginContentReader
 import io.allbus.core.runtime.BUNDLED_PLUGINS
 import io.allbus.core.runtime.DEFAULT_BACKEND_ID
@@ -48,6 +49,8 @@ val appModule = module {
     single { get<AllBusDatabase>().favoriteDao() }
     single { get<AllBusDatabase>().alertRuleDao() }
     single { io.allbus.core.datastore.SettingsStore(androidContext()) }
+    // 公告已读状态(§3.4 N1):独立 DataStore 文件,不占数据库版本
+    single { NoticeReadRepository(androidContext()) }
 
     // 提醒规则的领域归属(工单 12);调度对账从 App 启动即生效
     single { AlertRuleRepository(get()) }

@@ -107,6 +107,11 @@ class FakeFavoriteDao : FavoriteDao {
         items.remove(entry.key)
         state.value = items.values.toList()
     }
+
+    override suspend fun deleteByKeys(keys: List<String>) {
+        keys.forEach { items.remove(it) }
+        state.value = items.values.toList()
+    }
 }
 
 /** 内存版提醒规则 DAO(Flow 立即发射当前快照;upsert 对 id == 0 分配自增 id)。 */
