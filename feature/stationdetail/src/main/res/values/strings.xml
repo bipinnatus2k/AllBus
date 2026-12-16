@@ -3,9 +3,15 @@
     <string name="station_title">站点详情</string>
     <string name="station_favorite">收藏站点</string>
     <string name="station_unfavorite">取消收藏站点</string>
-        <string name="station_pin_widget">钉选到小组件</string>
+    <string name="station_pin_widget">钉选到小组件</string>
     <string name="station_pinned">已钉选到小组件</string>
     <string name="station_no_widget">请先在桌面添加小组件</string>
+
+    <!-- 底部操作栏(D5 键位:换向 / 提醒 / 更多) -->
+    <string name="station_bar_direction">换向</string>
+    <string name="station_bar_alert">提醒</string>
+    <string name="station_bar_more">更多</string>
+    <string name="station_alert_saved">已设置到站提醒</string>
 
     <!-- 站点层级 / 站台 / 站内路径 -->
     <string name="station_section_platforms">站台</string>
