@@ -25,7 +25,7 @@ import org.koin.dsl.module
 val featureModules = module {
     // 主页预览快照(跨目的地的过渡首帧种子):主页 VM 记录,三张详情页 VM 读取
     single { HomePanelPreview() }
-    viewModel { HomeViewModel(get(), get(), get(), get(), get(), get()) }
+    viewModel { HomeViewModel(get(), get(), get(), get(), get(), get(), cityDirectories = get()) }
     viewModel { FavoriteDetailViewModel(get(), get(), get()) }
     viewModel { HistoryDetailViewModel(get(), get(), get()) }
     viewModel { NearbyStopDetailViewModel(get(), get(), get(), get()) }

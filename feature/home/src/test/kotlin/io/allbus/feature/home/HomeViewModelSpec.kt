@@ -5,6 +5,7 @@ import app.cash.turbine.ReceiveTurbine
 import app.cash.turbine.test
 import io.allbus.core.backend.BackendCoverage
 import io.allbus.core.backend.CoverageSource
+import io.allbus.core.backend.Scope
 import io.allbus.core.data.FavoriteRepository
 import io.allbus.core.data.HistoryKind
 import io.allbus.core.data.HistoryRepository
@@ -44,6 +45,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -282,6 +284,49 @@ class HomeViewModelSpec {
                 assertTrue(state.favorites.isEmpty())
                 assertTrue(state.nearby.isEmpty())
                 assertEquals(NearbyMode.FALLBACK, state.nearbyMode)
+                assertTrue(state.isFavoritesEmpty)
+                assertEquals(0, state.favoriteRouteCount)
+                cancelAndIgnoreRemainingEvents()
+            }
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun `followed lines count excludes stop favorites`() = runTest(dispatcher) {
+        val favorites = FavoriteRepository(FakeFavoriteDao(), clock = { 1L })
+        favorites.toggleStop(StopSummary(StopId("s1"), "中心站"))
+        favorites.toggleRoute(RouteSummary(RouteId("9"), "9路"))
+        advanceUntilIdle()
+
+        val vm = viewModel(favorites = favorites, scope = backgroundScope)
+        try {
+            vm.state.test {
+                val state = awaitUntil { it.favorites.size == 2 }
+                assertEquals(1, state.favoriteRouteCount)
+                assertEquals(listOf("9路"), state.favoriteRoutes.map { it.name })
+                assertFalse(state.isFavoritesEmpty)
+                cancelAndIgnoreRemainingEvents()
+            }
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun `location label reuses active backend city display name`() = runTest(dispatcher) {
+        val backend = FakeBackend(
+            fakeManifest(
+                capabilities = setOf(Capability.STOP_ARRIVALS),
+                scope = Scope(city = "上海"),
+            ),
+        )
+        val vm = viewModel(backend = backend, scope = backgroundScope)
+        try {
+            vm.state.test {
+                val state = awaitUntil { it.locationLabel != null }
+                assertEquals("上海", state.locationLabel)
                 cancelAndIgnoreRemainingEvents()
             }
         } finally {

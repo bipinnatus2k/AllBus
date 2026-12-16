@@ -17,6 +17,7 @@ class AppRouteSpec {
             AppRoute.FavoriteDetail,
             AppRoute.HistoryDetail,
             AppRoute.NearbyDetail,
+            AppRoute.Weather,
             AppRoute.NoticeDetail("n-1"),
             AppRoute.NoticeDetail("n/\"2"),
             AppRoute.About,

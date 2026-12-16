@@ -53,6 +53,11 @@ sealed interface AppRoute {
     @SerialName("nearby")
     data object NearbyDetail : AppRoute
 
+    /** 天气全屏页(工单 06;本轮无天气数据源,静态降级占位)。 */
+    @Serializable
+    @SerialName("weather")
+    data object Weather : AppRoute
+
     @Serializable
     @SerialName("notice")
     data class NoticeDetail(val noticeId: String) : AppRoute
