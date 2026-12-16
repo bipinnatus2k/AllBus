@@ -8,4 +8,33 @@
     <string name="alert_config_lead_hint">到站前 %1$d 分钟提醒</string>
     <string name="alert_config_cancel">取消</string>
     <string name="alert_config_save">保存</string>
+    <!-- 工单 14:定时通勤推送列表页与编辑页 -->
+    <string name="commute_tasks_title">定时通勤推送</string>
+    <string name="commute_tasks_empty">还没有定时通勤推送</string>
+    <string name="commute_tasks_create">新建</string>
+    <string name="commute_tasks_new_cd">新建定时通勤推送</string>
+    <string name="commute_summary_format">%1$s %2$s</string>
+    <string name="commute_route_separator">、</string>
+    <string name="commute_repeat_daily">每天</string>
+    <string name="commute_repeat_weekdays">工作日</string>
+    <string name="commute_repeat_once">仅一次</string>
+    <string name="commute_edit_push_time">推送时间</string>
+    <string name="commute_edit_time_hour">时</string>
+    <string name="commute_edit_time_minute">分</string>
+    <string name="commute_edit_time_save">保存</string>
+    <string name="commute_edit_repeat_header">重复</string>
+    <string name="commute_edit_content_header">推送内容</string>
+    <string name="commute_edit_push_arrivals">推送到站时间</string>
+    <string name="commute_edit_push_first_last">推送首末班</string>
+    <string name="commute_edit_push_service_changes">推送运营变动</string>
+    <string name="commute_edit_service_hint">运营变动还需在通知设置里开启全局的运营变动开关</string>
+    <string name="commute_edit_stop_header">推送站点</string>
+    <string name="commute_edit_stop_pick">选择站点</string>
+    <string name="commute_edit_stop_none">请先关注站点，回来后即可选择</string>
+    <string name="commute_edit_routes_header">推送线路</string>
+    <string name="commute_edit_routes_none">请先关注线路，回来后即可选择</string>
+    <string name="commute_edit_validation">请选择站点和至少一条线路</string>
+    <string name="commute_edit_save">保存</string>
+    <string name="commute_edit_delete">删除任务</string>
+    <string name="commute_edit_not_found">任务不存在</string>
 </resources>

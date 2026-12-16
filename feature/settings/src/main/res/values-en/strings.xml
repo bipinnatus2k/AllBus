@@ -59,8 +59,10 @@
     <string name="settings_alight_value">%1$d stops ahead</string>
     <string name="settings_alight_empty">Not created</string>
     <string name="settings_commute_row">Scheduled commute push</string>
-    <string name="settings_commute_empty">Not created</string>
+    <string name="settings_commute_empty">Off</string>
     <string name="settings_commute_weekdays">Weekdays</string>
+    <string name="settings_commute_daily">Daily</string>
+    <string name="settings_commute_once">Once</string>
     <string name="settings_commute_weekdays_time">%1$s %2$s</string>
     <string name="settings_clear_cache_row">Clear cache</string>
     <string name="settings_wifi_download_row">Download maps on Wi-Fi only</string>

@@ -416,17 +416,20 @@ private fun SettingsHomePane(
                     )
                 }
                 item(key = "commute-row") {
+                    // 工单 14:第一条启用任务的「重复 + HH:mm」;无启用任务显示「未开启」。
                     val summary = commuteSummary(state.commuteTask)
                     val summaryText = summary?.let {
-                        if (it.repeat == io.allbus.core.alerting.CommuteRepeat.WEEKDAYS) {
-                            stringResource(
-                                R.string.settings_commute_weekdays_time,
-                                stringResource(R.string.settings_commute_weekdays),
-                                it.time,
-                            )
-                        } else {
-                            it.time
-                        }
+                        val repeatLabel = stringResource(
+                            when (it.repeat) {
+                                io.allbus.core.alerting.CommuteRepeat.DAILY ->
+                                    R.string.settings_commute_daily
+                                io.allbus.core.alerting.CommuteRepeat.WEEKDAYS ->
+                                    R.string.settings_commute_weekdays
+                                io.allbus.core.alerting.CommuteRepeat.ONCE ->
+                                    R.string.settings_commute_once
+                            },
+                        )
+                        stringResource(R.string.settings_commute_weekdays_time, repeatLabel, it.time)
                     }
                     SettingsValueRow(
                         title = stringResource(R.string.settings_commute_row),

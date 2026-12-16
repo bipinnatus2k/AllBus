@@ -8,4 +8,33 @@
     <string name="alert_config_lead_hint">Remind %1$d min before arrival</string>
     <string name="alert_config_cancel">Cancel</string>
     <string name="alert_config_save">Save</string>
+    <!-- Ticket 14: scheduled commute push list and edit screens -->
+    <string name="commute_tasks_title">Scheduled commute push</string>
+    <string name="commute_tasks_empty">No scheduled commute pushes yet</string>
+    <string name="commute_tasks_create">New</string>
+    <string name="commute_tasks_new_cd">New scheduled commute push</string>
+    <string name="commute_summary_format">%1$s %2$s</string>
+    <string name="commute_route_separator">, </string>
+    <string name="commute_repeat_daily">Daily</string>
+    <string name="commute_repeat_weekdays">Weekdays</string>
+    <string name="commute_repeat_once">Once</string>
+    <string name="commute_edit_push_time">Push time</string>
+    <string name="commute_edit_time_hour">Hour</string>
+    <string name="commute_edit_time_minute">Minute</string>
+    <string name="commute_edit_time_save">Save</string>
+    <string name="commute_edit_repeat_header">Repeat</string>
+    <string name="commute_edit_content_header">Push content</string>
+    <string name="commute_edit_push_arrivals">Arrival times</string>
+    <string name="commute_edit_push_first_last">First &amp; last buses</string>
+    <string name="commute_edit_push_service_changes">Service changes</string>
+    <string name="commute_edit_service_hint">Service changes also need the global service-change switch in Notification settings</string>
+    <string name="commute_edit_stop_header">Push stop</string>
+    <string name="commute_edit_stop_pick">Choose a stop</string>
+    <string name="commute_edit_stop_none">Follow a stop first, then pick it here</string>
+    <string name="commute_edit_routes_header">Push routes</string>
+    <string name="commute_edit_routes_none">Follow a route first, then pick it here</string>
+    <string name="commute_edit_validation">Pick a stop and at least one route</string>
+    <string name="commute_edit_save">Save</string>
+    <string name="commute_edit_delete">Delete task</string>
+    <string name="commute_edit_not_found">Task not found</string>
 </resources>

@@ -59,8 +59,10 @@
     <string name="settings_alight_value">提前 %1$d 站</string>
     <string name="settings_alight_empty">未创建</string>
     <string name="settings_commute_row">定时通勤推送</string>
-    <string name="settings_commute_empty">未创建</string>
+    <string name="settings_commute_empty">未开启</string>
     <string name="settings_commute_weekdays">工作日</string>
+    <string name="settings_commute_daily">每天</string>
+    <string name="settings_commute_once">仅一次</string>
     <string name="settings_commute_weekdays_time">%1$s %2$s</string>
     <string name="settings_clear_cache_row">清除缓存</string>
     <string name="settings_wifi_download_row">仅 Wi-Fi 下载地图</string>
