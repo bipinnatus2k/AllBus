@@ -3,6 +3,8 @@ package io.allbus.di
 import io.allbus.core.data.SiteId
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.StopId
+import io.allbus.feature.alert.CommuteTaskEditViewModel
+import io.allbus.feature.alert.CommuteTasksViewModel
 import io.allbus.feature.home.FavoriteDetailViewModel
 import io.allbus.feature.home.HistoryDetailViewModel
 import io.allbus.feature.home.HomePanelPreview
@@ -47,6 +49,9 @@ val featureModules = module {
         )
     }
     viewModel { NoticesViewModel(get(), get()) }
+    // 工单 14:定时通勤推送列表页与编辑页(taskId 经 parametersOf 注入,空 = 新建)
+    viewModel { CommuteTasksViewModel(get()) }
+    viewModel { (taskId: Long?) -> CommuteTaskEditViewModel(get(), get(), taskId) }
     // 工单 04:仅 Wi-Fi 下载地图独立开关存储(只存值,不占用 core:datastore 既有字段语义)
     single { WifiOnlyDownloadStore(androidContext()) }
     viewModel {

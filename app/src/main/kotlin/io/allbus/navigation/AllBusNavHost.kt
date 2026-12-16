@@ -42,6 +42,8 @@ import io.allbus.core.model.BackgroundMode
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.StopId
 import io.allbus.feature.about.AboutScreen
+import io.allbus.feature.alert.CommuteTaskEditScreen
+import io.allbus.feature.alert.CommuteTasksScreen
 import io.allbus.feature.home.FavoriteDetailScreen
 import io.allbus.feature.home.HistoryDetailScreen
 import io.allbus.feature.home.HomePanel
@@ -90,7 +92,7 @@ private val RootRoute = AppRoute.Main.encode()
  *   androidx Navigation 的 `saveState/restoreState`);返回键在非首页 Tab 上先回首页。
  * - 液态玻璃布线(docs/liquid-glass-migration.md §3.2):根级 AllBusGlassBackdrop 提供 backdrop,
  *   光场画在来源层最底部,NavHost 外层包 mochiBackdropSource;dock 是来源层之外的兄弟。
- * - 深链 `allbus://station?stopId=…&routeId=…` 由 MainActivity 传入 [deepLink],消费后回调清空。
+ * - 深链 `allbus://station?stopId=…&routeId=…` / `allbus://commute?taskId=…` 由 MainActivity 传入 [deepLink],消费后回调清空。
  * - 外观设置(v3 工单 03):[backgroundMode]/[ambienceStrength] 透传给根级 [AllBusLightField],
  *   默认值与旧行为一致(AUTO + 50)。
  */
@@ -141,6 +143,17 @@ fun AllBusNavHost(
     val currentOnConsumeDeepLink by rememberUpdatedState(onConsumeDeepLink)
     LaunchedEffect(deepLink) {
         val uri = deepLink ?: return@LaunchedEffect
+        if (uri.scheme == "allbus" && uri.host == "commute") {
+            // 工单 14:通勤推送通知深链 allbus://commute?taskId=<id>;无 taskId 落列表页
+            val taskId = uri.getQueryParameter("taskId")?.toLongOrNull()
+            navigator.pushOnce(
+                if (taskId != null) {
+                    AppRoute.CommuteTaskEdit(taskId = taskId)
+                } else {
+                    AppRoute.CommuteTasks
+                },
+            )
+        }
         if (uri.scheme == "allbus" && uri.host == "station") {
             // 兼容两种写法:path 段(allbus://station/{stopId})与 query(stopId=…)
             val stopId = uri.getQueryParameter("stopId") ?: uri.pathSegments.firstOrNull()
@@ -247,6 +260,7 @@ private fun ScreenChrome(
 
 /** 路由内容:按 [AppRoute] 分派;ViewModelStore 按路由值取,同路由重复压栈共享一份。 */
 @Composable
+@Suppress("LongMethod") // 路由分派:每新增一屏 +数行,拆分只增加跳转成本(与 SettingsScreen 同口径)
 private fun AppNavContent(
     route: AppRoute,
     selectedTabKey: String,
@@ -354,19 +368,22 @@ private fun AppNavContent(
                 onNavigateUp = onNavigateUp,
             )
 
-            // 工单 13/14 真屏未落地前占位(仅文案,不带数据操作);路由字段已由工单 04 预定义。
+            // 工单 13 真屏未落地前占位(仅文案,不带数据操作);路由字段已由工单 04 预定义。
             is AppRoute.AlightAlert -> ComingSoonPlaceholder(
                 title = stringResource(io.allbus.feature.settings.R.string.settings_alight_row),
                 onNavigateUp = onNavigateUp,
             )
 
-            AppRoute.CommuteTasks -> ComingSoonPlaceholder(
-                title = stringResource(io.allbus.feature.settings.R.string.settings_commute_row),
+            // 工单 14:定时通勤推送列表页 / 编辑页真屏
+            AppRoute.CommuteTasks -> CommuteTasksScreen(
+                viewModel = koinViewModel(),
                 onNavigateUp = onNavigateUp,
+                onOpenTask = { taskId -> pushRoute(AppRoute.CommuteTaskEdit(taskId = taskId)) },
+                onCreateTask = { pushRoute(AppRoute.CommuteTaskEdit()) },
             )
 
-            is AppRoute.CommuteTaskEdit -> ComingSoonPlaceholder(
-                title = stringResource(io.allbus.feature.settings.R.string.settings_commute_row),
+            is AppRoute.CommuteTaskEdit -> CommuteTaskEditScreen(
+                viewModel = koinViewModel { parametersOf(route.taskId) },
                 onNavigateUp = onNavigateUp,
             )
         }
@@ -530,8 +547,8 @@ private fun MochiNavigator.pushOnce(route: AppRoute) {
 }
 
 /**
- * 工单 04 跨工单占位:下车提醒页(工单 13)、通勤任务页(工单 14)真屏落地前,
- * 仅显示「即将上线」文案,不带任何数据操作。真屏合并后替换此处分派即可。
+ * 工单 04 跨工单占位:下车提醒页(工单 13)真屏落地前,
+ * 仅显示「即将上线」文案,不带任何数据操作。通勤任务页已由工单 14 替换为真屏。
  */
 @Composable
 private fun ComingSoonPlaceholder(

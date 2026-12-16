@@ -23,7 +23,7 @@ import ui.feice.mochi.utils.mochiEnableEdgeToEdge
 
 /** 新架构组合根(docs/architecture.md §2)。旧 io.allbus.ui.MainActivity 于 P9 删除。 */
 class MainActivity : ComponentActivity() {
-    /** 深链 `allbus://station?stopId=…&routeId=…`;消费后由 AllBusNavHost 清空,避免重组重复压栈。 */
+    /** 深链 `allbus://station?stopId=…&routeId=…` / `allbus://commute?taskId=…`;消费后由 AllBusNavHost 清空,避免重组重复压栈。 */
     private var deepLink by mutableStateOf<Uri?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {

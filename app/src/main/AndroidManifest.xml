@@ -49,6 +49,18 @@
                     android:scheme="allbus"
                     android:host="station" />
             </intent-filter>
+
+            <!-- 通勤推送通知深链:allbus://commute?taskId=... (工单 14) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data
+                    android:scheme="allbus"
+                    android:host="commute" />
+            </intent-filter>
         </activity>
 
         <!-- 到站提醒前台 Service(细轮询,dataSync 类型,docs/architecture.md §10) -->

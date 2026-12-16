@@ -203,6 +203,7 @@ dependencies {
     implementation(project(":feature:stationdetail"))
     implementation(project(":feature:notices"))
     implementation(project(":feature:settings"))
+    implementation(project(":feature:alert"))
     implementation(project(":feature:about"))
     implementation(platform(libs.koin.bom))
     implementation(libs.koin.android)
