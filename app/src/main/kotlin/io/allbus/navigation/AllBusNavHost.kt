@@ -35,6 +35,7 @@ import io.allbus.core.component.tabbar.AllBusDockBar
 import io.allbus.core.component.tabbar.AllBusDockDefaults
 import io.allbus.core.data.SiteId
 import io.allbus.core.designsystem.theme.AllBusLightField
+import io.allbus.core.model.BackgroundMode
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.StopId
 import io.allbus.feature.about.AboutScreen
@@ -83,12 +84,16 @@ private val RootRoute = AppRoute.Main.encode()
  * - 液态玻璃布线(docs/liquid-glass-migration.md §3.2):根级 AllBusGlassBackdrop 提供 backdrop,
  *   光场画在来源层最底部,NavHost 外层包 mochiBackdropSource;dock 是来源层之外的兄弟。
  * - 深链 `allbus://station?stopId=…&routeId=…` 由 MainActivity 传入 [deepLink],消费后回调清空。
+ * - 外观设置(v3 工单 03):[backgroundMode]/[ambienceStrength] 透传给根级 [AllBusLightField],
+ *   默认值与旧行为一致(AUTO + 50)。
  */
 @Composable
 fun AllBusNavHost(
     modifier: Modifier = Modifier,
     deepLink: Uri? = null,
     onConsumeDeepLink: () -> Unit = {},
+    backgroundMode: BackgroundMode = BackgroundMode.AUTO,
+    ambienceStrength: Int = 50,
 ) {
     val navigator = rememberMochiNavigator(root = RootRoute)
     val context = LocalContext.current
@@ -154,6 +159,8 @@ fun AllBusNavHost(
         selectedIndex = selectedIndex,
         onSelectTab = onSelectTab,
         dockItems = dockItems,
+        backgroundMode = backgroundMode,
+        ambienceStrength = ambienceStrength,
     ) { raw ->
         AppNavContent(
             route = AppRoute.decode(raw) ?: AppRoute.Main,
@@ -181,6 +188,8 @@ private fun ScreenChrome(
     onSelectTab: (String) -> Unit,
     dockItems: ImmutableList<MochiTabItem>,
     modifier: Modifier = Modifier,
+    backgroundMode: BackgroundMode = BackgroundMode.AUTO,
+    ambienceStrength: Int = 50,
     content: @Composable (route: String) -> Unit,
 ) {
     Box(modifier = modifier) {
@@ -201,7 +210,10 @@ private fun ScreenChrome(
         CompositionLocalProvider(LocalMochiBottomBarInset provides if (showDock) dockInset else 0.dp) {
             // 玻璃取样来源层:光场在最底部(玻璃才有可折射的背景)+ MochiNavHost;backdrop 为 null 时是 no-op
             Box(modifier = Modifier.mochiBackdropSource(backdrop)) {
-                AllBusLightField()
+                AllBusLightField(
+                    backgroundMode = backgroundMode,
+                    ambienceStrength = ambienceStrength,
+                )
                 MochiNavHost(
                     navigator = navigator,
                     modifier = remember(tabScrollBehavior) {
