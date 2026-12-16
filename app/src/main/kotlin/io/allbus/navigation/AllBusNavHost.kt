@@ -6,7 +6,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -31,6 +33,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import io.allbus.R
+import io.allbus.core.component.layout.AppScaffold
 import io.allbus.core.component.tabbar.AllBusDockBar
 import io.allbus.core.component.tabbar.AllBusDockDefaults
 import io.allbus.core.data.SiteId
@@ -47,6 +50,8 @@ import io.allbus.feature.home.NearbyStopDetailScreen
 import io.allbus.feature.notices.NoticesScreen
 import io.allbus.feature.routedetail.RouteDetailScreen
 import io.allbus.feature.search.SearchScreen
+import io.allbus.feature.settings.AppearanceSettingsScreen
+import io.allbus.feature.settings.NotificationSettingsScreen
 import io.allbus.feature.settings.SettingsScreen
 import io.allbus.feature.stationdetail.StationDetailScreen
 import io.allbus.widget.glance.details.WidgetPinner
@@ -55,7 +60,9 @@ import kotlinx.collections.immutable.toImmutableList
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 import org.koin.core.parameter.parametersOf
+import ui.feice.mochi.basic.MochiBarIconButton
 import ui.feice.mochi.basic.MochiTabItem
+import ui.feice.mochi.basic.Text
 import ui.feice.mochi.basic.rememberMochiTabBarScrollBehavior
 import ui.feice.mochi.effect.glass.LocalMochiBackdrop
 import ui.feice.mochi.effect.glass.mochiBackdropSource
@@ -325,6 +332,43 @@ private fun AppNavContent(
             )
 
             AppRoute.About -> AboutScreen(onNavigateUp = onNavigateUp)
+
+            // 工单 04:设置主页压栈形态(工单 05 从「我的」页进入);设置 Tab 旧入口见 MainTabs。
+            AppRoute.Settings -> SettingsScreen(
+                viewModel = koinViewModel(),
+                onNavigateToAbout = { pushRoute(AppRoute.About) },
+                onNavigateToAppearance = { pushRoute(AppRoute.AppearanceSettings) },
+                onNavigateToNotification = { pushRoute(AppRoute.NotificationSettings) },
+                onNavigateToAlightAlert = { pushRoute(AppRoute.AlightAlert()) },
+                onNavigateToCommuteTasks = { pushRoute(AppRoute.CommuteTasks) },
+                onNavigateUp = onNavigateUp,
+            )
+
+            AppRoute.AppearanceSettings -> AppearanceSettingsScreen(
+                viewModel = koinViewModel(),
+                onNavigateUp = onNavigateUp,
+            )
+
+            AppRoute.NotificationSettings -> NotificationSettingsScreen(
+                viewModel = koinViewModel(),
+                onNavigateUp = onNavigateUp,
+            )
+
+            // 工单 13/14 真屏未落地前占位(仅文案,不带数据操作);路由字段已由工单 04 预定义。
+            is AppRoute.AlightAlert -> ComingSoonPlaceholder(
+                title = stringResource(io.allbus.feature.settings.R.string.settings_alight_row),
+                onNavigateUp = onNavigateUp,
+            )
+
+            AppRoute.CommuteTasks -> ComingSoonPlaceholder(
+                title = stringResource(io.allbus.feature.settings.R.string.settings_commute_row),
+                onNavigateUp = onNavigateUp,
+            )
+
+            is AppRoute.CommuteTaskEdit -> ComingSoonPlaceholder(
+                title = stringResource(io.allbus.feature.settings.R.string.settings_commute_row),
+                onNavigateUp = onNavigateUp,
+            )
         }
     }
 }
@@ -376,6 +420,10 @@ private fun MainTabs(
             "setting" -> SettingsScreen(
                 viewModel = koinViewModel(),
                 onNavigateToAbout = { pushRoute(AppRoute.About) },
+                onNavigateToAppearance = { pushRoute(AppRoute.AppearanceSettings) },
+                onNavigateToNotification = { pushRoute(AppRoute.NotificationSettings) },
+                onNavigateToAlightAlert = { pushRoute(AppRoute.AlightAlert()) },
+                onNavigateToCommuteTasks = { pushRoute(AppRoute.CommuteTasks) },
             )
 
             "search" -> SearchScreen(
@@ -475,4 +523,30 @@ private class RouteViewModelStoreOwner : ViewModelStoreOwner {
 private fun MochiNavigator.pushOnce(route: AppRoute) {
     val encoded = route.encode()
     if (current != encoded) push(encoded)
+}
+
+/**
+ * 工单 04 跨工单占位:下车提醒页(工单 13)、通勤任务页(工单 14)真屏落地前,
+ * 仅显示「即将上线」文案,不带任何数据操作。真屏合并后替换此处分派即可。
+ */
+@Composable
+private fun ComingSoonPlaceholder(
+    title: String,
+    onNavigateUp: () -> Unit,
+) {
+    AppScaffold(
+        title = title,
+        navigationIcon = {
+            MochiBarIconButton(onClick = onNavigateUp) {
+                MochiIonicon(name = "chevron-back", contentDescription = null)
+            }
+        },
+    ) {
+        Box(
+            modifier = Modifier.fillMaxSize().padding(24.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(text = stringResource(R.string.feature_coming_soon))
+        }
+    }
 }

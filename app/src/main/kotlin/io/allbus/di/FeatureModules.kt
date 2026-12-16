@@ -12,7 +12,9 @@ import io.allbus.feature.notices.NoticesViewModel
 import io.allbus.feature.routedetail.RouteDetailViewModel
 import io.allbus.feature.search.SearchViewModel
 import io.allbus.feature.settings.SettingsViewModel
+import io.allbus.feature.settings.WifiOnlyDownloadStore
 import io.allbus.feature.stationdetail.StationDetailViewModel
+import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 
@@ -45,11 +47,18 @@ val featureModules = module {
         )
     }
     viewModel { NoticesViewModel(get()) }
+    // 工单 04:仅 Wi-Fi 下载地图独立开关存储(只存值,不占用 core:datastore 既有字段语义)
+    single { WifiOnlyDownloadStore(androidContext()) }
     viewModel {
         SettingsViewModel(
             client = get(),
             alertRules = get(),
             gateway = get(),
+            settingsStore = get(),
+            alightAlerts = get(),
+            commuteTasks = get(),
+            wifiOnlyDownloadFlow = get<WifiOnlyDownloadStore>().enabledFlow(),
+            setWifiOnlyDownload = { enabled -> get<WifiOnlyDownloadStore>().setEnabled(enabled) },
         )
     }
 }
