@@ -1,6 +1,7 @@
 package io.allbus.feature.routedetail
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -9,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -53,11 +55,14 @@ fun ScheduleSheet(
             val tabLabels = directions.map { direction ->
                 stringResource(R.string.route_depart_to, directionLabel(direction))
             }.toImmutableList()
-            MochiSegmentedControl(
-                selectedIndex = selected,
-                onSelect = { selected = it },
-                items = tabLabels,
-            )
+            // D3:顶部方向 switch 居中,其余整面不动。
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                MochiSegmentedControl(
+                    selectedIndex = selected,
+                    onSelect = { selected = it },
+                    items = tabLabels,
+                )
+            }
             DirectionSchedule(directions[selected], quote)
         }
     }

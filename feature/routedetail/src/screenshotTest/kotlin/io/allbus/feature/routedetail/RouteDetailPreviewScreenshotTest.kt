@@ -134,8 +134,8 @@ private fun RouteDetailSamples() {
             firstBus = LocalTime.of(5, 0),
             lastBus = LocalTime.of(23, 0),
             fare = "2-6元",
-            onToggleDirection = {},
             onOpenSchedule = {},
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         )
         FocusCard(
             stopName = "天安门西",
@@ -160,9 +160,11 @@ private fun RouteDetailSamples() {
         )
         RouteDetailBottomBar(
             isVerticalView = false,
-            onToggleView = {},
+            onOpenSchedule = {},
             onOpenAlert = {},
+            onToggleView = {},
             onPinWidget = {},
+            onSwitchDirection = {},
         )
         Box(modifier = Modifier.height(280.dp)) {
             VerticalStopTimeline(

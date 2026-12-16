@@ -41,8 +41,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * RouteDetail 屏 Compose 测试(testTag: route/timeline、direction/switcher)。
- * 方向切换经 UI 点击(换向钮) → VM 状态切换 → 站点表重绘(他机执行)。
+ * RouteDetail 屏 Compose 测试(testTag: route/timeline、route/bar-direction)。
+ * 方向切换经 UI 点击(底栏换向键) → VM 状态切换 → 站点表重绘(他机执行)。
  */
 @RunWith(AndroidJUnit4::class)
 class RouteDetailScreenTest {
@@ -89,12 +89,12 @@ class RouteDetailScreenTest {
         }
 
         compose.waitUntil(5_000) { vm.state.value.detail is TransitOutcome.Ok<*> }
-        compose.onNodeWithTag("direction/switcher").assertIsDisplayed()
+        compose.onNodeWithTag("route/bar-direction").assertIsDisplayed()
         compose.onNodeWithTag("route/timeline").assertIsDisplayed()
         // 线路图站名为竖排分块,整串文本以站点列的 contentDescription 暴露
         compose.onNodeWithContentDescription("去程站1").assertIsDisplayed()
 
-        // RouteMeta 换向钮(内容描述=换向)切换到另一方向
+        // 底栏换向键(内容描述=换向)切换到另一方向
         compose.onNodeWithContentDescription("换向").performClick()
         compose.waitUntil(5_000) { vm.state.value.directionId?.raw == "1" }
         compose.waitUntil(5_000) {

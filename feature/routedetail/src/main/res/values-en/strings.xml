@@ -58,11 +58,15 @@
     <string name="route_refresh_updated">Updated %1$s</string>
     <string name="route_refreshing">Updating…</string>
 
-    <!-- Bottom bar -->
-    <string name="route_bar_alert">Boarding alert</string>
+    <!-- Bottom bar (D5 keys: schedule / alert / more / reverse; view switch & pin live in More) -->
+    <string name="route_bar_schedule">Timetable</string>
+    <string name="route_bar_alert">Reminder</string>
+    <string name="route_bar_more">More</string>
+    <string name="route_bar_direction">Reverse</string>
     <string name="route_bar_view_vertical">Vertical view</string>
     <string name="route_bar_view_horizontal">Horizontal view</string>
     <string name="route_bar_pin">Widget shortcut</string>
+    <string name="route_menu_pin">Pin widget</string>
     <string name="route_pin_missing">Add the route widget to your home screen first</string>
     <string name="route_pin_done">Pinned to the route widget</string>
     <string name="route_alert_saved">Boarding alert set</string>

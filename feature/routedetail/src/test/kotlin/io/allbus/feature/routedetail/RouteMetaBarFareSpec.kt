@@ -37,7 +37,6 @@ class RouteMetaBarFareSpec {
                     lastBus = LocalTime.of(22, 30),
                     fare = fare,
                     fareInfo = fareInfo,
-                    onToggleDirection = {},
                     onOpenSchedule = {},
                 )
             }

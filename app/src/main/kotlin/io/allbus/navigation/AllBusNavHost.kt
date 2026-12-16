@@ -296,6 +296,7 @@ private fun AppNavContent(
                 onPinToWidget = { stop, routeId ->
                     WidgetPinner.pin(context, stop, routeId, SiteId.of(route.backendId, route.cityId))
                 },
+                onSaveAlertRule = saveAlertRule,
                 onNavigateUp = onNavigateUp,
                 onNavigateRoute = { routeId ->
                     pushRoute(
