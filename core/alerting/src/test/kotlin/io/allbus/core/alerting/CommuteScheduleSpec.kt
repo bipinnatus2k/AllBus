@@ -148,4 +148,25 @@ class CommuteScheduleSpec {
     fun `从未触发_不跳过`() {
         assertFalse(CommuteSchedule.alreadyTriggered(task(), at("2026-12-16T09:01").toInstant(), zone))
     }
+
+    @Test
+    fun `迟到在容忍窗内_不算过期`() {
+        val trigger = at("2026-12-16T09:00").toInstant().toEpochMilli()
+        val now = at("2026-12-16T09:25").toInstant()
+        assertFalse(CommuteSchedule.isStale(trigger, now))
+    }
+
+    @Test
+    fun `迟到超容忍窗_算过期`() {
+        val trigger = at("2026-12-16T09:00").toInstant().toEpochMilli()
+        val now = at("2026-12-16T10:00").toInstant()
+        assertTrue(CommuteSchedule.isStale(trigger, now))
+    }
+
+    @Test
+    fun `迟到正好等于容忍窗_不算过期`() {
+        val trigger = at("2026-12-16T09:00").toInstant().toEpochMilli()
+        val now = at("2026-12-16T09:30").toInstant()
+        assertFalse(CommuteSchedule.isStale(trigger, now))
+    }
 }

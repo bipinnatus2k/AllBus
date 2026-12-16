@@ -3,8 +3,13 @@ package io.allbus.core.alerting
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
@@ -32,11 +37,9 @@ class TripScheduleCoordinator(
                 alights.active()
                     .map { it.isNotEmpty() }
                     .distinctUntilChanged()
-                    .collect { anyActive ->
+                    .collectLatest { anyActive ->
                         if (anyActive) {
-                            // Android 12+ 后台启动 FGS 可能被系统拒绝(同到站提醒):
-                            // 失败时由用户下一次打开应用/Service 的 START_STICKY 继续。
-                            runCatching { startAlightAlertService(context) }
+                            ensureAlightServiceRunning()
                         } else {
                             stopAlightAlertService(context)
                         }
@@ -48,5 +51,24 @@ class TripScheduleCoordinator(
                     .collect { tasks -> CommutePushWorker.reconcile(context, tasks) }
             }
         }
+    }
+
+    /**
+     * 保证 [AlightAlertService] 被拉起。Android 12+ 后台启动 FGS 会被系统拒绝
+     * (例如进程被 Worker 唤醒时):失败后按 [RETRY_INTERVAL_MS] 重试,直到成功或
+     * 提醒全部结束(新值到来取消本协程);用户打开 App 后重试即可恢复跟踪,不会因
+     * `distinctUntilChanged` 压制而永远不再尝试。
+     */
+    private suspend fun ensureAlightServiceRunning() {
+        while (currentCoroutineContext().isActive) {
+            val started = runCatching { startAlightAlertService(context) }.isSuccess
+            if (started) return
+            delay(RETRY_INTERVAL_MS)
+            if (alights.active().first().isEmpty()) return
+        }
+    }
+
+    private companion object {
+        const val RETRY_INTERVAL_MS = 30_000L
     }
 }

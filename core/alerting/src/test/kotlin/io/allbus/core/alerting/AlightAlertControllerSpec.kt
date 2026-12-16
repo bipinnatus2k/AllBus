@@ -182,4 +182,28 @@ class AlightAlertControllerSpec {
 
         assertEquals(0, backend.arrivalsCalls)
     }
+
+    @Test
+    fun `线路静态取数失败_返回错误而不是按没看到计时`() = runTest {
+        val backend = backend()
+        stubRoute(backend)
+        backend.detailHandler = { TransitOutcome.Err(io.allbus.core.model.TransitError.Network()) }
+
+        val observation = AlightAlertController(client(backend), clock).observe(alert())
+
+        assertFalse(observation.vehicleSeen)
+        assertTrue("取数失败要带 error,Service 本轮才不会推进消失计时", observation.error != null)
+    }
+
+    @Test
+    fun `下车站不在方向站点表_返回错误`() = runTest {
+        val backend = backend()
+        stubRoute(backend)
+
+        val observation = AlightAlertController(client(backend), clock)
+            .observe(alert().copy(alightStopId = "s-not-on-route"))
+
+        assertFalse(observation.vehicleSeen)
+        assertTrue(observation.error != null)
+    }
 }

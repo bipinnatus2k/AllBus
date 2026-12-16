@@ -45,27 +45,47 @@ class CommutePushWorker(
         if (!task.enabled) return Result.success()
 
         val now = Instant.now()
-        // WorkManager 重跑/重复入队时不要同一天推两次;「仅一次」任务触发过就不再推
-        if (!CommuteSchedule.alreadyTriggered(task, now)) {
-            val content = CommutePushComposer(applicationContext, transit, serviceChanges).compose(task, now)
-            if (content != null) {
-                AlertNotifications.notifyCommute(
-                    context = applicationContext,
-                    taskId = task.id,
-                    title = content.title,
-                    body = content.body,
-                    contentIntent = navigation.contentIntent(applicationContext, task),
-                )
+        val triggerAtMs = inputData.getLong(KEY_TRIGGER_AT, -1L)
+        try {
+            // WorkManager 重跑/重复入队时不要同一天推两次;「仅一次」任务触发过就不再推;
+            // 设备关机/重启后补跑且迟到太久也跳过本次推送(仍记触发并排下一次)。
+            val stale = triggerAtMs > 0L && CommuteSchedule.isStale(triggerAtMs, now)
+            if (!CommuteSchedule.alreadyTriggered(task, now) && !stale) {
+                val content = CommutePushComposer(applicationContext, transit, serviceChanges).compose(task, now)
+                if (content != null) {
+                    AlertNotifications.notifyCommute(
+                        context = applicationContext,
+                        taskId = task.id,
+                        title = content.title,
+                        body = content.body,
+                        contentIntent = navigation.contentIntent(applicationContext, task),
+                    )
+                }
+                // 即使本轮没组出内容也算触发过:用户设定的是「到点提醒」,不是「有数据才提醒」
+                tasks.markTriggered(task.id, now.toEpochMilli())
+            } else if (stale) {
+                android.util.Log.w(TAG, "通勤推送迟到过久已跳过: task=${task.id} triggerAt=$triggerAtMs now=${now.toEpochMilli()}")
             }
-            // 即使本轮没组出内容也算触发过:用户设定的是「到点提醒」,不是「有数据才提醒」
-            tasks.markTriggered(task.id, now.toEpochMilli())
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // 单次异常不能把日推链路打断:记录并仍走下面的「排下一次」
+            android.util.Log.w(TAG, "通勤推送执行失败: task=${task.id}", e)
         }
 
-        if (task.repeat == CommuteRepeat.ONCE) {
-            // 仅一次:触发后自动停用,不再排下一次
-            tasks.setEnabled(task.id, false)
-        } else {
-            tasks.byId(task.id)?.let { schedule(applicationContext, it, now) }
+        try {
+            if (task.repeat == CommuteRepeat.ONCE) {
+                // 仅一次:触发后自动停用,不再排下一次
+                tasks.setEnabled(task.id, false)
+            } else {
+                tasks.byId(task.id)?.let { schedule(applicationContext, it, now) }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // 排下一次失败:返回 retry 让 WorkManager 稍后重试本次 work(alreadyTriggered 会防重复推送)
+            android.util.Log.w(TAG, "通勤推送下次排期失败: task=${task.id}", e)
+            return Result.retry()
         }
         return Result.success()
     }
@@ -74,6 +94,7 @@ class CommutePushWorker(
         /** 全部通勤任务的公共 tag(调度对账按它枚举现存排期)。 */
         internal const val TAG = "commute-push"
         private const val KEY_TASK_ID = "taskId"
+        private const val KEY_TRIGGER_AT = "triggerAt"
         private const val UNIQUE_PREFIX = "commute-push-"
         private const val TASK_TAG_PREFIX = "commute-task-"
         private const val TRIGGER_TAG_PREFIX = "commute-trigger-"
@@ -95,7 +116,12 @@ class CommutePushWorker(
                     Duration.between(now, triggerAt).toMillis().coerceAtLeast(0L),
                     TimeUnit.MILLISECONDS,
                 )
-                .setInputData(workDataOf(KEY_TASK_ID to task.id))
+                .setInputData(
+                    workDataOf(
+                        KEY_TASK_ID to task.id,
+                        KEY_TRIGGER_AT to triggerAt.toEpochMilli(),
+                    ),
+                )
                 .addTag(TAG)
                 .addTag(taskTag(task.id))
                 .addTag(triggerTag(triggerAt))

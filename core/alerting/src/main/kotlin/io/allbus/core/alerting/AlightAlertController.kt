@@ -18,7 +18,8 @@ import java.time.Instant
 
 /**
  * 一次下车提醒观测:这辆车是否还在线路上、距下车站几站、预计几分钟。
- * [error] 非空表示本轮取数失败(车辆按「没看到」计时,消失过久由 [AlightMachine] 结束)。
+ * [error] 非空表示本轮取数失败(网络/静态数据缺失);调用方(Service)本轮跳过判定,
+ * 不把失败计入「车辆消失」计时,避免一次接口抖动把在途提醒误判为结束。
  */
 data class AlightObservation(
     val vehicleSeen: Boolean,
@@ -42,10 +43,15 @@ class AlightAlertController(
     suspend fun observe(alert: AlightAlert): AlightObservation {
         val routeId = RouteId(alert.routeId)
         val directionId = DirectionId(alert.directionId)
-        val direction = directionOf(alert, routeId, directionId)
-            ?: return AlightObservation(vehicleSeen = false)
+        val direction = when (val outcome = directionOf(alert, routeId, directionId)) {
+            is TransitOutcome.Ok -> outcome.value
+            is TransitOutcome.Err -> return AlightObservation(vehicleSeen = false, error = outcome.error)
+        }
         val alightSeq = direction.stop(StopId(alert.alightStopId))?.seq
-            ?: return AlightObservation(vehicleSeen = false)
+            ?: return AlightObservation(
+                vehicleSeen = false,
+                error = TransitError.Parse("下车站不在方向站点表: ${alert.alightStopId}"),
+            )
 
         val moment = clock.instant()
         val realtime = observeRoute(alert, routeId, directionId)
@@ -76,18 +82,19 @@ class AlightAlertController(
         return AlightObservation(vehicleSeen = true, stopsAway = stopsAway, minutes = minutes)
     }
 
-    /** 线路静态数据里的方向(带下车站 seq);取不到时本轮的车辆按「没看到」处理。 */
+    /** 线路静态数据里的方向(带下车站 seq);取不到/方向不存在 → Err(本轮按取数失败处理)。 */
     private suspend fun directionOf(
         alert: AlightAlert,
         routeId: RouteId,
         directionId: DirectionId,
-    ): RouteDirection? {
+    ): TransitOutcome<RouteDirection> {
         val outcome = alert.site?.let { transit.route(RouteRef(it, routeId)) } ?: transit.route(routeId)
-        val detail = when (outcome) {
-            is TransitOutcome.Ok -> outcome.value
-            is TransitOutcome.Err -> return null
+        return when (outcome) {
+            is TransitOutcome.Ok -> outcome.value.direction(directionId)
+                ?.let { TransitOutcome.Ok(it) }
+                ?: TransitOutcome.Err(TransitError.Parse("方向不存在: ${directionId.raw}"))
+            is TransitOutcome.Err -> outcome
         }
-        return detail.direction(directionId)
     }
 
     private suspend fun observeRoute(

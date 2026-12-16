@@ -163,8 +163,11 @@ object AlertNotifications {
         }
     }
 
-    /** 下车提醒通知 id 与到站规则(1000+)、前台 Service(42)、通勤推送(10000+)隔离。 */
-    fun alightNotificationId(alertId: Long): Int = 5_000 + (alertId % 100_000).toInt()
+    /**
+     * 下车提醒通知 id 独占 200_000..299_999 段,与到站规则(1000..100_999)、
+     * 前台 Service(42/43)、通勤推送(300_000..399_999)互不重叠,避免互相顶掉通知。
+     */
+    fun alightNotificationId(alertId: Long): Int = 200_000 + (alertId % 100_000).toInt()
 
     // ── 定时通勤推送 ────────────────────────────────────────────────────────────
 
@@ -203,7 +206,8 @@ object AlertNotifications {
             .notify(commuteNotificationId(taskId), notification)
     }
 
-    fun commuteNotificationId(taskId: Long): Int = 10_000 + (taskId % 100_000).toInt()
+    /** 通勤推送通知 id 独占 300_000..399_999 段(与到站规则/下车提醒不重叠)。 */
+    fun commuteNotificationId(taskId: Long): Int = 300_000 + (taskId % 100_000).toInt()
 }
 
 /** 「停止提醒」动作接收器:禁用对应规则并撤销通知。 */

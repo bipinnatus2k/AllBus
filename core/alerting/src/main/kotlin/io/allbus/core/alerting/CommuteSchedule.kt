@@ -59,10 +59,24 @@ object CommuteSchedule {
         return lastDate == now.atZone(zone).toLocalDate()
     }
 
+    /**
+     * 本次执行是否已经迟到太久(设备关机/重启/严重省电后 WorkManager 补跑):
+     * 晚于排期时刻超过 [staleWindowMs] 的旧推送不再发出(早上 7 点的通勤推送不该在晚上 8 点才响),
+     * 但本次执行仍视为「触发过」并排下一次。[triggerAtMs] 来自排期时写入的 inputData。
+     */
+    fun isStale(
+        triggerAtMs: Long,
+        now: Instant,
+        staleWindowMs: Long = DEFAULT_STALE_WINDOW_MS,
+    ): Boolean = now.toEpochMilli() - triggerAtMs > staleWindowMs
+
     /** 从 [candidate] 起找到最近的周一至周五(含当天)。 */
     private fun nextWeekday(candidate: ZonedDateTime): ZonedDateTime {
         var next = candidate
         while (next.dayOfWeek.value > 5) next = next.plusDays(1)
         return next
     }
+
+    /** 迟到容忍窗:30 分钟(到点时进程被杀,短期内被 WorkManager 拉起仍照常推送)。 */
+    const val DEFAULT_STALE_WINDOW_MS = 30 * 60 * 1000L
 }

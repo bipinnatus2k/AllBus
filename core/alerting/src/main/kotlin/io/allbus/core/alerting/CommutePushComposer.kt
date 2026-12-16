@@ -93,7 +93,9 @@ class CommutePushComposer(
         val stopId = StopId(task.stopId)
         val titles = page.items
             .filter { notice ->
-                notice.scopes.any { scope ->
+                // 空 scope 的 matches 恒真(不限定维度),必须先滤掉,否则「全局公告」会被
+                // 当成命中推送线路;与 scopes 为空列表(全局公告)两条路径保持一致。
+                notice.scopes.filterNot { it.isEmpty }.any { scope ->
                     routeIds.any { scope.matches(routeId = it) } || scope.matches(stopId = stopId)
                 }
             }
