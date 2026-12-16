@@ -57,7 +57,7 @@ sealed interface AppRoute {
     @SerialName("about")
     data object About : AppRoute
 
-    /** 设置主页(工单 04 定义,工单 05 从「我的」页压栈进入;当前仍可经设置 Tab 旧入口到达)。 */
+    /** 设置主页(工单 04 定义,工单 05 起从「我的」页压栈进入)。 */
     @Serializable
     @SerialName("settings")
     data object Settings : AppRoute

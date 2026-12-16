@@ -112,4 +112,13 @@
     <string name="settings_notification_permission_disabled_title">Notifications are off</string>
     <string name="settings_notification_permission_disabled_body">Arrival and service alerts need notifications enabled</string>
     <string name="settings_notification_permission_cta">Enable</string>
+    <!-- Ticket 05: Profile page -->
+    <string name="profile_title">Profile</string>
+    <string name="profile_stat_routes">Followed routes</string>
+    <string name="profile_stat_stops">Followed stops</string>
+    <string name="profile_menu_favorites">My favorites</string>
+    <string name="profile_favorites_count">%1$d routes</string>
+    <string name="profile_menu_commute">Commute &amp; alerts</string>
+    <string name="profile_menu_history">Trip history</string>
+    <string name="profile_menu_settings">Settings</string>
 </resources>

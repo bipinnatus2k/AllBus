@@ -4,6 +4,7 @@
     <string name="nav_home">首页</string>
     <string name="nav_search">搜索</string>
     <string name="nav_notices">公告</string>
+    <string name="nav_profile">我的</string>
     <string name="nav_settings">设置</string>
     <string name="nav_about">关于</string>
     <string name="feature_coming_soon">即将上线</string>

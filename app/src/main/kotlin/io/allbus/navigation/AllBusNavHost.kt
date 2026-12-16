@@ -52,6 +52,7 @@ import io.allbus.feature.routedetail.RouteDetailScreen
 import io.allbus.feature.search.SearchScreen
 import io.allbus.feature.settings.AppearanceSettingsScreen
 import io.allbus.feature.settings.NotificationSettingsScreen
+import io.allbus.feature.settings.ProfileScreen
 import io.allbus.feature.settings.SettingsScreen
 import io.allbus.feature.stationdetail.StationDetailScreen
 import io.allbus.widget.glance.details.WidgetPinner
@@ -73,8 +74,8 @@ import ui.feice.mochi.navigation.MochiNavHost
 import ui.feice.mochi.navigation.MochiNavigator
 import ui.feice.mochi.navigation.rememberMochiNavigator
 
-/** dock 项键名与顺序(首页/公告/设置/搜索;全部作为普通 Tab,§四 #1)。 */
-private val DockTabKeys = listOf("home", "notification", "setting", "search")
+/** dock 项键名与顺序(首页/公告/我的/搜索;全部作为普通 Tab,§四 #1)。 */
+private val DockTabKeys = listOf("home", "notification", "profile", "search")
 
 /** MochiNavigator 的根路由:4 个 Tab 由根页内部承载,详情页压在它上面。 */
 private val RootRoute = AppRoute.Main.encode()
@@ -333,7 +334,7 @@ private fun AppNavContent(
 
             AppRoute.About -> AboutScreen(onNavigateUp = onNavigateUp)
 
-            // 工单 04:设置主页压栈形态(工单 05 从「我的」页进入);设置 Tab 旧入口见 MainTabs。
+            // 工单 04:设置主页压栈形态,工单 05 起从「我的」页进入。
             AppRoute.Settings -> SettingsScreen(
                 viewModel = koinViewModel(),
                 onNavigateToAbout = { pushRoute(AppRoute.About) },
@@ -421,13 +422,12 @@ private fun MainTabs(
                 // 工单 10 接入 NoticeDetail 路由
                 onOpenNotice = { _ -> },
             )
-            "setting" -> SettingsScreen(
+            "profile" -> ProfileScreen(
                 viewModel = koinViewModel(),
-                onNavigateToAbout = { pushRoute(AppRoute.About) },
-                onNavigateToAppearance = { pushRoute(AppRoute.AppearanceSettings) },
-                onNavigateToNotification = { pushRoute(AppRoute.NotificationSettings) },
-                onNavigateToAlightAlert = { pushRoute(AppRoute.AlightAlert()) },
-                onNavigateToCommuteTasks = { pushRoute(AppRoute.CommuteTasks) },
+                onNavigateToFavorites = { pushRoute(AppRoute.FavoriteDetail) },
+                onNavigateToNotificationSettings = { pushRoute(AppRoute.NotificationSettings) },
+                onNavigateToHistory = { pushRoute(AppRoute.HistoryDetail) },
+                onNavigateToSettings = { pushRoute(AppRoute.Settings) },
             )
 
             "search" -> SearchScreen(
@@ -488,9 +488,9 @@ private fun MainTabs(
 private fun rememberDockItems(): ImmutableList<MochiTabItem> {
     val homeLabel = stringResource(R.string.nav_home)
     val noticesLabel = stringResource(R.string.nav_notices)
-    val settingsLabel = stringResource(R.string.nav_settings)
+    val profileLabel = stringResource(R.string.nav_profile)
     val searchLabel = stringResource(R.string.nav_search)
-    return remember(homeLabel, noticesLabel, settingsLabel, searchLabel) {
+    return remember(homeLabel, noticesLabel, profileLabel, searchLabel) {
         listOf(
             MochiTabItem(
                 label = homeLabel,
@@ -505,9 +505,9 @@ private fun rememberDockItems(): ImmutableList<MochiTabItem> {
                 },
             ),
             MochiTabItem(
-                label = settingsLabel,
-                icon = { tint -> MochiIonicon(name = "settings", tint = tint) },
-                selectedIcon = { tint -> MochiIonicon(name = "settings", style = MochiIconStyle.Filled, tint = tint) },
+                label = profileLabel,
+                icon = { tint -> MochiIonicon(name = "person", tint = tint) },
+                selectedIcon = { tint -> MochiIonicon(name = "person", style = MochiIconStyle.Filled, tint = tint) },
             ),
             MochiTabItem(
                 label = searchLabel,

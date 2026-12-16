@@ -112,4 +112,13 @@
     <string name="settings_notification_permission_disabled_title">通知权限未开启</string>
     <string name="settings_notification_permission_disabled_body">开启通知后才能收到到站与运营提醒</string>
     <string name="settings_notification_permission_cta">去开启</string>
+    <!-- 工单 05:「我的」页 -->
+    <string name="profile_title">我的</string>
+    <string name="profile_stat_routes">关注线路</string>
+    <string name="profile_stat_stops">关注站点</string>
+    <string name="profile_menu_favorites">我的关注</string>
+    <string name="profile_favorites_count">%1$d 条线路</string>
+    <string name="profile_menu_commute">通勤与提醒</string>
+    <string name="profile_menu_history">历史行程</string>
+    <string name="profile_menu_settings">设置</string>
 </resources>
