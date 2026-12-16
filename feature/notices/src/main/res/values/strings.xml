@@ -37,4 +37,21 @@
 
     <string name="notice_cd_image">公告图片</string>
     <string name="notice_cd_link">打开公告链接</string>
+
+    <string name="notice_read_badge">已读</string>
+
+    <string name="notice_detail_title">公告详情</string>
+    <string name="notice_detail_back">返回</string>
+    <string name="notice_detail_not_found">公告不存在或已过期</string>
+    <string name="notice_detail_label_cause">原因</string>
+    <string name="notice_detail_label_effect">影响</string>
+    <string name="notice_detail_label_period">时段</string>
+    <string name="notice_detail_label_effective">生效</string>
+    <string name="notice_detail_immediate">即时生效</string>
+    <string name="notice_detail_period_range_separator">–</string>
+    <string name="notice_detail_stop_separator">、</string>
+    <string name="notice_detail_value_separator"> · </string>
+    <string name="notice_detail_open_original">查看原文</string>
+    <string name="notice_detail_tts_stop">停止播报</string>
+    <string name="notice_detail_tts_unavailable">当前设备不支持语音播报</string>
 </resources>

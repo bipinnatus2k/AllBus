@@ -54,6 +54,10 @@ sealed interface AppRoute {
     data object NearbyDetail : AppRoute
 
     @Serializable
+    @SerialName("notice")
+    data class NoticeDetail(val noticeId: String) : AppRoute
+
+    @Serializable
     @SerialName("about")
     data object About : AppRoute
 
