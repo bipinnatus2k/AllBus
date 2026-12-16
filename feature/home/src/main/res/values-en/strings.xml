@@ -36,6 +36,20 @@
     <string name="home_location_denied_title">Location services off</string>
     <string name="home_location_denied_message">Allow location in system settings to see nearby stops</string>
     <string name="home_location_denied_action">Open settings</string>
+    <string name="home_nearby_subtitle_current_km">%1$s within %2$s km</string>
+    <string name="home_nearby_subtitle_area_km">Current area within %1$s km</string>
+    <string name="home_nearby_subtitle_current_m">%1$s within %2$d m</string>
+    <string name="home_nearby_subtitle_area_m">Current area within %1$d m</string>
+    <string name="home_nearby_stops_title">Nearby stops</string>
+    <string name="home_nearby_distance_suffix">| %1$s</string>
+    <string name="home_nearby_arrival_in_minutes">in %1$d min</string>
+    <string name="home_nearby_empty_title">No nearby lines yet</string>
+    <string name="home_nearby_empty_message">Try expanding the range or switching region</string>
+    <string name="home_nearby_empty_action">Expand range</string>
+    <string name="home_nearby_network_error_title">Network error</string>
+    <string name="home_nearby_network_error_message">Check your connection and try again</string>
+    <string name="home_nearby_network_error_action">Reload</string>
+    <string name="home_nearby_boarding_stop">Board at %1$s</string>
 
     <!-- Panel detail screens and legacy panel titles (history entry lives on Profile) -->
     <string name="home_tab_history">History</string>

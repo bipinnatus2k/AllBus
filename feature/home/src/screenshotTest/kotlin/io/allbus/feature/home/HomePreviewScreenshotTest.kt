@@ -14,7 +14,6 @@ import androidx.compose.ui.unit.dp
 import com.android.tools.screenshot.PreviewTest
 import io.allbus.core.data.RouteRowState
 import io.allbus.core.data.RowRealtime
-import io.allbus.core.data.StopArrivalRow
 import io.allbus.core.designsystem.theme.AllBusTheme
 import io.allbus.core.model.Arrival
 import io.allbus.core.model.Eta
@@ -125,30 +124,16 @@ private fun HomeNearbySample() {
         modifier = Modifier.padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // 附近面板占位内容(07 接手前);仅渲染静态站卡以避免 Preview 首帧动画未播放
-        ui.feice.mochi.basic.Text(
-            text = stringResource(R.string.home_nearby_panel_title),
-            style = MochiTheme.textStyles.headlineMedium,
-        )
+        // 附近面板(工单 07):标题 + 半径副标题(实际 2km)+「附近站点」区块 + 预览站点卡 ×3
+        NearbyPanelTitle(locationLabel = "南山区科技园")
         HomeSectionHeader(
-            title = stringResource(R.string.home_tab_nearby_detail),
+            title = stringResource(R.string.home_nearby_stops_title),
             actionText = stringResource(R.string.home_followed_lines_detail),
             onAction = {},
         )
-        NearbyStopCard(
-            stopName = "科技园②站",
-            meta = stopMeta(350.0, 3),
-            loading = false,
-            routes = listOf(
-                StopArrivalRow(
-                    routeId = RouteId("B737"),
-                    routeName = "B737",
-                    arrivals = listOf(Arrival(eta = Eta.In(3), stopsAway = 2)),
-                ),
-            ),
-            showClockButton = false,
-            onOpenStop = {},
-        )
+        previewNearbyStops().forEach { stop ->
+            NearbyPreviewStopCard(stop = stop, onOpenStop = {})
+        }
     }
 }
 

@@ -143,6 +143,7 @@ fun HomeScreen(
                     onOpenNearbyDetail = onOpenNearbyDetail,
                     onNavigateNearbyStop = onNavigateNearbyStop,
                     onNavigateStop = onNavigateStop,
+                    onRetryNearby = { viewModel.refreshLocation() },
                 )
             }
         }
