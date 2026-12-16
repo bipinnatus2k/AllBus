@@ -13,6 +13,7 @@ import io.allbus.feature.notices.NoticeDetailViewModel
 import io.allbus.feature.notices.NoticesViewModel
 import io.allbus.feature.routedetail.RouteDetailViewModel
 import io.allbus.feature.search.SearchViewModel
+import io.allbus.feature.settings.ProfileViewModel
 import io.allbus.feature.settings.SettingsViewModel
 import io.allbus.feature.settings.WifiOnlyDownloadStore
 import io.allbus.feature.stationdetail.StationDetailViewModel
@@ -67,6 +68,8 @@ val featureModules = module {
             cache = get(),
         )
     }
+    // 工单 05:「我的」页收藏统计(关注线路/关注站点)
+    viewModel { ProfileViewModel(get()) }
     viewModel {
         SettingsViewModel(
             client = get(),

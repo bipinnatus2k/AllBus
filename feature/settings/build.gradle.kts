@@ -20,4 +20,5 @@ dependencies {
     implementation(libs.core.ktx)
     testImplementation(project(":core:testing"))
     testImplementation(project(":core:database"))
+    testImplementation(project(":core:database-testing"))
 }
