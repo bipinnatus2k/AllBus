@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -46,16 +47,20 @@ import io.allbus.core.model.RouteSummary
 import io.allbus.core.model.StopId
 import io.allbus.core.model.StopLocationType
 import io.allbus.core.model.StopSummary
+import kotlinx.collections.immutable.toImmutableList
 import ui.feice.mochi.basic.MochiActivityIndicator
 import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.MochiIconButton
 import ui.feice.mochi.basic.MochiSearchBar
+import ui.feice.mochi.basic.MochiSegmentedControl
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.icons.MochiIonicon
 import ui.feice.mochi.list.LocalMochiListItemSpacing
 import ui.feice.mochi.list.MochiListLeadingStyle
 import ui.feice.mochi.list.MochiListRow
+import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.list.mochiListSection
 import ui.feice.mochi.list.rows
 import ui.feice.mochi.shape.MochiCapsule
@@ -65,11 +70,16 @@ import ui.feice.mochi.theme.MochiTheme
 private val ResultItemSpacing = 12.dp
 
 /**
- * 搜索屏:防抖过滤目录 + 搜索历史(docs/architecture.md §12);统一顶栏(Scaffold 移入屏内)。
- * 液态玻璃迁移(§四 #18):MochiSearchBar + MochiActivityIndicator;结果按线路/站点
- * mochiListSection 分组成卡,不再每行套卡(application-integration.md:83 反例)。
+ * 搜索屏(docs/architecture.md §12;v3 对齐工单 08 两态):
+ * - 初始态(设计稿「搜索/初始」):大标题「搜索」+ 搜索框(占位「搜索线路、站点」,无尾随 mic)
+ *   +「最近搜索 [清除]」chips(展开/删单条/清空全部编辑能力保留)+「快捷筛选」分段
+ *   +「最近浏览」简条目组(Q-d,无数据整组不渲染);「常用地点」整节已删(N6/N7)。
+ * - 结果态(设计稿「搜索/结果」):标题「搜索结果」+ 搜索框 + 同一分段控件(选「全部」
+ *   = 线路 + 站点合并)+「N 个结果」本地计数 + 线路卡/站点卡列表;
+ *   无结果走 States「没有找到相关结果」;整页错误走 States「网络连接异常」;
+ *   部分失败在结果区给轻提示与重试(N5)。
+ * 分段口径:两态同一个 [SearchFilterKind] 状态,初始态点选即进入结果态,筛选只本地过滤。
  */
-@Suppress("LongMethod") // 屏级组合:顶部搜索框 + 历史区 + 结果列表,拆分反而割裂状态
 @Composable
 fun SearchScreen(
     onNavigateRoute: (SiteId, RouteSummary) -> Unit,
@@ -95,13 +105,17 @@ fun SearchScreen(
         if (state.history.isEmpty()) editMode = false
     }
 
-    AppScaffold(modifier = modifier, title = stringResource(R.string.search_title)) {
+    // 标题随两态切换:初始态「搜索」,结果态「搜索结果」(hasSearched = 查询非空)
+    val titleRes = if (state.hasSearched) R.string.search_results_title else R.string.search_title
+    AppScaffold(modifier = modifier, title = stringResource(titleRes)) {
         Column(Modifier.fillMaxSize()) {
             // mergeDescendants:把内层输入域的 SetText 语义合到带 testTag 的容器上,
             // SearchScreenTest 的 performTextInput("search/input") 因此仍落在可编辑节点。
+            // MochiSearchBar 自带前导放大镜,无尾随 mic/扫码入口(N4:不放假入口)。
             MochiSearchBar(
                 query = state.query,
                 onQueryChange = viewModel::onQueryChange,
+                onSearch = { viewModel.onRetrySearch() },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 12.dp)
@@ -120,147 +134,407 @@ fun SearchScreen(
                 }
             }
             var expanded by rememberSaveable { mutableStateOf(false) }
-            // mochiListSection 非组合上下文,header 字符串先在外面解析
+            // mochiListSection 非组合上下文(LazyListScope),header/count 字符串先在外面解析
             val routesHeader = stringResource(DesignsystemR.string.search_kind_route)
             val stopsHeader = stringResource(DesignsystemR.string.search_kind_stop)
-            // 结果分组(线路/站点):SearchViewModel 本就先线路后站点地发,分组不改变顺序语义
-            val routes = remember(state.results) { state.results.filterIsInstance<SearchResultItem.Route>() }
-            val stops = remember(state.results) { state.results.filterIsInstance<SearchResultItem.Stop>() }
+            val browsedHeader = stringResource(R.string.search_recent_browsed)
+            val resultCountText = stringResource(R.string.search_result_count, state.counts.total.toString())
             CompositionLocalProvider(LocalMochiListItemSpacing provides ResultItemSpacing) {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(ResultItemSpacing),
                 ) {
-                    if (state.query.isEmpty()) {
-                        if (state.history.isNotEmpty()) {
-                            item(key = "history_header") {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        stringResource(R.string.search_history),
-                                        style = MochiTheme.textStyles.titleMedium,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    if (editMode) {
-                                        MochiButton(onClick = {
-                                            viewModel.clearHistory()
-                                            editMode = false
-                                        }, style = MochiButtonStyle.Text) {
-                                            Text(stringResource(R.string.search_delete_all))
-                                        }
-                                        MochiButton(onClick = { editMode = false }, style = MochiButtonStyle.Text) {
-                                            Text(stringResource(R.string.search_done))
-                                        }
-                                    } else {
-                                        if (state.history.size > 4) {
-                                            MochiButton(
-                                                onClick = { expanded = !expanded },
-                                                style = MochiButtonStyle.Text,
-                                            ) {
-                                                Text(
-                                                    stringResource(
-                                                        if (expanded) R.string.search_collapse else R.string.search_expand,
-                                                    ),
-                                                )
-                                            }
-                                        }
-                                        MochiIconButton(
-                                            onClick = { editMode = true },
-                                            style = MochiButtonStyle.Text,
-                                            size = 40.dp,
-                                        ) {
-                                            MochiIonicon(
-                                                name = "trash",
-                                                contentDescription = stringResource(R.string.search_delete_all),
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            item(key = "history_chips") {
-                                FlowRow(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    maxLines = if (expanded || editMode) 10 else 2,
-                                ) {
-                                    state.history.fastForEach { entry ->
-                                        HistoryChip(
-                                            entry = entry,
-                                            editMode = editMode,
-                                            onClick = {
-                                                when (entry.kind) {
-                                                    HistoryKind.ROUTE -> entry.refId?.let { id ->
-                                                        // 条目自带 site(P3);旧行 site=null → 主站点兜底
-                                                        viewModel.onHistoryRouteSelected(
-                                                            RouteSummary(RouteId(id), entry.name),
-                                                            entry.site,
-                                                        )
-                                                    }
-
-                                                    HistoryKind.STOP -> entry.refId?.let { id ->
-                                                        viewModel.onHistoryStopSelected(
-                                                            StopSummary(StopId(id), entry.name),
-                                                            entry.site,
-                                                        )
-                                                    }
-
-                                                    HistoryKind.QUERY -> viewModel.onQueryChange(entry.name)
-                                                }
-                                            },
-                                            onLongClick = { editMode = true },
-                                            onDelete = { viewModel.deleteHistory(entry) },
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    // 结果分组:上面已按 results 记忆,避免每次重组两次 filterIsInstance
-                    if (routes.isNotEmpty()) {
-                        mochiListSection(
-                            key = "routes",
-                            header = routesHeader,
-                        ) {
-                            rows(
-                                routes,
-                                // key 含 site:不同后端的同 id 线路是不同结果,不可撞 key(docs §10.2)
-                                key = { "route:${it.site}/:${it.summary.id.raw}" },
-                                contentType = { "route" },
-                            ) { item ->
-                                SearchListItem(
-                                    item = item,
-                                    showSource = state.multiSource,
-                                    onNavigateRoute = viewModel::onRouteSelected,
-                                    onNavigateStop = viewModel::onStopSelected,
-                                )
-                            }
-                        }
-                    }
-                    if (stops.isNotEmpty()) {
-                        mochiListSection(
-                            key = "stops",
-                            header = stopsHeader,
-                        ) {
-                            rows(
-                                stops,
-                                key = { "stop:${it.site}/:${it.summary.id.raw}" },
-                                contentType = { "stop" },
-                            ) { item ->
-                                SearchListItem(
-                                    item = item,
-                                    showSource = state.multiSource,
-                                    onNavigateRoute = viewModel::onRouteSelected,
-                                    onNavigateStop = viewModel::onStopSelected,
-                                )
-                            }
-                        }
+                    if (!state.hasSearched) {
+                        searchInitialItems(
+                            state = state,
+                            viewModel = viewModel,
+                            editMode = editMode,
+                            expanded = expanded,
+                            onEditModeChange = { editMode = it },
+                            onExpandedChange = { expanded = it },
+                            browsedHeader = browsedHeader,
+                        )
+                    } else {
+                        searchResultItems(
+                            state = state,
+                            viewModel = viewModel,
+                            routesHeader = routesHeader,
+                            stopsHeader = stopsHeader,
+                            resultCountText = resultCountText,
+                        )
                     }
                 }
             }
+        }
+    }
+}
+
+/** 初始态列表项(最近搜索 + 快捷筛选 + 最近浏览;LazyListScope 扩展,供 SearchScreen 组合)。 */
+private fun LazyListScope.searchInitialItems(
+    state: SearchUiState,
+    viewModel: SearchViewModel,
+    editMode: Boolean,
+    expanded: Boolean,
+    onEditModeChange: (Boolean) -> Unit,
+    onExpandedChange: (Boolean) -> Unit,
+    browsedHeader: String,
+) {
+    // —— 初始态:最近搜索(设计稿「最近搜索 [清除]」) ——
+    if (state.history.isNotEmpty()) {
+        searchHistoryItems(
+            state = state,
+            viewModel = viewModel,
+            editMode = editMode,
+            expanded = expanded,
+            onEditModeChange = onEditModeChange,
+            onExpandedChange = onExpandedChange,
+        )
+    }
+    // —— 初始态/结果态共用:分段控件(同一控件、同一状态) ——
+    item(key = "filter") {
+        SearchFilterSegment(
+            selected = state.filter,
+            onSelect = viewModel::onFilterChange,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+                .testTag("search/filter"),
+        )
+    }
+    // —— 初始态:最近浏览(Q-d;无浏览记录整组不渲染) ——
+    if (state.recentBrowsed.isNotEmpty()) {
+        mochiListSection(
+            key = "recent_browsed",
+            header = browsedHeader,
+        ) {
+            rows(
+                state.recentBrowsed,
+                key = { "browsed:${it.entry.id}:${it.entry.kind.raw}:${it.entry.refId.orEmpty()}" },
+                contentType = { "browsed" },
+            ) { item ->
+                RecentBrowseRow(
+                    item = item,
+                    // 行组件口径 (site, summary),VM 方法是 (summary, site?):显式转发
+                    onRouteSelect = viewModel::onBrowseRouteSelected,
+                    onStopSelect = viewModel::onBrowseStopSelected,
+                )
+            }
+        }
+    }
+}
+
+/** 最近搜索区(标题行 + chips;初始态专用,LazyListScope 扩展)。 */
+private fun LazyListScope.searchHistoryItems(
+    state: SearchUiState,
+    viewModel: SearchViewModel,
+    editMode: Boolean,
+    expanded: Boolean,
+    onEditModeChange: (Boolean) -> Unit,
+    onExpandedChange: (Boolean) -> Unit,
+) {
+    item(key = "history_header") {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                stringResource(R.string.search_history),
+                style = MochiTheme.textStyles.titleMedium,
+                modifier = Modifier.weight(1f),
+            )
+            if (editMode) {
+                MochiButton(onClick = {
+                    viewModel.clearHistory()
+                    onEditModeChange(false)
+                }, style = MochiButtonStyle.Text) {
+                    Text(stringResource(R.string.search_clear))
+                }
+                MochiButton(onClick = { onEditModeChange(false) }, style = MochiButtonStyle.Text) {
+                    Text(stringResource(R.string.search_done))
+                }
+            } else {
+                if (state.history.size > 4) {
+                    MochiButton(
+                        onClick = { onExpandedChange(!expanded) },
+                        style = MochiButtonStyle.Text,
+                    ) {
+                        Text(
+                            stringResource(
+                                if (expanded) R.string.search_collapse else R.string.search_expand,
+                            ),
+                        )
+                    }
+                }
+                MochiIconButton(
+                    onClick = { onEditModeChange(true) },
+                    style = MochiButtonStyle.Text,
+                    size = 40.dp,
+                ) {
+                    MochiIonicon(
+                        name = "trash",
+                        contentDescription = stringResource(R.string.search_delete_all),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+    }
+    item(key = "history_chips") {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            maxLines = if (expanded || editMode) 10 else 2,
+        ) {
+            state.history.fastForEach { entry ->
+                HistoryChip(
+                    entry = entry,
+                    editMode = editMode,
+                    onClick = {
+                        when (entry.kind) {
+                            HistoryKind.ROUTE -> entry.refId?.let { id ->
+                                // 条目自带 site(P3);旧行 site=null → 主站点兜底
+                                viewModel.onHistoryRouteSelected(
+                                    RouteSummary(RouteId(id), entry.name),
+                                    entry.site,
+                                )
+                            }
+
+                            HistoryKind.STOP -> entry.refId?.let { id ->
+                                viewModel.onHistoryStopSelected(
+                                    StopSummary(StopId(id), entry.name),
+                                    entry.site,
+                                )
+                            }
+
+                            HistoryKind.QUERY -> viewModel.onQueryChange(entry.name)
+                        }
+                    },
+                    onLongClick = { onEditModeChange(true) },
+                    onDelete = { viewModel.deleteHistory(entry) },
+                )
+            }
+        }
+    }
+}
+
+/** 结果态列表项(分段筛选 + 计数 + 错误/无结果/部分失败/两组结果;LazyListScope 扩展)。 */
+private fun LazyListScope.searchResultItems(
+    state: SearchUiState,
+    viewModel: SearchViewModel,
+    routesHeader: String,
+    stopsHeader: String,
+    resultCountText: String,
+) {
+    val visibleRoutes = state.filteredResults.filterIsInstance<SearchResultItem.Route>()
+    val visibleStops = state.filteredResults.filterIsInstance<SearchResultItem.Stop>()
+    // —— 结果态:分段筛选(与初始态同一控件)+ 结果数量 ——
+    item(key = "filter") {
+        SearchFilterSegment(
+            selected = state.filter,
+            onSelect = viewModel::onFilterChange,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+                .testTag("search/filter"),
+        )
+    }
+    if (!state.searching) {
+        item(key = "result_count") {
+            Text(
+                text = resultCountText,
+                style = MochiTheme.textStyles.subhead,
+                color = MochiTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .testTag("search/count"),
+            )
+        }
+    }
+    // —— 结果态:错误/无结果/部分失败(N5 补齐渲染) ——
+    if (state.error != null) {
+        item(key = "error") {
+            SearchErrorState(onRetry = viewModel::onRetrySearch)
+        }
+    } else if (state.showEmpty) {
+        item(key = "empty") {
+            SearchEmptyState(onRetry = viewModel::onRetrySearch)
+        }
+    } else {
+        if (state.partialFailure) {
+            item(key = "partial_failure") {
+                SearchPartialFailureRow(onRetry = viewModel::onRetrySearch)
+            }
+        }
+        // 结果分组:上面已按 filteredResults 记忆,避免每次重组两次 filterIsInstance
+        if (visibleRoutes.isNotEmpty()) {
+            mochiListSection(
+                key = "routes",
+                header = routesHeader,
+            ) {
+                rows(
+                    visibleRoutes,
+                    // key 含 site:不同后端的同 id 线路是不同结果,不可撞 key(docs §10.2)
+                    key = { "route:${it.site}/:${it.summary.id.raw}" },
+                    contentType = { "route" },
+                ) { item ->
+                    SearchListItem(
+                        item = item,
+                        showSource = state.multiSource,
+                        onNavigateRoute = viewModel::onRouteSelected,
+                        onNavigateStop = viewModel::onStopSelected,
+                    )
+                }
+            }
+        }
+        if (visibleStops.isNotEmpty()) {
+            mochiListSection(
+                key = "stops",
+                header = stopsHeader,
+            ) {
+                rows(
+                    visibleStops,
+                    key = { "stop:${it.site}/:${it.summary.id.raw}" },
+                    contentType = { "stop" },
+                ) { item ->
+                    SearchListItem(
+                        item = item,
+                        showSource = state.multiSource,
+                        onNavigateRoute = viewModel::onRouteSelected,
+                        onNavigateStop = viewModel::onStopSelected,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 分段筛选控件(全部 / 线路 / 站点):初始态「快捷筛选」与结果态分段筛选共用同一控件与状态。
+ * 初始态点选后由外层进入结果态(查询非空时)或直接作为筛选条件;本地过滤,不重查后端。
+ */
+@Composable
+internal fun SearchFilterSegment(
+    selected: SearchFilterKind,
+    onSelect: (SearchFilterKind) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val labels = listOf(
+        stringResource(R.string.search_filter_all),
+        stringResource(DesignsystemR.string.search_kind_route),
+        stringResource(DesignsystemR.string.search_kind_stop),
+    ).toImmutableList()
+    MochiSegmentedControl(
+        selectedIndex = selected.ordinal,
+        onSelect = { index -> onSelect(SearchFilterKind.entries[index]) },
+        items = labels,
+        modifier = modifier,
+    )
+}
+
+/** 「最近浏览」简条目行:名称 + 时间,可点跳对应线路/站点详情(带条目 site,与结果行同口径)。 */
+@Composable
+internal fun RecentBrowseRow(
+    item: RecentBrowseItem,
+    onRouteSelect: (RouteSummary, SiteId?) -> Unit,
+    onStopSelect: (StopSummary, SiteId?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val entry = item.entry
+    val leadingIcon = if (entry.kind == HistoryKind.STOP) "location" else "trail-sign"
+    val timeText = when (val w = item.whenLabel) {
+        is BrowsedWhen.Today -> stringResource(R.string.search_browsed_today, w.hhmm)
+        is BrowsedWhen.Yesterday -> stringResource(R.string.search_browsed_yesterday, w.hhmm)
+        is BrowsedWhen.Date -> w.text
+        null -> null
+    }
+    MochiListRow(
+        title = entry.name,
+        onClick = {
+            // entry.site 为 null 是旧行:VM 侧按主站点兜底(与历史 chip 同口径),不猜测但不丢跳
+            entry.refId?.let { id ->
+                when (entry.kind) {
+                    HistoryKind.ROUTE -> onRouteSelect(RouteSummary(RouteId(id), entry.name), entry.site)
+                    HistoryKind.STOP -> onStopSelect(StopSummary(StopId(id), entry.name), entry.site)
+                    HistoryKind.QUERY -> Unit
+                }
+            }
+        },
+        subtitle = timeText,
+        leading = { MochiIonicon(name = leadingIcon) },
+        leadingStyle = MochiListLeadingStyle.Symbol,
+        chevron = true,
+        modifier = modifier.testTag("search/browse"),
+    )
+}
+
+/** 整页错误(States「网络异常」):error 非空且无结果时渲染,「重新加载」重查当前 query。 */
+@Composable
+internal fun SearchErrorState(
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    MochiEmptyState(
+        title = stringResource(R.string.search_error_title),
+        message = stringResource(R.string.search_error_message),
+        icon = { MochiIonicon(name = "cloud-offline", modifier = Modifier.size(48.dp)) },
+        action = {
+            MochiButton(onClick = onRetry, modifier = Modifier.testTag("search/retry")) {
+                Text(stringResource(R.string.search_reload))
+            }
+        },
+        modifier = modifier.testTag("search/error"),
+    )
+}
+
+/** 无结果(States「搜索无结果」):「重新搜索」触发重新搜索当前关键词。 */
+@Composable
+internal fun SearchEmptyState(
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    MochiEmptyState(
+        title = stringResource(R.string.search_empty_title),
+        message = stringResource(R.string.search_empty_message),
+        icon = { MochiIonicon(name = "search", modifier = Modifier.size(48.dp)) },
+        action = {
+            MochiButton(onClick = onRetry, modifier = Modifier.testTag("search/retry")) {
+                Text(stringResource(R.string.search_again))
+            }
+        },
+        modifier = modifier.testTag("search/empty"),
+    )
+}
+
+/** 部分失败提示行:有结果但某一路失败时置于结果区顶部,点击「重试」重查。 */
+@Composable
+internal fun SearchPartialFailureRow(
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .testTag("search/partial-failure"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MochiIonicon(
+            name = "alert-circle",
+            modifier = Modifier.size(18.dp),
+            tint = MochiTheme.colorScheme.error,
+        )
+        Text(
+            text = stringResource(R.string.search_partial_failure),
+            style = MochiTheme.textStyles.subhead,
+            color = MochiTheme.colorScheme.error,
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 8.dp),
+        )
+        MochiButton(onClick = onRetry, style = MochiButtonStyle.Text) {
+            Text(stringResource(R.string.search_retry))
         }
     }
 }
@@ -336,7 +610,8 @@ private fun SearchResultRow(
     )
 }
 
-@Preview
+@Preview(showBackground = true)
+@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun SearchListItemPreview() {
     AllBusTheme(isDynamicColor = false) {
@@ -373,6 +648,123 @@ private fun SearchListItemPreview() {
                     onNavigateStop = { _, _ -> },
                 )
             }
+        }
+    }
+}
+
+/** 初始态 Preview:最近搜索 chips + 快捷筛选 + 最近浏览组(浅/深)。 */
+@Preview(showBackground = true)
+@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun SearchInitialPreview() {
+    AllBusTheme(isDynamicColor = false) {
+        Box(Modifier.background(MochiTheme.colorScheme.background)) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                SearchFilterSegment(selected = SearchFilterKind.ALL, onSelect = {})
+                MochiListSection(header = stringResource(R.string.search_recent_browsed)) {
+                    RecentBrowseRow(
+                        item = RecentBrowseItem(
+                            entry = HistoryEntry(
+                                id = 1,
+                                kind = HistoryKind.ROUTE,
+                                refId = "mock-route",
+                                name = "B737",
+                                browsedAt = 1_700_000_000_000L,
+                            ),
+                            whenLabel = BrowsedWhen.Today("08:12"),
+                        ),
+                        onRouteSelect = { _, _ -> },
+                        onStopSelect = { _, _ -> },
+                    )
+                    RecentBrowseRow(
+                        item = RecentBrowseItem(
+                            entry = HistoryEntry(
+                                id = 2,
+                                kind = HistoryKind.STOP,
+                                refId = "mock-stop",
+                                name = "科技园②站",
+                                browsedAt = 1_699_000_000_000L,
+                            ),
+                            whenLabel = BrowsedWhen.Date("12-15"),
+                        ),
+                        onRouteSelect = { _, _ -> },
+                        onStopSelect = { _, _ -> },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 结果态 Preview:分段 + 计数 + 两组结果(浅/深)。 */
+@Preview(showBackground = true)
+@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun SearchResultsPreview() {
+    AllBusTheme(isDynamicColor = false) {
+        Box(Modifier.background(MochiTheme.colorScheme.background)) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                SearchFilterSegment(selected = SearchFilterKind.ALL, onSelect = {})
+                Text(
+                    text = stringResource(R.string.search_result_count, "6"),
+                    style = MochiTheme.textStyles.subhead,
+                    color = MochiTheme.colorScheme.onSurfaceVariant,
+                )
+                MochiListSection(header = stringResource(DesignsystemR.string.search_kind_route)) {
+                    SearchListItem(
+                        item = SearchResultItem.Route(
+                            site = SiteId(BackendId("io.allbus.demo"), "034"),
+                            summary = RouteSummary(
+                                id = RouteId("mock-route"),
+                                name = "B737",
+                                longName = "科技园总站—世界之窗",
+                            ),
+                        ),
+                        onNavigateRoute = { _, _ -> },
+                        onNavigateStop = { _, _ -> },
+                    )
+                }
+                MochiListSection(header = stringResource(DesignsystemR.string.search_kind_stop)) {
+                    SearchListItem(
+                        item = SearchResultItem.Stop(
+                            site = SiteId(BackendId("io.allbus.demo"), "010"),
+                            summary = StopSummary(id = StopId("mock-stop"), name = "科技园②站"),
+                        ),
+                        onNavigateRoute = { _, _ -> },
+                        onNavigateStop = { _, _ -> },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 无结果 Preview(States「搜索无结果」,浅/深)。 */
+@Preview(showBackground = true)
+@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun SearchEmptyPreview() {
+    AllBusTheme(isDynamicColor = false) {
+        Box(Modifier.background(MochiTheme.colorScheme.background)) {
+            SearchEmptyState(onRetry = {})
+        }
+    }
+}
+
+/** 整页错误 Preview(States「网络异常」,浅/深)。 */
+@Preview(showBackground = true)
+@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun SearchErrorPreview() {
+    AllBusTheme(isDynamicColor = false) {
+        Box(Modifier.background(MochiTheme.colorScheme.background)) {
+            SearchErrorState(onRetry = {})
         }
     }
 }
