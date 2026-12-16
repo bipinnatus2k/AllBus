@@ -34,6 +34,8 @@ class NoticesViewModel(
     private val transit: TransitClient,
     private val readRepository: NoticeReadRepository,
     private val now: () -> Instant = Instant::now,
+    /** 公告内存缓存：与详情页共享，列表加载成功的页写入，详情优先命中免翻页。 */
+    private val cache: NoticeCache = NoticeCache(),
 ) : ViewModel() {
 
     private val scopeFilterState = MutableStateFlow(NoticeScopeFilter.ALL)
@@ -103,6 +105,7 @@ class NoticesViewModel(
      * - Append(reset=false):按 id 合并追加(后到的同 id 覆盖旧值)。
      */
     internal fun onNoticesLoaded(notices: List<Notice>, reset: Boolean) {
+        cache.put(notices)
         loadedNotices.update { current ->
             if (reset) {
                 notices.distinctBy { it.id }

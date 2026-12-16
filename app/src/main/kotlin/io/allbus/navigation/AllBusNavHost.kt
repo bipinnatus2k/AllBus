@@ -47,6 +47,7 @@ import io.allbus.feature.home.HistoryDetailScreen
 import io.allbus.feature.home.HomePanel
 import io.allbus.feature.home.HomeScreen
 import io.allbus.feature.home.NearbyStopDetailScreen
+import io.allbus.feature.notices.NoticeDetailScreen
 import io.allbus.feature.notices.NoticesScreen
 import io.allbus.feature.routedetail.RouteDetailScreen
 import io.allbus.feature.search.SearchScreen
@@ -85,7 +86,7 @@ private val RootRoute = AppRoute.Main.encode()
  *
  * - 路由:见 [AppRoute] 的 JSON 序列化编解码;MochiNavigator 负责返回栈/预测性返回/转场。
  * - 每个路由值一份 ViewModelStore:被盖住/滑出屏幕的页保留 VM(等同 NavBackStackEntry 作用域),
- *   路由离开返回栈时清空;RouteDetail/StationDetail 的路由参数经 Koin `parametersOf` 注入构造器。
+ *   路由离开返回栈时清空;RouteDetail/StationDetail/NoticeDetail 的路由参数经 Koin `parametersOf` 注入构造器。
  * - Tab 切换不压栈:根页内用 SaveableStateHolder 保存各 Tab 状态,切回时恢复(替代原
  *   androidx Navigation 的 `saveState/restoreState`);返回键在非首页 Tab 上先回首页。
  * - 液态玻璃布线(docs/liquid-glass-migration.md §3.2):根级 AllBusGlassBackdrop 提供 backdrop,
@@ -323,7 +324,7 @@ private fun AppNavContent(
                 viewModel = koinViewModel(),
             )
 
-            AppRoute.NearbyDetail -> NearbyStopDetailScreen(
+            is AppRoute.NearbyDetail -> NearbyStopDetailScreen(
                 onNavigateRoute = openRoute(pushRoute),
                 onNavigateStop = openStop(pushRoute),
                 onSaveAlertRule = saveAlertRule,
@@ -331,45 +332,68 @@ private fun AppNavContent(
                 viewModel = koinViewModel(),
             )
 
+            is AppRoute.NoticeDetail -> NoticeDetailScreen(
+                viewModel = koinViewModel { parametersOf(route.noticeId) },
+                onNavigateUp = onNavigateUp,
+            )
+
             AppRoute.About -> AboutScreen(onNavigateUp = onNavigateUp)
 
-            // 工单 04:设置主页压栈形态(工单 05 从「我的」页进入);设置 Tab 旧入口见 MainTabs。
-            AppRoute.Settings -> SettingsScreen(
-                viewModel = koinViewModel(),
-                onNavigateToAbout = { pushRoute(AppRoute.About) },
-                onNavigateToAppearance = { pushRoute(AppRoute.AppearanceSettings) },
-                onNavigateToNotification = { pushRoute(AppRoute.NotificationSettings) },
-                onNavigateToAlightAlert = { pushRoute(AppRoute.AlightAlert()) },
-                onNavigateToCommuteTasks = { pushRoute(AppRoute.CommuteTasks) },
-                onNavigateUp = onNavigateUp,
-            )
-
-            AppRoute.AppearanceSettings -> AppearanceSettingsScreen(
-                viewModel = koinViewModel(),
-                onNavigateUp = onNavigateUp,
-            )
-
-            AppRoute.NotificationSettings -> NotificationSettingsScreen(
-                viewModel = koinViewModel(),
-                onNavigateUp = onNavigateUp,
-            )
-
-            // 工单 13/14 真屏未落地前占位(仅文案,不带数据操作);路由字段已由工单 04 预定义。
-            is AppRoute.AlightAlert -> ComingSoonPlaceholder(
-                title = stringResource(io.allbus.feature.settings.R.string.settings_alight_row),
-                onNavigateUp = onNavigateUp,
-            )
-
-            AppRoute.CommuteTasks -> ComingSoonPlaceholder(
-                title = stringResource(io.allbus.feature.settings.R.string.settings_commute_row),
-                onNavigateUp = onNavigateUp,
-            )
-
-            is AppRoute.CommuteTaskEdit -> ComingSoonPlaceholder(
-                title = stringResource(io.allbus.feature.settings.R.string.settings_commute_row),
+            // 设置域路由(工单 04/13/14):拆到独立函数,避免本分派函数过长。
+            else -> SettingsRouteContent(
+                route = route,
+                pushRoute = pushRoute,
                 onNavigateUp = onNavigateUp,
             )
         }
+    }
+}
+
+/** 设置域路由:设置主页、外观设置、通知设置、下车提醒、通勤任务。 */
+@Composable
+private fun SettingsRouteContent(
+    route: AppRoute,
+    pushRoute: (AppRoute) -> Unit,
+    onNavigateUp: () -> Unit,
+) {
+    when (route) {
+        AppRoute.Settings -> SettingsScreen(
+            viewModel = koinViewModel(),
+            onNavigateToAbout = { pushRoute(AppRoute.About) },
+            onNavigateToAppearance = { pushRoute(AppRoute.AppearanceSettings) },
+            onNavigateToNotification = { pushRoute(AppRoute.NotificationSettings) },
+            onNavigateToAlightAlert = { pushRoute(AppRoute.AlightAlert()) },
+            onNavigateToCommuteTasks = { pushRoute(AppRoute.CommuteTasks) },
+            onNavigateUp = onNavigateUp,
+        )
+
+        AppRoute.AppearanceSettings -> AppearanceSettingsScreen(
+            viewModel = koinViewModel(),
+            onNavigateUp = onNavigateUp,
+        )
+
+        AppRoute.NotificationSettings -> NotificationSettingsScreen(
+            viewModel = koinViewModel(),
+            onNavigateUp = onNavigateUp,
+        )
+
+        // 工单 13/14 真屏未落地前占位(仅文案,不带数据操作);路由字段已由工单 04 预定义。
+        is AppRoute.AlightAlert -> ComingSoonPlaceholder(
+            title = stringResource(io.allbus.feature.settings.R.string.settings_alight_row),
+            onNavigateUp = onNavigateUp,
+        )
+
+        AppRoute.CommuteTasks -> ComingSoonPlaceholder(
+            title = stringResource(io.allbus.feature.settings.R.string.settings_commute_row),
+            onNavigateUp = onNavigateUp,
+        )
+
+        is AppRoute.CommuteTaskEdit -> ComingSoonPlaceholder(
+            title = stringResource(io.allbus.feature.settings.R.string.settings_commute_row),
+            onNavigateUp = onNavigateUp,
+        )
+
+        else -> Unit
     }
 }
 
@@ -418,8 +442,8 @@ private fun MainTabs(
         when (selectedTabKey) {
             "notification" -> NoticesScreen(
                 viewModel = koinViewModel(),
-                // 工单 10 接入 NoticeDetail 路由
-                onOpenNotice = { _ -> },
+                // 点击公告卡先 markRead（09 已在 NoticesScreen 内做），再压栈公告详情
+                onOpenNotice = { notice -> pushRoute(AppRoute.NoticeDetail(notice.id)) },
             )
             "setting" -> SettingsScreen(
                 viewModel = koinViewModel(),

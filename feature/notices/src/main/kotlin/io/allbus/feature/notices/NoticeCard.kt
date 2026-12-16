@@ -157,10 +157,8 @@ private fun NoticeCardHeader(
                 modifier = Modifier.testTag("notice/unread/${notice.id}"),
             )
         }
-        NoticeTagChip(
-            text = stringResource(type.labelRes()),
-            container = type.labelContainer(),
-            content = type.labelContent(),
+        NoticeTypeChip(
+            type = type,
             modifier = Modifier.testTag("notice/type/${notice.id}"),
         )
         Spacer(Modifier.weight(1f))
@@ -175,7 +173,21 @@ private fun NoticeCardHeader(
     }
 }
 
-private fun NoticeType.labelRes(): Int = when (this) {
+/** 公告类型标签（列表卡与详情页共用同一套文案与配色）。 */
+@Composable
+internal fun NoticeTypeChip(
+    type: NoticeType,
+    modifier: Modifier = Modifier,
+) {
+    NoticeTagChip(
+        text = stringResource(type.labelRes()),
+        container = type.labelContainer(),
+        content = type.labelContent(),
+        modifier = modifier,
+    )
+}
+
+internal fun NoticeType.labelRes(): Int = when (this) {
     NoticeType.OPERATIONAL -> R.string.notice_type_operational
     NoticeType.UPCOMING -> R.string.notice_type_upcoming
     NoticeType.PRODUCT_UPDATE -> R.string.notice_type_product_update

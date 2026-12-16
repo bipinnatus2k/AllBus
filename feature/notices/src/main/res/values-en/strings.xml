@@ -37,4 +37,21 @@
 
     <string name="notice_cd_image">Notice image</string>
     <string name="notice_cd_link">Open notice link</string>
+
+    <string name="notice_read_badge">Read</string>
+
+    <string name="notice_detail_title">Notice details</string>
+    <string name="notice_detail_back">Back</string>
+    <string name="notice_detail_not_found">This notice does not exist or has expired</string>
+    <string name="notice_detail_label_cause">Cause</string>
+    <string name="notice_detail_label_effect">Effect</string>
+    <string name="notice_detail_label_period">Period</string>
+    <string name="notice_detail_label_effective">Effective</string>
+    <string name="notice_detail_immediate">Effective immediately</string>
+    <string name="notice_detail_period_range_separator">–</string>
+    <string name="notice_detail_stop_separator">, </string>
+    <string name="notice_detail_value_separator"> · </string>
+    <string name="notice_detail_open_original">View original</string>
+    <string name="notice_detail_tts_stop">Stop</string>
+    <string name="notice_detail_tts_unavailable">Speech is not available on this device</string>
 </resources>

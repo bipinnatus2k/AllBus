@@ -8,6 +8,8 @@ import io.allbus.feature.home.HistoryDetailViewModel
 import io.allbus.feature.home.HomePanelPreview
 import io.allbus.feature.home.HomeViewModel
 import io.allbus.feature.home.NearbyStopDetailViewModel
+import io.allbus.feature.notices.NoticeCache
+import io.allbus.feature.notices.NoticeDetailViewModel
 import io.allbus.feature.notices.NoticesViewModel
 import io.allbus.feature.routedetail.RouteDetailViewModel
 import io.allbus.feature.search.SearchViewModel
@@ -46,9 +48,25 @@ val featureModules = module {
             site = SiteId.of(backendId, cityId),
         )
     }
-    viewModel { NoticesViewModel(get(), get()) }
     // 工单 04:仅 Wi-Fi 下载地图独立开关存储(只存值,不占用 core:datastore 既有字段语义)
     single { WifiOnlyDownloadStore(androidContext()) }
+    // 列表/详情共享的公告内存缓存(详情按 noticeId 优先命中,免重新翻页;工单 10)
+    single { NoticeCache() }
+    viewModel {
+        NoticesViewModel(
+            transit = get(),
+            readRepository = get(),
+            cache = get(),
+        )
+    }
+    viewModel { (noticeId: String) ->
+        NoticeDetailViewModel(
+            transit = get(),
+            readRepository = get(),
+            noticeId = noticeId,
+            cache = get(),
+        )
+    }
     viewModel {
         SettingsViewModel(
             client = get(),
