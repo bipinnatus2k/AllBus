@@ -215,6 +215,7 @@ dependencies {
 
     implementation(libs.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
 
     // Core (required — provides the base API)
     implementation("com.mohamedrejeb.calf:calf-permissions-core:0.14.0")
