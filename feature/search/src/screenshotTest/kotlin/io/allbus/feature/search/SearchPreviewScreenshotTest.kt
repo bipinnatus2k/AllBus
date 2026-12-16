@@ -9,18 +9,23 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.android.tools.screenshot.PreviewTest
+import io.allbus.core.backend.BackendId
 import io.allbus.core.data.HistoryEntry
 import io.allbus.core.data.HistoryKind
 import io.allbus.core.data.SiteId
+import io.allbus.core.designsystem.R as DesignsystemR
 import io.allbus.core.designsystem.theme.AllBusTheme
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.RouteSummary
 import io.allbus.core.model.StopId
 import io.allbus.core.model.StopSummary
+import ui.feice.mochi.basic.Text
 import ui.feice.mochi.list.MochiListCard
+import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.theme.MochiTheme
 
 /** 迁移后的结果行金标准:两行结果落一张 MochiListCard 分组卡(§四 #18 新形态)。 */
@@ -79,6 +84,94 @@ private fun SearchHistoryChips() {
             onLongClick = {},
             onDelete = {},
         )
+    }
+}
+
+/** 初始态金标准(工单 08):快捷筛选分段 + 最近浏览组(浅/深),与主源码 Preview 同形态。 */
+@Composable
+private fun SearchInitialContent() {
+    Column(
+        modifier = Modifier.padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.search_quick_filter),
+            style = MochiTheme.textStyles.titleMedium,
+        )
+        SearchFilterSegment(selected = SearchFilterKind.ALL, onSelect = {})
+        val browsedSite = SiteId.of("mock")!!
+        MochiListSection(header = stringResource(R.string.search_recent_browsed)) {
+            RecentBrowseRow(
+                item = RecentBrowseItem(
+                    entry = HistoryEntry(
+                        id = 1,
+                        kind = HistoryKind.ROUTE,
+                        refId = "mock-route",
+                        name = "B737",
+                        site = browsedSite,
+                        browsedAt = 1_700_000_000_000L,
+                    ),
+                    whenLabel = BrowsedWhen.Today("08:12"),
+                ),
+                onRouteSelect = { _, _ -> },
+                onStopSelect = { _, _ -> },
+            )
+            RecentBrowseRow(
+                item = RecentBrowseItem(
+                    entry = HistoryEntry(
+                        id = 2,
+                        kind = HistoryKind.STOP,
+                        refId = "mock-stop",
+                        name = "科技园②站",
+                        site = browsedSite,
+                        browsedAt = 1_699_000_000_000L,
+                    ),
+                    whenLabel = BrowsedWhen.Date("12-15"),
+                ),
+                onRouteSelect = { _, _ -> },
+                onStopSelect = { _, _ -> },
+            )
+        }
+    }
+}
+
+/** 结果态金标准(工单 08):分段 + 计数 + 线路/站点两组(浅/深)。 */
+@Composable
+private fun SearchResultsContent() {
+    Column(
+        modifier = Modifier.padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        SearchFilterSegment(selected = SearchFilterKind.ALL, onSelect = {})
+        Text(
+            text = stringResource(R.string.search_result_count, "6"),
+            style = MochiTheme.textStyles.subhead,
+            color = MochiTheme.colorScheme.onSurfaceVariant,
+        )
+        MochiListSection(header = stringResource(DesignsystemR.string.search_kind_route)) {
+            SearchListItem(
+                item = SearchResultItem.Route(
+                    site = SiteId(BackendId("io.allbus.demo"), "034"),
+                    summary = RouteSummary(
+                        id = RouteId("mock-route"),
+                        name = "B737",
+                        longName = "科技园总站—世界之窗",
+                    ),
+                ),
+                onNavigateRoute = { _, _ -> },
+                onNavigateStop = { _, _ -> },
+            )
+        }
+        MochiListSection(header = stringResource(DesignsystemR.string.search_kind_stop)) {
+            SearchListItem(
+                item = SearchResultItem.Stop(
+                    site = SiteId(BackendId("io.allbus.demo"), "010"),
+                    summary = StopSummary(id = StopId("mock-stop"), name = "科技园②站"),
+                ),
+                onNavigateRoute = { _, _ -> },
+                onNavigateStop = { _, _ -> },
+            )
+        }
     }
 }
 
@@ -142,6 +235,94 @@ private fun SearchHistoryChipsPreviewDark() {
     AllBusTheme(isDarkTheme = true, isDynamicColor = false) {
         Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
             SearchHistoryChips()
+        }
+    }
+}
+
+@PreviewTest
+@Preview(showBackground = true)
+@Composable
+private fun SearchInitialPreview() {
+    AllBusTheme(isDynamicColor = false) {
+        Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
+            SearchInitialContent()
+        }
+    }
+}
+
+@PreviewTest
+@Preview(showBackground = true)
+@Composable
+private fun SearchInitialPreviewDark() {
+    AllBusTheme(isDarkTheme = true, isDynamicColor = false) {
+        Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
+            SearchInitialContent()
+        }
+    }
+}
+
+@PreviewTest
+@Preview(showBackground = true)
+@Composable
+private fun SearchResultsPreview() {
+    AllBusTheme(isDynamicColor = false) {
+        Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
+            SearchResultsContent()
+        }
+    }
+}
+
+@PreviewTest
+@Preview(showBackground = true)
+@Composable
+private fun SearchResultsPreviewDark() {
+    AllBusTheme(isDarkTheme = true, isDynamicColor = false) {
+        Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
+            SearchResultsContent()
+        }
+    }
+}
+
+@PreviewTest
+@Preview(showBackground = true)
+@Composable
+private fun SearchEmptyPreview() {
+    AllBusTheme(isDynamicColor = false) {
+        Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
+            SearchEmptyState(onRetry = {})
+        }
+    }
+}
+
+@PreviewTest
+@Preview(showBackground = true)
+@Composable
+private fun SearchEmptyPreviewDark() {
+    AllBusTheme(isDarkTheme = true, isDynamicColor = false) {
+        Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
+            SearchEmptyState(onRetry = {})
+        }
+    }
+}
+
+@PreviewTest
+@Preview(showBackground = true)
+@Composable
+private fun SearchErrorPreview() {
+    AllBusTheme(isDynamicColor = false) {
+        Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
+            SearchErrorState(onRetry = {})
+        }
+    }
+}
+
+@PreviewTest
+@Preview(showBackground = true)
+@Composable
+private fun SearchErrorPreviewDark() {
+    AllBusTheme(isDarkTheme = true, isDynamicColor = false) {
+        Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
+            SearchErrorState(onRetry = {})
         }
     }
 }

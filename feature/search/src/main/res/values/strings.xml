@@ -1,11 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="search_title">搜索</string>
-    <string name="search_hint">搜索线路/站点</string>
-    <string name="search_history">搜索历史记录</string>
+    <string name="search_results_title">搜索结果</string>
+    <!-- N4/N6:占位删「目的地」(地点 POI 域已删),仅线路/站点 -->
+    <string name="search_hint">搜索线路、站点</string>
+    <string name="search_history">最近搜索</string>
+    <!-- 设计稿「清除」映射清空全部搜索历史(与既有 clearSearchHistory 同一能力) -->
+    <string name="search_clear">清除</string>
     <string name="search_delete_all">全部删除</string>
     <string name="search_done">完成</string>
     <string name="search_expand">展开</string>
     <string name="search_collapse">收起</string>
+    <string name="search_quick_filter">快捷筛选</string>
+    <string name="search_filter_all">全部</string>
+    <string name="search_recent_browsed">最近浏览</string>
+    <string name="search_browsed_today">今天 %1$s</string>
+    <string name="search_browsed_yesterday">昨天 %1$s</string>
+    <string name="search_result_count">%1$s 个结果</string>
+    <!-- States「搜索无结果」:重新搜索按钮触发重查当前关键词 -->
+    <string name="search_empty_title">没有找到相关结果</string>
+    <string name="search_empty_message">换个关键词,或查看附近站点</string>
+    <string name="search_again">重新搜索</string>
+    <!-- States「网络异常」:整页错误(error 非空且无结果) -->
+    <string name="search_error_title">网络连接异常</string>
+    <string name="search_error_message">请检查网络后重试</string>
+    <string name="search_reload">重新加载</string>
+    <!-- 部分失败:有结果但某一路失败,在结果区给轻提示与重试 -->
+    <string name="search_partial_failure">部分结果加载失败</string>
+    <string name="search_retry">重试</string>
 </resources>
-
