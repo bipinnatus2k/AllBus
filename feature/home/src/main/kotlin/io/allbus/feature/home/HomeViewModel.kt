@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import io.allbus.core.backend.BackendState
 import io.allbus.core.data.CityDirectory
 import io.allbus.core.data.CityDirectoryRepository
+import io.allbus.core.data.DEFAULT_NEARBY_MAX_DISTANCE_METERS
 import io.allbus.core.data.Fanout
 import io.allbus.core.data.FavoriteEntry
 import io.allbus.core.data.FavoriteKind
@@ -22,10 +23,12 @@ import io.allbus.core.data.TransitClient
 import io.allbus.core.data.TransitRowRepository
 import io.allbus.core.data.nearbyStopRowKey
 import io.allbus.core.data.stopNearbyFanout
+import io.allbus.core.model.Eta
 import io.allbus.core.model.GeoPoint
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.StopId
 import io.allbus.core.model.StopSummary
+import io.allbus.core.model.TransitError
 import io.allbus.core.model.distanceMetersTo
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -48,6 +51,76 @@ private const val NEARBY_CACHE_TTL_MS = 60_000L
 
 enum class NearbyMode { LOCATION, FALLBACK }
 
+/**
+ * 附近查询/实时失败类别(工单 07):面板据此与定位模式共同判定空态、权限态与错误态。
+ * [NETWORK] 唯一对应设计 States「网络连接异常」;其余可重试/终态错误归 [GENERIC]。
+ */
+enum class NearbyErrorKind { NETWORK, GENERIC }
+
+/** 附近查询失败是否按网络异常文案渲染(纯函数,便于单测)。 */
+internal fun nearbyErrorKind(error: TransitError): NearbyErrorKind =
+    if (error is TransitError.Network) NearbyErrorKind.NETWORK else NearbyErrorKind.GENERIC
+
+/**
+ * 附近面板呈现态(纯判定):权限关闭 > 错误 > 空态 > 内容优先于零散提示。
+ * [locationGranted] 缺失(权限未授予)或 [mode] 为 [NearbyMode.FALLBACK] 时归 FALLBACK 口径:
+ *
+ * - 权限缺失 → [PermissionDenied](跳系统设置);
+ * - FALLBACK 已授权(定位未返回)→ [Empty](定位未就绪,按钮重新定位/查询);
+ * - LOCATION + 无站点 + 有错误 → [Error](错误优先于空态,避免把失败伪装成「暂无线路」);
+ * - LOCATION + 无站点无错误 → [Empty];有站点 → [Content];
+ * - FALLBACK + 有站点(缓存/种子)→ 仍 [Content](不吞已有数据)。
+ */
+enum class NearbyPanelContent { PERMISSION_DENIED, ERROR, EMPTY, CONTENT }
+
+internal fun nearbyPanelContent(
+    locationGranted: Boolean,
+    mode: NearbyMode,
+    nearbyErrorKind: NearbyErrorKind?,
+    nearbyCount: Int,
+): NearbyPanelContent = when {
+    !locationGranted -> NearbyPanelContent.PERMISSION_DENIED
+    nearbyCount > 0 -> NearbyPanelContent.CONTENT
+    nearbyErrorKind != null && mode == NearbyMode.LOCATION -> NearbyPanelContent.ERROR
+    else -> NearbyPanelContent.EMPTY
+}
+
+/**
+ * 附近过滤半径(米):副标题与实际查询共用同一口径。
+ * 取数据层 [DEFAULT_NEARBY_MAX_DISTANCE_METERS](默认 2km);本轮不做可调档位 UI(Q-c)。
+ */
+internal val NEARBY_RADIUS_METERS: Double = DEFAULT_NEARBY_MAX_DISTANCE_METERS
+
+/**
+ * 副标题半径格式化(纯函数):≥1000 米以公里显示(整数公里省小数,如 `2`;非整保留一位),
+ * <1000 米以整数米显示。返回值供 resources 的 `%1$s` 占位(公里口径)或 `%1$d`(米口径)拼装。
+ */
+internal fun nearbyRadiusLabel(radiusMeters: Double): NearbyRadiusLabel = when {
+    radiusMeters >= 1_000.0 -> {
+        val km = radiusMeters / 1_000.0
+        val text = if (km % 1.0 == 0.0) km.toInt().toString() else String.format(java.util.Locale.US, "%.1f", km)
+        NearbyRadiusLabel.Kilometers(text)
+    }
+
+    else -> NearbyRadiusLabel.Meters(radiusMeters.toInt().coerceAtLeast(0))
+}
+
+internal sealed interface NearbyRadiusLabel {
+    data class Kilometers(val text: String) : NearbyRadiusLabel
+
+    data class Meters(val meters: Int) : NearbyRadiusLabel
+}
+
+/** 附近站点卡下一班到站分钟数:各线路首条到站中的最近 ETA(纯函数)。 */
+internal fun nearbyNextMinutes(routes: List<StopArrivalRow>): Int? =
+    routes.mapNotNull { route -> route.arrivals.firstOrNull() }
+        .mapNotNull { arrival -> (arrival.eta as? Eta.In)?.minutes }
+        .minOrNull()?.takeIf { it > 0 }
+
+/** 预览卡 chips 数据:经过该站的线路号(去重保序,纯函数)。 */
+internal fun nearbyRouteNames(routes: List<StopArrivalRow>): List<String> =
+    routes.map { it.routeName }.distinct()
+
 /** 附近站点卡片:每站一卡(与附近详情页同款渲染,完整线路行由 stopRow 提供)。 */
 data class NearbyStop(
     val stopId: StopId,
@@ -69,6 +142,13 @@ data class HomeUiState(
     val nearbyMode: NearbyMode = NearbyMode.FALLBACK,
     /** 头部定位文案行的城市展示名;null = 未解析到(UI 用「当前位置」占位)。 */
     val locationLabel: String? = null,
+    /**
+     * 附近扇出失败类别:仅当无站点且有真实失败时非空(全跳过/全被距离过滤不是失败);
+     * 面板据此渲染设计 States 网络/错误态,重试 = 重新定位查询。
+     */
+    val nearbyErrorKind: NearbyErrorKind? = null,
+    /** 附近是否正在查询(首帧扇出未回):面板空态据此避免把加载中误渲染为「暂无线路」。 */
+    val nearbyLoading: Boolean = false,
 ) {
     /** 出行面板只展示关注线路(站点关注在关注详情页管理)。 */
     val favoriteRoutes: List<FavoriteEntry>
@@ -79,7 +159,12 @@ data class HomeUiState(
     val isFavoritesEmpty: Boolean get() = favoriteRoutes.isEmpty()
 }
 
-private data class NearbyPanel(val mode: NearbyMode, val stops: List<NearbyStop>)
+private data class NearbyPanel(
+    val mode: NearbyMode,
+    val stops: List<NearbyStop>,
+    val errorKind: NearbyErrorKind? = null,
+    val loading: Boolean = false,
+)
 
 /**
  * 主页(面板预览):浏览历史/收藏/附近。行数据与三张详情页共用 [TransitRowRepository]
@@ -114,26 +199,35 @@ class HomeViewModel(
         if (origin == null) {
             flowOf(NearbyPanel(mode, emptyList()))
         } else {
-            flow { emit(cachedNearbyFanout(origin)) }.flatMapLatest { fanout ->
-                val candidates = fanout.items
-                if (candidates.isEmpty()) {
-                    flowOf(NearbyPanel(mode, emptyList()))
-                } else {
-                    combine(
-                        candidates.map { hit ->
-                            // 行 key 与池键都带 site:两城的同名站必须分开(docs §9.2/§10.2)
-                            rows.stopRow(
-                                StopRowRef(
-                                    key = nearbyStopRowKey(hit.summary.id, hit.site),
-                                    stopId = hit.summary.id,
-                                    stopName = hit.summary.name,
-                                    site = hit.site,
-                                ),
-                            ).map { it.toNearbyStop(hit, origin) }
-                        },
-                    ) { stops -> NearbyPanel(mode, stops.toList()) }
+            flow<NearbyPanel> { emit(NearbyPanel(mode, emptyList(), loading = true)) }
+                .flatMapLatest {
+                    flow { emit(runCatching { cachedNearbyFanout(origin) }) }.flatMapLatest { result ->
+                        val fanout = result.getOrNull()
+                        val errorKind = when {
+                            fanout == null -> NearbyErrorKind.NETWORK
+                            fanout.items.isEmpty() -> fanout.errorOrNull()?.let(::nearbyErrorKind)
+                            else -> null
+                        }
+                        if (fanout == null || fanout.items.isEmpty()) {
+                            flowOf(NearbyPanel(mode, emptyList(), errorKind = errorKind))
+                        } else {
+                            val candidates = fanout.items
+                            combine(
+                                candidates.map { hit ->
+                                    // 行 key 与池键都带 site:两城的同名站必须分开(docs §9.2/§10.2)
+                                    rows.stopRow(
+                                        StopRowRef(
+                                            key = nearbyStopRowKey(hit.summary.id, hit.site),
+                                            stopId = hit.summary.id,
+                                            stopName = hit.summary.name,
+                                            site = hit.site,
+                                        ),
+                                    ).map { it.toNearbyStop(hit, origin) }
+                                },
+                            ) { stops -> NearbyPanel(mode, stops.toList()) }
+                        }
+                    }
                 }
-            }
         }
     }
 
@@ -167,6 +261,8 @@ class HomeViewModel(
             nearby = nearby.stops,
             nearbyMode = nearby.mode,
             locationLabel = label,
+            nearbyErrorKind = nearby.errorKind,
+            nearbyLoading = nearby.loading,
         )
     }
         // 详情页过渡种子:分页未就绪前先渲染主页同源条目,就绪后按 key 插值/删除

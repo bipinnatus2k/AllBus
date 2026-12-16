@@ -103,6 +103,8 @@ fun NearbyStopDetailScreen(
                 routes = state?.routes.orEmpty(),
                 showClockButton = true,
                 badges = nearbyBadgeSpecs(candidate),
+                // H4:详情列表显示附近线路卡,底行「在 xxx 站上车」(见 PaneListItem)
+                showBoardingFooter = true,
                 modifier = Modifier.padding(vertical = 4.dp),
                 onOpenStop = { onNavigateStop(candidate.stopId.raw, candidate.site) },
                 onNavigateRoute = { routeId, routeName -> onNavigateRoute(routeId.raw, routeName, candidate.site) },

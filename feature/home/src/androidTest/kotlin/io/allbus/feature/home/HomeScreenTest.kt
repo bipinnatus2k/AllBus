@@ -165,7 +165,7 @@ class HomeScreenTest {
 
         compose.onNodeWithText("附近").performClick()
         compose.waitUntil(timeoutMillis = 5_000) {
-            compose.onAllNodesWithTag("home/panel-nearby").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithTag("home/location-denied").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithTag("home/location-denied").assertIsDisplayed()
     }
