@@ -2,7 +2,6 @@ package io.allbus.feature.notices
 
 import android.content.res.Configuration
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,445 +11,505 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.LoadState
 import androidx.paging.compose.collectAsLazyPagingItems
-import androidx.paging.compose.itemContentType
-import androidx.paging.compose.itemKey
 import io.allbus.core.component.layout.AppScaffold
-import io.allbus.core.designsystem.semantic.NoticeSeverityBadge
+import io.allbus.core.designsystem.semantic.ErrorState
 import io.allbus.core.designsystem.semantic.errorText
-import io.allbus.core.designsystem.semantic.noticeCauseLabel
-import io.allbus.core.designsystem.semantic.noticeEffectLabel
-import io.allbus.core.designsystem.semantic.noticeScopeSummary
 import io.allbus.core.designsystem.theme.AllBusTheme
-import io.allbus.core.model.DirectionId
 import io.allbus.core.model.Notice
 import io.allbus.core.model.NoticeCause
 import io.allbus.core.model.NoticeEffect
 import io.allbus.core.model.NoticeScope
 import io.allbus.core.model.NoticeSeverity
 import io.allbus.core.model.RouteId
-import io.allbus.core.model.StopId
 import io.allbus.core.model.TimeRange
 import io.allbus.core.model.TransitError
 import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import ui.feice.mochi.basic.MochiChip
-import ui.feice.mochi.basic.MochiChipGroup
+import kotlinx.collections.immutable.toImmutableList
+import ui.feice.mochi.basic.MochiActivityIndicator
+import ui.feice.mochi.basic.MochiAlign
+import ui.feice.mochi.basic.MochiBarIconButton
+import ui.feice.mochi.basic.MochiPopoverBox
+import ui.feice.mochi.basic.MochiSegmentedControl
 import ui.feice.mochi.basic.Text
-import ui.feice.mochi.effect.glass.LocalMochiBackdrop
-import ui.feice.mochi.effect.glass.MochiGlassSurface
 import ui.feice.mochi.icons.MochiIonicon
-import ui.feice.mochi.list.MochiListStatusChip
+import ui.feice.mochi.list.MochiListCard
+import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.theme.MochiTheme
 
-private val noticeTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm")
+/** 预览固定时钟(待生效判定可复现)。 */
+internal val PreviewNow: Instant = Instant.parse("2026-12-17T00:00:00Z")
 
 /**
- * 公告屏:Paging3 列表 + 严重度筛选;公告卡 M3 Card → MochiGlassSurface 玻璃卡
- * (docs/liquid-glass-migration.md §四#12、§3.3)。
- * 新增分类/作用域/富内容区块只在字段存在时渲染:旧全局公告的标题/正文/置顶样式不变。
+ * 公告屏(设计稿「公告」+ 方案 §3.4):
+ * 顶栏标题 + 右侧排序/操作菜单;筛选栏分段「全部/线路/站点」+ 未读数;
+ * 列表按未读置顶/已读在下分组、组内 publishedAt 升/降序(纯函数 [buildNoticeRows])。
+ *
+ * Paging3 只负责游标分页;已读、筛选、排序、分组全部在本地已加载集合上进行,
+ * 不在 PagingData 上做多次变换(同一 PagingData 只允许变换一次)。
  */
 @Composable
 fun NoticesScreen(
     viewModel: NoticesViewModel,
     modifier: Modifier = Modifier,
+    /** 点击公告卡:先 markRead(id),再回调打开详情(工单 10 接入 NoticeDetail 路由)。 */
+    onOpenNotice: (Notice) -> Unit = {},
 ) {
     val items = viewModel.notices.collectAsLazyPagingItems()
-    val filter by viewModel.severityFilter.collectAsStateWithLifecycle()
-    val severityAvailable by viewModel.showSeverityFilter.collectAsStateWithLifecycle()
+    val rows by viewModel.rows.collectAsStateWithLifecycle()
+    val unreadCount by viewModel.unreadCount.collectAsStateWithLifecycle()
+    val scopeFilter by viewModel.scopeFilter.collectAsStateWithLifecycle()
+    val sortOrder by viewModel.sortOrder.collectAsStateWithLifecycle()
+    val listState = rememberLazyListState()
+
     val refreshState = items.loadState.refresh
     val refreshError = (refreshState as? LoadState.Error)?.error
     val transitError = (refreshError as? NoticeLoadException)?.error
     val unsupported = transitError is TransitError.Unsupported
-    AppScaffold(modifier = modifier, title = stringResource(R.string.notices_title)) {
+    val appendState = items.loadState.append
+    val appendLoadError = (appendState as? LoadState.Error)?.error
+    val loadError = refreshError ?: appendLoadError?.takeIf { rows.isEmpty() }
+    val loadErrorMessage = if (loadError != null && !unsupported) {
+        errorText((loadError as? NoticeLoadException)?.error ?: TransitError.Network())
+    } else {
+        null
+    }
+    val appendErrorMessage = if (appendLoadError != null && rows.isNotEmpty()) {
+        errorText((appendLoadError as? NoticeLoadException)?.error ?: TransitError.Network())
+    } else {
+        null
+    }
+    val loading = !unsupported && rows.isEmpty() && loadErrorMessage == null &&
+        (refreshState is LoadState.Loading || appendState is LoadState.Loading)
+
+    // 可见列表接近底部(或当前筛选结果为空但仍有后续页)时访问 Paging 末尾项,触发现有分页预取/追加。
+    val currentRowCount by rememberUpdatedState(rows.size)
+    LaunchedEffect(listState, items) {
+        snapshotFlow {
+            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+            val nearEnd = currentRowCount == 0 || lastVisible >= currentRowCount - 2
+            val itemCount = items.itemCount
+            val append = items.loadState.append
+            val canAppend = itemCount > 0 && append is LoadState.NotLoading && !append.endOfPaginationReached
+            nearEnd && canAppend
+        }.collect { shouldAppend ->
+            if (shouldAppend) {
+                val lastIndex = items.itemCount - 1
+                if (lastIndex >= 0) items[lastIndex]
+            }
+        }
+    }
+
+    val uriHandler = LocalUriHandler.current
+    val openUrl: (String) -> Unit = remember(uriHandler) {
+        { url -> runCatching { uriHandler.openUri(url) } }
+    }
+
+    NoticesContent(
+        rows = rows,
+        unreadCount = unreadCount,
+        scopeFilter = scopeFilter,
+        sortOrder = sortOrder,
+        modifier = modifier,
+        unsupported = unsupported,
+        loading = loading,
+        errorMessage = loadErrorMessage,
+        appendLoading = appendState is LoadState.Loading && rows.isNotEmpty(),
+        appendError = appendErrorMessage,
+        listState = listState,
+        onScopeFilterChange = viewModel::setScopeFilter,
+        onSortOrderChange = viewModel::setSortOrder,
+        onMarkAllRead = viewModel::markAllRead,
+        onOpenUrl = openUrl,
+        onRetry = { items.retry() },
+        onNoticeClick = { notice ->
+            viewModel.markRead(notice.id)
+            onOpenNotice(notice)
+        },
+    )
+}
+
+@Composable
+internal fun NoticesContent(
+    rows: List<NoticeListRow>,
+    unreadCount: Int,
+    scopeFilter: NoticeScopeFilter,
+    sortOrder: NoticeSortOrder,
+    modifier: Modifier = Modifier,
+    unsupported: Boolean = false,
+    loading: Boolean = false,
+    errorMessage: String? = null,
+    appendLoading: Boolean = false,
+    appendError: String? = null,
+    listState: LazyListState = rememberLazyListState(),
+    onScopeFilterChange: (NoticeScopeFilter) -> Unit = {},
+    onSortOrderChange: (NoticeSortOrder) -> Unit = {},
+    onMarkAllRead: () -> Unit = {},
+    onOpenUrl: ((String) -> Unit)? = null,
+    onRetry: () -> Unit = {},
+    onNoticeClick: (Notice) -> Unit = {},
+) {
+    var menuExpanded by rememberSaveable { mutableStateOf(false) }
+    AppScaffold(
+        modifier = modifier,
+        title = stringResource(R.string.notices_title),
+        actions = {
+            NoticeMenuButton(
+                expanded = menuExpanded,
+                onExpandedChange = { menuExpanded = it },
+                sortOrder = sortOrder,
+                onSortOrderChange = onSortOrderChange,
+                onMarkAllRead = onMarkAllRead,
+            )
+        },
+    ) {
         Column(Modifier.fillMaxSize()) {
-            // 降级:数据源未提供严重度分类(全 UNKNOWN)或根本不支持公告时,筛选 chips 整排隐藏
-            if (severityAvailable && !unsupported) {
+            if (!unsupported) {
                 NoticeFilterBar(
-                    selected = filter,
-                    onSelect = viewModel::setSeverityFilter,
+                    selected = scopeFilter,
+                    unreadCount = unreadCount,
+                    onSelect = onScopeFilterChange,
                 )
             }
-            when {
-                unsupported -> Text(
-                    stringResource(R.string.notices_unsupported),
-                    style = MochiTheme.textStyles.bodyMedium,
-                    color = MochiTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(16.dp).testTag("notice/unsupported"),
-                )
-
-                refreshError != null -> Text(
-                    errorText(transitError ?: TransitError.Network()),
-                    color = MochiTheme.colorScheme.error,
-                    modifier = Modifier.padding(16.dp),
-                )
-
-                refreshState is LoadState.Loading -> Text(
-                    stringResource(R.string.notices_loading),
-                    modifier = Modifier.padding(16.dp),
-                )
-
-                else -> Unit
-            }
-            if (items.itemCount == 0 && refreshState is LoadState.NotLoading && !unsupported) {
-                Text(
-                    stringResource(R.string.notices_empty),
-                    style = MochiTheme.textStyles.bodyMedium,
-                    color = MochiTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(16.dp).testTag("notice/empty"),
-                )
-            }
-            LazyColumn(Modifier.fillMaxSize()) {
-                items(
-                    count = items.itemCount,
-                    key = items.itemKey { it.id },
-                    contentType = items.itemContentType { "notice" },
-                ) { index ->
-                    val notice = items[index] ?: return@items
-                    NoticeCard(notice = notice)
-                }
-            }
+            NoticeListBody(
+                rows = rows,
+                unsupported = unsupported,
+                loading = loading,
+                errorMessage = errorMessage,
+                appendLoading = appendLoading,
+                appendError = appendError,
+                listState = listState,
+                onOpenUrl = onOpenUrl,
+                onRetry = onRetry,
+                onNoticeClick = onNoticeClick,
+            )
         }
     }
 }
 
-/** 严重度筛选:全部/严重/警告/提示;切换即本地过滤(游标分页契约不变)。 */
+/** 顶栏右侧图标按钮 + 排序/操作菜单(最新在前/最早在前/一键已读)。 */
+@Composable
+private fun NoticeMenuButton(
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    sortOrder: NoticeSortOrder,
+    onSortOrderChange: (NoticeSortOrder) -> Unit,
+    onMarkAllRead: () -> Unit,
+) {
+    MochiPopoverBox(
+        expanded = expanded,
+        onExpandedChange = onExpandedChange,
+        width = 240.dp,
+        align = MochiAlign.End,
+        contentPadding = PaddingValues(8.dp),
+        popover = {
+            NoticeMenuContent(
+                sortOrder = sortOrder,
+                onSortOrderChange = { order ->
+                    onSortOrderChange(order)
+                    onExpandedChange(false)
+                },
+                onMarkAllRead = {
+                    onMarkAllRead()
+                    onExpandedChange(false)
+                },
+            )
+        },
+    ) {
+        MochiBarIconButton(
+            onClick = { onExpandedChange(!expanded) },
+            modifier = Modifier.testTag("notice/menu"),
+        ) {
+            MochiIonicon(
+                name = "ellipsis-horizontal",
+                contentDescription = stringResource(R.string.notices_menu_cd),
+            )
+        }
+    }
+}
+
+/** 排序/操作菜单内容(独立可测,不依赖浮层窗口)。 */
+@Composable
+internal fun NoticeMenuContent(
+    sortOrder: NoticeSortOrder,
+    modifier: Modifier = Modifier,
+    onSortOrderChange: (NoticeSortOrder) -> Unit = {},
+    onMarkAllRead: () -> Unit = {},
+) {
+    MochiListCard(modifier = modifier) {
+        MochiListRow(
+            title = stringResource(R.string.notices_sort_newest),
+            onClick = { onSortOrderChange(NoticeSortOrder.NEWEST_FIRST) },
+            checked = sortOrder == NoticeSortOrder.NEWEST_FIRST,
+            modifier = Modifier.testTag("notice/menu/sort_newest"),
+        )
+        MochiListRow(
+            title = stringResource(R.string.notices_sort_oldest),
+            onClick = { onSortOrderChange(NoticeSortOrder.OLDEST_FIRST) },
+            checked = sortOrder == NoticeSortOrder.OLDEST_FIRST,
+            modifier = Modifier.testTag("notice/menu/sort_oldest"),
+        )
+        MochiListRow(
+            title = stringResource(R.string.notices_mark_all_read),
+            onClick = onMarkAllRead,
+            leading = { MochiIonicon(name = "checkmark-done", contentDescription = null) },
+            modifier = Modifier.testTag("notice/menu/mark_all_read"),
+        )
+    }
+}
+
+/** 筛选栏:作用域分段「全部 / 线路 / 站点」+ 右侧未读数。 */
 @Composable
 private fun NoticeFilterBar(
-    selected: NoticeSeverityFilter,
-    onSelect: (NoticeSeverityFilter) -> Unit,
+    selected: NoticeScopeFilter,
+    unreadCount: Int,
+    onSelect: (NoticeScopeFilter) -> Unit,
 ) {
-    MochiChipGroup(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
             .testTag("notice/filters"),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-    ) {
-        NoticeSeverityFilter.entries.forEach { filter ->
-            MochiChip(
-                label = stringResource(filter.labelRes()),
-                selected = filter == selected,
-                onClick = { onSelect(filter) },
-                modifier = Modifier.testTag("notice/filter/${filter.name.lowercase()}"),
-            )
-        }
-    }
-}
-
-private fun NoticeSeverityFilter.labelRes(): Int = when (this) {
-    NoticeSeverityFilter.ALL -> R.string.notices_filter_all
-    NoticeSeverityFilter.SEVERE -> R.string.notices_filter_severe
-    NoticeSeverityFilter.WARNING -> R.string.notices_filter_warning
-    NoticeSeverityFilter.INFO -> R.string.notices_filter_info
-}
-
-/**
- * 单条公告卡:置顶前缀/标题/正文沿用旧样式;severity/cause/effect/作用域/图片/链接/TTS/时段
- * 仅在字段存在时追加。无图片加载依赖(工程无 Coil alias),图片区降级为 URL/替代文本的可点击行。
- */
-@Composable
-fun NoticeCard(
-    notice: Notice,
-    modifier: Modifier = Modifier,
-    onOpenUrl: ((String) -> Unit)? = null,
-) {
-    val uriHandler = LocalUriHandler.current
-    val openUrl: (String) -> Unit = onOpenUrl ?: { url -> runCatching { uriHandler.openUri(url) } }
-    val flags = remember(notice) { notice.displayFlags() }
-    val scopeText = noticeScopeSummary(notice.scopes)
-    val activeText = if (flags.hasActivePeriods) noticeActivePeriodText(notice.activePeriods) else null
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
-            .testTag("notice/card/${notice.id}"),
-    ) {
-        MochiGlassSurface(
-            material = MochiTheme.materials.bar,
-            backdrop = LocalMochiBackdrop.current,
-            cornerRadius = 28.dp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("notice/${notice.id}"),
-        ) {
-            Column(
-                Modifier.fillMaxWidth().padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                NoticeClassBadges(notice, flags)
-                Text(
-                    (if (notice.pinned) "📌 " else "") + notice.title,
-                    style = MochiTheme.textStyles.titleMedium,
-                )
-                if (notice.body.isNotBlank()) {
-                    Text(
-                        notice.body,
-                        style = MochiTheme.textStyles.bodyMedium,
-                        color = MochiTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (flags.hasScope && scopeText != null) {
-                    Text(
-                        text = scopeText,
-                        style = MochiTheme.textStyles.labelMedium,
-                        color = MochiTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.testTag("notice/scope/${notice.id}"),
-                    )
-                }
-                NoticeMediaRows(notice, flags, openUrl)
-                NoticeTtsSection(notice, flags)
-                if (activeText != null) {
-                    Text(
-                        text = activeText,
-                        style = MochiTheme.textStyles.labelSmall,
-                        color = MochiTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.testTag("notice/period/${notice.id}"),
-                    )
-                }
-            }
-        }
-    }
-}
-
-/** severity/cause/effect 徽标行;三者全缺省时整行不渲染。 */
-@Composable
-private fun NoticeClassBadges(notice: Notice, flags: NoticeDisplayFlags) {
-    if (!flags.hasSeverity && !flags.hasCause && !flags.hasEffect) return
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        NoticeSeverityBadge(notice.severity)
-        if (flags.hasCause) {
-            noticeCauseLabel(notice.cause)?.let { NoticeTagChip(it) }
-        }
-        if (flags.hasEffect) {
-            noticeEffectLabel(notice.effect)?.let { effectLabel ->
-                NoticeTagChip(
-                    text = effectLabel,
-                    container = MochiTheme.colorScheme.primary.copy(alpha = 0.12f),
-                    content = MochiTheme.colorScheme.primary,
-                )
-            }
-        }
-    }
-}
-
-/** 图片/链接:无图片加载依赖,图片降级为替代文本或 URL 的可点击行。 */
-@Composable
-private fun NoticeMediaRows(
-    notice: Notice,
-    flags: NoticeDisplayFlags,
-    openUrl: (String) -> Unit,
-) {
-    if (!flags.hasImage && !flags.hasLink) return
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (flags.hasImage) {
-            val imageUrl = notice.imageUrl
-            if (imageUrl != null) {
-                NoticeEmbeddedRow(
-                    icon = "image",
-                    text = notice.imageAlt ?: imageUrl,
-                    contentDescription = stringResource(R.string.notice_cd_image),
-                    onClick = { openUrl(imageUrl) },
-                    modifier = Modifier.testTag("notice/image/${notice.id}"),
-                )
-            }
-        }
-        if (flags.hasLink) {
-            val url = notice.url
-            if (url != null) {
-                NoticeEmbeddedRow(
-                    icon = "link",
-                    text = url,
-                    contentDescription = stringResource(R.string.notice_cd_link),
-                    tint = MochiTheme.colorScheme.primary,
-                    onClick = { openUrl(url) },
-                    modifier = Modifier.testTag("notice/link/${notice.id}"),
-                )
-            }
-        }
-    }
-}
-
-/** TTS 文案:标题作标签,正文默认 3 行,长文可展开/收起。 */
-@Composable
-private fun NoticeTtsSection(notice: Notice, flags: NoticeDisplayFlags) {
-    if (!flags.hasTts) return
-    var ttsExpanded by rememberSaveable(notice.id) { mutableStateOf(false) }
-    Column(
-        modifier = Modifier.testTag("notice/tts/${notice.id}"),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        val ttsTitle = notice.ttsTitle?.takeIf { it.isNotBlank() }
+        MochiSegmentedControl(
+            selectedIndex = selected.ordinal,
+            onSelect = { index -> onSelect(NoticeScopeFilter.entries[index]) },
+            items = NoticeScopeFilter.entries.map { stringResource(it.labelRes()) }.toImmutableList(),
+            modifier = Modifier.weight(1f),
+        )
         Text(
-            text = stringResource(R.string.notice_tts_label) + (ttsTitle?.let { " · $it" } ?: ""),
+            text = stringResource(R.string.notices_unread_count, unreadCount),
             style = MochiTheme.textStyles.labelMedium,
-            color = MochiTheme.colorScheme.onSurfaceVariant,
+            color = if (unreadCount > 0) MochiTheme.colorScheme.primary else MochiTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("notice/unread-count"),
         )
-        val ttsBody = notice.ttsBody?.takeIf { it.isNotBlank() }
-        if (ttsBody != null) {
-            Text(
-                text = ttsBody,
-                style = MochiTheme.textStyles.bodySmall,
-                color = MochiTheme.colorScheme.onSurfaceVariant,
-                maxLines = if (ttsExpanded) Int.MAX_VALUE else 3,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (ttsBody.length > 40) {
-                MochiChip(
-                    label = stringResource(
-                        if (ttsExpanded) R.string.notice_tts_collapse else R.string.notice_tts_expand,
-                    ),
-                    selected = false,
-                    onClick = { ttsExpanded = !ttsExpanded },
-                    modifier = Modifier.testTag("notice/tts-toggle/${notice.id}"),
-                )
+    }
+}
+
+@Composable
+private fun NoticeListBody(
+    rows: List<NoticeListRow>,
+    unsupported: Boolean,
+    loading: Boolean,
+    errorMessage: String?,
+    appendLoading: Boolean,
+    appendError: String?,
+    listState: LazyListState,
+    onOpenUrl: ((String) -> Unit)?,
+    onRetry: () -> Unit,
+    onNoticeClick: (Notice) -> Unit,
+) {
+    when {
+        unsupported -> Text(
+            stringResource(R.string.notices_unsupported),
+            style = MochiTheme.textStyles.bodyMedium,
+            color = MochiTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(16.dp).testTag("notice/unsupported"),
+        )
+
+        errorMessage != null -> ErrorState(
+            message = errorMessage,
+            onRetry = onRetry,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        loading -> Text(
+            stringResource(R.string.notices_loading),
+            modifier = Modifier.padding(16.dp).testTag("notice/loading"),
+        )
+
+        rows.isEmpty() -> Text(
+            stringResource(R.string.notices_empty),
+            style = MochiTheme.textStyles.bodyMedium,
+            color = MochiTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(16.dp).testTag("notice/empty"),
+        )
+
+        else -> LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 16.dp),
+        ) {
+            items(
+                items = rows,
+                key = { row ->
+                    when (row) {
+                        is NoticeListRow.GroupHeader -> "notice/group-header/${row.group.name}"
+                        is NoticeListRow.NoticeItem -> "notice/item/${row.notice.id}"
+                    }
+                },
+                contentType = { row -> if (row is NoticeListRow.GroupHeader) "notice/header" else "notice/item" },
+            ) { row ->
+                when (row) {
+                    is NoticeListRow.GroupHeader -> NoticeGroupHeader(row)
+                    is NoticeListRow.NoticeItem -> NoticeCard(
+                        notice = row.notice,
+                        isRead = row.isRead,
+                        type = row.type,
+                        onOpenUrl = onOpenUrl,
+                        onClick = { onNoticeClick(row.notice) },
+                    )
+                }
+            }
+            if (appendLoading) {
+                item(key = "notice/append-loading") {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        MochiActivityIndicator()
+                    }
+                }
+            }
+            if (appendError != null) {
+                item(key = "notice/append-error") {
+                    ErrorState(message = appendError, onRetry = onRetry, modifier = Modifier.fillMaxWidth())
+                }
             }
         }
     }
 }
 
 @Composable
-private fun NoticeEmbeddedRow(
-    icon: String,
-    text: String,
-    contentDescription: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    tint: Color = MochiTheme.colorScheme.onSurfaceVariant,
-) {
-    Row(
-        modifier = modifier
+private fun NoticeGroupHeader(header: NoticeListRow.GroupHeader) {
+    val label = when (header.group) {
+        NoticeGroupKind.UNREAD -> stringResource(R.string.notices_group_unread)
+        NoticeGroupKind.READ -> stringResource(R.string.notices_group_read)
+    }
+    Text(
+        text = label,
+        style = MochiTheme.textStyles.labelMedium,
+        color = MochiTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        MochiIonicon(
-            name = icon,
-            contentDescription = contentDescription,
-            tint = tint,
-            size = 16.dp,
-        )
-        Text(
-            text = text,
-            style = MochiTheme.textStyles.bodySmall,
-            color = tint,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
+            .padding(horizontal = 20.dp, vertical = 6.dp)
+            .testTag("notice/group/${header.group.name.lowercase()}"),
+    )
 }
 
-@Composable
-private fun NoticeTagChip(
-    text: String,
-    container: Color = MochiTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f),
-    content: Color = MochiTheme.colorScheme.onSurfaceVariant,
-) {
-    MochiListStatusChip(text = text, containerColor = container, contentColor = content)
-}
-
-/** 生效时段:多段用「；」分隔;缺 start/end 时用「持续生效」占位。 */
-@Composable
-private fun noticeActivePeriodText(periods: List<TimeRange>): String {
-    val zone = ZoneId.systemDefault()
-    val parts = ArrayList<String>(periods.size)
-    for (period in periods) {
-        val start = period.start?.atZone(zone)?.format(noticeTimeFormatter)
-        val end = period.end?.atZone(zone)?.format(noticeTimeFormatter)
-        parts += when {
-            start != null && end != null -> stringResource(R.string.notice_active_range, start, end)
-            start != null -> stringResource(R.string.notice_active_from, start)
-            end != null -> stringResource(R.string.notice_active_until, end)
-            else -> stringResource(R.string.notice_active_ongoing)
-        }
-    }
-    return parts.joinToString(stringResource(R.string.notice_active_joined))
+private fun NoticeScopeFilter.labelRes(): Int = when (this) {
+    NoticeScopeFilter.ALL -> R.string.notices_filter_all
+    NoticeScopeFilter.ROUTE -> R.string.notices_filter_route
+    NoticeScopeFilter.STOP -> R.string.notices_filter_stop
 }
 
 // region Preview
 
-/** 富公告卡(严重度/原因/影响/作用域/图片/链接/TTS/多时段)。 */
+/** 有未读(未读组置顶 + 已读组在下,含四类标签)。 */
 @Preview(showBackground = true)
 @Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
-private fun NoticeCardPreview() {
+private fun NoticesWithUnreadPreview() {
     AllBusTheme(isDynamicColor = false) {
-        Box(Modifier.background(MochiTheme.colorScheme.background).padding(vertical = 8.dp)) {
-            NoticeCard(notice = previewRichNotice(), onOpenUrl = {})
-        }
-    }
-}
-
-/** 旧全局公告:无 scope/分类/富内容,应与改造前视觉一致。 */
-@Preview(showBackground = true)
-@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
-@Composable
-private fun GlobalNoticeCardPreview() {
-    AllBusTheme(isDynamicColor = false) {
-        Box(Modifier.background(MochiTheme.colorScheme.background).padding(vertical = 8.dp)) {
-            NoticeCard(
-                notice = Notice(
-                    id = "old",
-                    title = "扫码乘车全面上线",
-                    body = "全市公交线路已支持扫码乘车。",
-                    publishedAt = Instant.parse("2026-11-01T02:00:00Z"),
+        Box(Modifier.fillMaxSize().background(MochiTheme.colorScheme.background)) {
+            NoticesContent(
+                rows = buildNoticeRows(
+                    notices = previewNotices(),
+                    readIds = setOf("n-product", "n-system"),
+                    now = PreviewNow,
                 ),
+                unreadCount = 2,
+                scopeFilter = NoticeScopeFilter.ALL,
+                sortOrder = NoticeSortOrder.NEWEST_FIRST,
                 onOpenUrl = {},
             )
         }
     }
 }
 
-private fun previewRichNotice(): Notice = Notice(
-    id = "n-1",
-    title = "1路 中山路施工绕行",
-    body = "自 11 月 20 日起，1路临时改经人民大道，恢复时间另行公告。",
-    publishedAt = Instant.parse("2026-11-10T01:00:00Z"),
-    pinned = true,
-    severity = NoticeSeverity.SEVERE,
-    cause = NoticeCause.CONSTRUCTION,
-    effect = NoticeEffect.DETOUR,
-    url = "https://example.org/notice/1",
-    imageUrl = "https://example.org/map.png",
-    imageAlt = "绕行示意图",
-    ttsTitle = "1路绕行通知",
-    ttsBody = "因中山路道路施工，1路自 11 月 20 日起临时改经人民大道，请乘客留意站牌变化。",
-    scopes = listOf(
-        NoticeScope(
-            routeIds = setOf(RouteId("1")),
-            stopIds = setOf(StopId("人民广场")),
-            directionIds = setOf(DirectionId("0")),
-        ),
+/** 全已读:合并为单流、无组头、未读数 0。 */
+@Preview(showBackground = true)
+@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun NoticesAllReadPreview() {
+    val notices = previewNotices()
+    AllBusTheme(isDynamicColor = false) {
+        Box(Modifier.fillMaxSize().background(MochiTheme.colorScheme.background)) {
+            NoticesContent(
+                rows = buildNoticeRows(
+                    notices = notices,
+                    readIds = notices.map(Notice::id).toSet(),
+                    now = PreviewNow,
+                ),
+                unreadCount = 0,
+                scopeFilter = NoticeScopeFilter.ALL,
+                sortOrder = NoticeSortOrder.NEWEST_FIRST,
+                onOpenUrl = {},
+            )
+        }
+    }
+}
+
+/** 空态。 */
+@Preview(showBackground = true)
+@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun NoticesEmptyPreview() {
+    AllBusTheme(isDynamicColor = false) {
+        Box(Modifier.fillMaxSize().background(MochiTheme.colorScheme.background)) {
+            NoticesContent(
+                rows = emptyList(),
+                unreadCount = 0,
+                scopeFilter = NoticeScopeFilter.ALL,
+                sortOrder = NoticeSortOrder.NEWEST_FIRST,
+                onOpenUrl = {},
+            )
+        }
+    }
+}
+
+private fun previewNotices(): List<Notice> = listOf(
+    Notice(
+        id = "n-operation",
+        title = "周末部分站点临时停靠调整",
+        body = "受道路施工影响，3 个站点临时调整停靠位置。",
+        publishedAt = Instant.parse("2026-12-05T02:00:00Z"),
+        severity = NoticeSeverity.WARNING,
+        cause = NoticeCause.CONSTRUCTION,
+        effect = NoticeEffect.STOP_MOVED,
+        scopes = listOf(NoticeScope(routeIds = setOf(RouteId("B737")))),
     ),
-    activePeriods = listOf(
-        TimeRange(
-            start = Instant.parse("2026-11-20T00:00:00Z"),
-            end = Instant.parse("2026-12-31T16:00:00Z"),
-        ),
+    Notice(
+        id = "n-upcoming",
+        title = "B737 线路时刻调整",
+        body = "新时刻表将于 12 月 20 日起执行，生效前仍按现行时刻运行。",
+        publishedAt = Instant.parse("2026-12-04T02:00:00Z"),
+        activePeriods = listOf(TimeRange(start = Instant.parse("2026-12-20T01:00:00Z"), end = null)),
+    ),
+    Notice(
+        id = "n-product",
+        title = "天气全屏页现已上线",
+        body = "首页天气卡片可展开查看 7 日趋势与生活指数。",
+        publishedAt = Instant.parse("2026-12-03T02:00:00Z"),
+    ),
+    Notice(
+        id = "n-system",
+        title = "隐私政策更新说明",
+        body = "更新了个人信息收集与第三方共享说明。",
+        publishedAt = Instant.parse("2026-11-20T02:00:00Z"),
     ),
 )
 
