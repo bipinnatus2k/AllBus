@@ -2,8 +2,12 @@ package io.allbus.feature.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.allbus.core.backend.BackendState
+import io.allbus.core.data.CityDirectory
+import io.allbus.core.data.CityDirectoryRepository
 import io.allbus.core.data.Fanout
 import io.allbus.core.data.FavoriteEntry
+import io.allbus.core.data.FavoriteKind
 import io.allbus.core.data.FavoriteRepository
 import io.allbus.core.data.HistoryEntry
 import io.allbus.core.data.HistoryRepository
@@ -63,7 +67,17 @@ data class HomeUiState(
     val favorites: List<FavoriteEntry> = emptyList(),
     val nearby: List<NearbyStop> = emptyList(),
     val nearbyMode: NearbyMode = NearbyMode.FALLBACK,
-)
+    /** 头部定位文案行的城市展示名;null = 未解析到(UI 用「当前位置」占位)。 */
+    val locationLabel: String? = null,
+) {
+    /** 出行面板只展示关注线路(站点关注在关注详情页管理)。 */
+    val favoriteRoutes: List<FavoriteEntry>
+        get() = favorites.filter { it.type == FavoriteKind.ROUTE }
+
+    val favoriteRouteCount: Int get() = favoriteRoutes.size
+
+    val isFavoritesEmpty: Boolean get() = favoriteRoutes.isEmpty()
+}
 
 private data class NearbyPanel(val mode: NearbyMode, val stops: List<NearbyStop>)
 
@@ -80,9 +94,11 @@ class HomeViewModel(
     private val location: LocationProvider,
     private val rows: TransitRowRepository,
     private val preview: HomePanelPreview,
+    private val cityDirectories: CityDirectoryRepository? = null,
 ) : ViewModel() {
 
     private val referencePoint = MutableStateFlow<GeoPoint?>(null)
+    private val locationLabel = MutableStateFlow<String?>(null)
 
     private val historyFlow = history.recentBrowsed(HOME_PREVIEW_LIMIT)
     private val favoritesFlow = favorites.favorites(HOME_PREVIEW_LIMIT)
@@ -143,12 +159,14 @@ class HomeViewModel(
         historyFlow,
         favoritesFlow,
         nearbyPanel,
-    ) { hist, favs, nearby ->
+        locationLabel,
+    ) { hist, favs, nearby, label ->
         HomeUiState(
             history = hist,
             favorites = favs,
             nearby = nearby.stops,
             nearbyMode = nearby.mode,
+            locationLabel = label,
         )
     }
         // 详情页过渡种子:分页未就绪前先渲染主页同源条目,就绪后按 key 插值/删除
@@ -161,8 +179,28 @@ class HomeViewModel(
 
     /** 授权回调/RESUME 时重取最后已知位置;未授权时平台实现返回 null → 回退排序。 */
     fun refreshLocation() {
-        viewModelScope.launch { referencePoint.value = location.lastKnownLocation() }
+        viewModelScope.launch {
+            referencePoint.value = location.lastKnownLocation()
+            locationLabel.value = resolveLocationLabel()
+        }
     }
+
+    /**
+     * 头部定位文案的城市展示名:复用主站点当前城市 + 城市目录(与设置页「地区」同源);
+     * 目录不可用时回退后端自称的 scope.city / 覆盖城市名,拿不到真实地名时返回 null(UI 显示「当前位置」)。
+     * 不写死「深圳」,也不做逆地理编码。
+     */
+    private suspend fun resolveLocationLabel(): String? = runCatching {
+        val site = transit.primarySite()?.site ?: return@runCatching null
+        val active = transit.backendStates()
+            .filterIsInstance<BackendState.Active>()
+            .firstOrNull { it.manifest.id == site.backendId }
+        val cities = (cityDirectories?.directory(site.backendId) as? CityDirectory.Ready)?.cities.orEmpty()
+        val city = site.cityId?.let { id -> cities.firstOrNull { it.id == id } } ?: cities.singleOrNull()
+        city?.name?.takeIf { it.isNotBlank() }
+            ?: active?.manifest?.scope?.city?.takeIf { it.isNotBlank() }
+            ?: active?.coverage?.cityLabel?.takeIf { it.isNotBlank() }
+    }.getOrNull()
 
     /** 历史行静态流(QUERY 无行):线路使用退出详情时记录的参照站/方向。 */
     fun observeHistoryRowStatic(entry: HistoryEntry): Flow<HomeRow>? = rows.historyRowStatic(entry)

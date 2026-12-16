@@ -1,8 +1,46 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Home v3: dual panel, header trio, followed-line cards -->
+    <string name="home_tab_travel">Travel</string>
+    <string name="home_tab_nearby">Nearby</string>
+    <string name="home_nearby_panel_title">Nearby</string>
+    <string name="home_location_unknown">Current location</string>
+    <string name="home_greeting_morning">Good morning</string>
+    <string name="home_greeting_afternoon">Good afternoon</string>
+    <string name="home_greeting_evening">Good evening</string>
+    <string name="home_weather_title">Weather</string>
+    <string name="home_weather_temp_placeholder">--°</string>
+    <string name="home_weather_condition_unavailable">Weather data unavailable</string>
+    <string name="home_weather_forecast_7d">7-day trend</string>
+    <string name="home_weather_day_placeholder">Day %1$d</string>
+    <string name="home_weather_placeholder_dash">—</string>
+    <string name="home_weather_indices_title">Lifestyle indices</string>
+    <string name="home_weather_index_dressing">Dressing</string>
+    <string name="home_weather_index_car_wash">Car wash</string>
+    <string name="home_weather_index_sport">Exercise</string>
+    <string name="home_followed_lines_title">Followed lines</string>
+    <string name="home_followed_lines_detail">Details</string>
+    <string name="home_empty_favorites_title">No followed lines yet</string>
+    <string name="home_empty_favorites_message">Follow your usual lines and live arrivals will appear on Home</string>
+    <string name="home_empty_favorites_action">Search lines</string>
+    <string name="home_card_route_range">%1$s → %2$s</string>
+    <string name="home_card_boarding_stop">Board at %1$s</string>
+    <plurals name="home_card_stops_away">
+        <item quantity="one">%1$d stop to go</item>
+        <item quantity="other">%1$d stops to go</item>
+    </plurals>
+    <string name="home_card_at_stop">Arriving</string>
+    <string name="home_card_no_realtime">No live data</string>
+    <string name="home_card_service_open">In service %1$s–%2$s</string>
+    <string name="home_card_service_closed">Out of service %1$s–%2$s</string>
+    <string name="home_location_denied_title">Location services off</string>
+    <string name="home_location_denied_message">Allow location in system settings to see nearby stops</string>
+    <string name="home_location_denied_action">Open settings</string>
+
+    <!-- Panel detail screens and legacy panel titles (history entry lives on Profile) -->
     <string name="home_tab_history">History</string>
     <string name="home_tab_favorites">Favorites</string>
-    <string name="home_tab_nearby">Nearby</string>
+    <string name="home_tab_nearby_detail">Nearby stops</string>
     <string name="home_empty_history">No browsing history</string>
     <string name="home_empty_favorites">No favorites</string>
     <string name="home_nearby_empty">No nearby stops</string>

@@ -1,8 +1,45 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- 首页 v3：双面板、头部三件套、关注线路卡 -->
+    <string name="home_tab_travel">出行</string>
+    <string name="home_tab_nearby">附近</string>
+    <string name="home_nearby_panel_title">附近</string>
+    <string name="home_location_unknown">当前位置</string>
+    <string name="home_greeting_morning">早上好</string>
+    <string name="home_greeting_afternoon">下午好</string>
+    <string name="home_greeting_evening">晚上好</string>
+    <string name="home_weather_title">天气</string>
+    <string name="home_weather_temp_placeholder">--°</string>
+    <string name="home_weather_condition_unavailable">天气数据暂不可用</string>
+    <string name="home_weather_forecast_7d">7 日趋势</string>
+    <string name="home_weather_day_placeholder">第 %1$d 天</string>
+    <string name="home_weather_placeholder_dash">—</string>
+    <string name="home_weather_indices_title">生活指数</string>
+    <string name="home_weather_index_dressing">穿衣指数</string>
+    <string name="home_weather_index_car_wash">洗车指数</string>
+    <string name="home_weather_index_sport">运动指数</string>
+    <string name="home_followed_lines_title">我关注的线路</string>
+    <string name="home_followed_lines_detail">详情</string>
+    <string name="home_empty_favorites_title">还没有关注线路</string>
+    <string name="home_empty_favorites_message">关注常坐的线路，实时到站会出现在首页</string>
+    <string name="home_empty_favorites_action">去搜索线路</string>
+    <string name="home_card_route_range">%1$s → %2$s</string>
+    <string name="home_card_boarding_stop">上车站 %1$s</string>
+    <plurals name="home_card_stops_away">
+        <item quantity="other">还有 %1$d 站</item>
+    </plurals>
+    <string name="home_card_at_stop">即将到站</string>
+    <string name="home_card_no_realtime">暂无实时</string>
+    <string name="home_card_service_open">运营中 %1$s–%2$s</string>
+    <string name="home_card_service_closed">已收班 %1$s–%2$s</string>
+    <string name="home_location_denied_title">定位服务已关闭</string>
+    <string name="home_location_denied_message">在系统设置中允许定位，即可查看附近站点</string>
+    <string name="home_location_denied_action">去设置</string>
+
+    <!-- 面板详情页与旧面板标题（历史详情入口在「我的」页） -->
     <string name="home_tab_history">历史</string>
     <string name="home_tab_favorites">收藏</string>
-    <string name="home_tab_nearby">附近站点</string>
+    <string name="home_tab_nearby_detail">附近站点</string>
     <string name="home_empty_history">暂无浏览记录</string>
     <string name="home_empty_favorites">暂无收藏</string>
     <string name="home_nearby_empty">暂无附近站点</string>

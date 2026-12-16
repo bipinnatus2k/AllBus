@@ -46,9 +46,9 @@ import io.allbus.feature.alert.CommuteTaskEditScreen
 import io.allbus.feature.alert.CommuteTasksScreen
 import io.allbus.feature.home.FavoriteDetailScreen
 import io.allbus.feature.home.HistoryDetailScreen
-import io.allbus.feature.home.HomePanel
 import io.allbus.feature.home.HomeScreen
 import io.allbus.feature.home.NearbyStopDetailScreen
+import io.allbus.feature.home.WeatherScreen
 import io.allbus.feature.notices.NoticeDetailScreen
 import io.allbus.feature.notices.NoticesScreen
 import io.allbus.feature.routedetail.RouteDetailScreen
@@ -281,7 +281,6 @@ private fun AppNavContent(
                 onSelectTab = onSelectTab,
                 navigator = navigator,
                 pushRoute = pushRoute,
-                saveAlertRule = saveAlertRule,
             )
 
             is AppRoute.RouteDetail -> RouteDetailScreen(
@@ -354,6 +353,8 @@ private fun AppNavContent(
             )
 
             AppRoute.About -> AboutScreen(onNavigateUp = onNavigateUp)
+
+            AppRoute.Weather -> WeatherScreen(onNavigateUp = onNavigateUp)
 
             // 设置域路由(工单 04/13/14):拆到独立函数,避免本分派函数过长。
             else -> SettingsRouteContent(
@@ -451,7 +452,6 @@ private fun MainTabs(
     onSelectTab: (String) -> Unit,
     navigator: MochiNavigator,
     pushRoute: (AppRoute) -> Unit,
-    saveAlertRule: suspend (StopId, RouteId, Int, SiteId?) -> Unit,
 ) {
     val tabStateHolder = rememberSaveableStateHolder()
     BackHandler(enabled = !navigator.canPop && selectedTabKey != DockTabKeys.first()) {
@@ -509,16 +509,12 @@ private fun MainTabs(
                         ),
                     )
                 },
-                onOpenPanel = { panel ->
-                    pushRoute(
-                        when (panel) {
-                            HomePanel.NEARBY -> AppRoute.NearbyDetail
-                            HomePanel.FAVORITES -> AppRoute.FavoriteDetail
-                            HomePanel.HISTORY -> AppRoute.HistoryDetail
-                        },
-                    )
-                },
-                onSaveAlertRule = saveAlertRule,
+                // 工单 06:出行面板「详情」进关注详情,附近面板「详情」进附近详情,天气卡进全屏天气页
+                onOpenFavorites = { pushRoute(AppRoute.FavoriteDetail) },
+                onOpenNearbyDetail = { pushRoute(AppRoute.NearbyDetail) },
+                onOpenWeather = { pushRoute(AppRoute.Weather) },
+                // 空态「去搜索线路」切到搜索 Tab(与底部 dock 相同的 Tab 切换语义)
+                onGoSearch = { onSelectTab("search") },
                 viewModel = koinViewModel(),
             )
         }
