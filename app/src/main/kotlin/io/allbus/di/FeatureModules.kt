@@ -44,7 +44,7 @@ val featureModules = module {
             site = SiteId.of(backendId, cityId),
         )
     }
-    viewModel { NoticesViewModel(get()) }
+    viewModel { NoticesViewModel(get(), get()) }
     viewModel {
         SettingsViewModel(
             client = get(),

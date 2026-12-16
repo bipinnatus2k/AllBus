@@ -372,7 +372,11 @@ private fun MainTabs(
     }
     tabStateHolder.SaveableStateProvider(selectedTabKey) {
         when (selectedTabKey) {
-            "notification" -> NoticesScreen(viewModel = koinViewModel())
+            "notification" -> NoticesScreen(
+                viewModel = koinViewModel(),
+                // 工单 10 接入 NoticeDetail 路由
+                onOpenNotice = { _ -> },
+            )
             "setting" -> SettingsScreen(
                 viewModel = koinViewModel(),
                 onNavigateToAbout = { pushRoute(AppRoute.About) },

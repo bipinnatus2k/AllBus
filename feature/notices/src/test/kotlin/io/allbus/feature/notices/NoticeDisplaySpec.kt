@@ -10,12 +10,11 @@ import io.allbus.core.model.RouteId
 import io.allbus.core.model.StopId
 import io.allbus.core.model.TimeRange
 import java.time.Instant
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 公告卡显隐与筛选(UI 只渲染 flags 为真的区块;旧全局公告保持原样)。 */
+/** 公告卡显隐(UI 只渲染 flags 为真的区块;旧全局公告保持原样)。 */
 class NoticeDisplaySpec {
 
     @Test
@@ -62,19 +61,5 @@ class NoticeDisplaySpec {
         assertTrue(notice.hasLink)
         assertTrue(notice.hasTts)
         assertTrue(notice.hasActivePeriods)
-    }
-
-    @Test
-    fun `严重度筛选`() {
-        val severe = Notice("a", "a", "", severity = NoticeSeverity.SEVERE)
-        val warning = Notice("b", "b", "", severity = NoticeSeverity.WARNING)
-        val info = Notice("c", "c", "", severity = NoticeSeverity.INFO)
-        val unknown = Notice("d", "d", "")
-        val all = listOf(severe, warning, info, unknown)
-
-        assertEquals(all, all.filter { NoticeSeverityFilter.ALL.matches(it) })
-        assertEquals(listOf(severe), all.filter { NoticeSeverityFilter.SEVERE.matches(it) })
-        assertEquals(listOf(warning), all.filter { NoticeSeverityFilter.WARNING.matches(it) })
-        assertEquals(listOf(info), all.filter { NoticeSeverityFilter.INFO.matches(it) })
     }
 }

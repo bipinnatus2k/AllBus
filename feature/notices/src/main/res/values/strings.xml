@@ -6,9 +6,24 @@
     <string name="notices_unsupported">当前数据源不支持公告</string>
 
     <string name="notices_filter_all">全部</string>
-    <string name="notices_filter_severe">严重</string>
-    <string name="notices_filter_warning">警告</string>
-    <string name="notices_filter_info">提示</string>
+    <string name="notices_filter_route">线路</string>
+    <string name="notices_filter_stop">站点</string>
+    <string name="notices_unread_count">%1$d 条未读</string>
+
+    <string name="notices_menu_cd">排序与操作</string>
+    <string name="notices_sort_newest">最新在前</string>
+    <string name="notices_sort_oldest">最早在前</string>
+    <string name="notices_mark_all_read">一键已读</string>
+
+    <string name="notices_group_unread">未读</string>
+    <string name="notices_group_read">已读</string>
+
+    <string name="notice_unread_badge">未读</string>
+    <string name="notice_type_operational">运营公告</string>
+    <string name="notice_type_upcoming">待生效</string>
+    <string name="notice_type_product_update">产品更新</string>
+    <string name="notice_type_system_notice">系统通知</string>
+    <string name="notices_effective_at">生效 %1$s</string>
 
     <string name="notice_tts_label">语音播报</string>
     <string name="notice_tts_expand">展开播报文本</string>
