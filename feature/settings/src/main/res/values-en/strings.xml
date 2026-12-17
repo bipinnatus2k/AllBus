@@ -57,7 +57,9 @@
     <string name="settings_notification_count">%1$d on</string>
     <string name="settings_alight_row">Get-off alert</string>
     <string name="settings_alight_value">%1$d stops ahead</string>
-    <string name="settings_alight_empty">Not created</string>
+    <string name="settings_alight_value_minutes">%1$d min ahead</string>
+    <string name="settings_alight_value_either">%1$d stops / %2$d min ahead</string>
+    <string name="settings_alight_empty">Off</string>
     <string name="settings_commute_row">Scheduled commute push</string>
     <string name="settings_commute_empty">Off</string>
     <string name="settings_commute_weekdays">Weekdays</string>

@@ -80,6 +80,7 @@ fun RouteDetailScreen(
     viewModel: RouteDetailViewModel,
     modifier: Modifier = Modifier,
     onNavigateUp: () -> Unit = {},
+    onNavigateToAlight: (RouteId, DirectionId, StopId, SiteId?) -> Unit = { _, _, _, _ -> },
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val arrivals by viewModel.arrivalsForSelected.collectAsStateWithLifecycle()
@@ -133,6 +134,7 @@ fun RouteDetailScreen(
                     onStopClick = onNavigateStop,
                     onPinToWidget = onPinToWidget,
                     onSaveAlertRule = onSaveAlertRule,
+                    onNavigateToAlight = onNavigateToAlight,
                     site = viewModel.site,
                 )
 
@@ -155,6 +157,7 @@ private fun RouteDetailContent(
     onStopClick: (StopId, RouteId) -> Unit,
     onPinToWidget: suspend (StopSummary, String?) -> Boolean,
     onSaveAlertRule: suspend (StopId, RouteId, Int, SiteId?) -> Unit,
+    onNavigateToAlight: (RouteId, DirectionId, StopId, SiteId?) -> Unit,
     modifier: Modifier = Modifier,
     site: SiteId? = null,
 ) {
@@ -250,6 +253,17 @@ private fun RouteDetailContent(
                     }
                 },
                 onSwitchDirection = switchDirection,
+                extraMoreItems = listOf(
+                    // 工单 13:溢出菜单追加「下车提醒」,带入当前线路/方向/选中站/站点归属
+                    RouteDetailMoreItem(
+                        label = stringResource(R.string.route_menu_alight),
+                        iconName = "notifications",
+                        onClick = {
+                            val target = selectedStop ?: direction.stops.first()
+                            onNavigateToAlight(detail.route.id, direction.id, target.stopId, site)
+                        },
+                    ),
+                ),
             )
         }
         // 刷新 FAB(仿 web 版 RefreshButton):悬于底栏上方右下角

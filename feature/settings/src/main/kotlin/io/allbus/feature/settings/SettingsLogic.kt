@@ -1,5 +1,8 @@
 package io.allbus.feature.settings
 
+import io.allbus.core.alerting.AlightAlert
+import io.allbus.core.alerting.AlightAlertStatus
+import io.allbus.core.alerting.AlightTriggerMode
 import io.allbus.core.alerting.CommuteRepeat
 import io.allbus.core.alerting.CommuteTask
 import io.allbus.core.datastore.QuietHours
@@ -10,10 +13,10 @@ import kotlin.math.roundToInt
 // 设置页新结构与通知设置页的纯逻辑(无 Android 依赖,可单测)。
 //
 // 后续工单链接:
-// - 下车提醒状态行(提前 N 站):工单 13 完成下车提醒页后,此处状态来源可直接换成
-//   `AlightAlertRepository.active()` 的首条有效提醒,格式化口径不变;
-// - 定时通勤推送状态行(工作日 08:00):工单 14 完成通勤任务页后,此处状态来源可直接
-//   换成 `CommuteTaskRepository.enabled()` 的首条启用任务,格式化口径不变。
+// - 下车提醒状态行(提前 N 站/分钟):工单 13 已落地真屏,状态来源为
+//   `AlightAlertRepository.active()` 的首条(最新 ACTIVE)有效提醒;
+// - 定时通勤推送状态行(工作日 08:00):工单 14 已完成通勤任务页,状态来源为
+//   `CommuteTaskRepository.enabled()` 的首条启用任务。
 
 // ── 环境读取接缝 ────────────────────────────────────────────────────────────────
 // 设置页把「外观与地图 / 通知 / 数据与隐私」的状态做成纯函数入参,
@@ -64,6 +67,28 @@ fun formatMinuteOfDay(minuteOfDay: Int): String {
 /** 免打扰时段整行值:`23:00 – 07:00`(半角连字符两侧各一空格,与设计稿一致)。 */
 fun formatQuietHoursRange(hours: QuietHours): String =
     "${formatMinuteOfDay(hours.startMinuteOfDay)} – ${formatMinuteOfDay(hours.endMinuteOfDay)}"
+
+// ── 下车提醒摘要 ────────────────────────────────────────────────────────────────
+
+/** 设置页下车提醒行的结构化摘要(最新一条 ACTIVE 的方式与阈值;文案由界面资源拼)。 */
+data class AlightAlertSummary(
+    val mode: AlightTriggerMode,
+    val stopThreshold: Int,
+    val minuteThreshold: Int,
+)
+
+/**
+ * 下车提醒状态行摘要:只有 ACTIVE 才展示当前方式/阈值;
+ * 无 ACTIVE(无提醒或仅历史/已提醒/已结束)返回 null,由界面走「未开启」文案。
+ */
+fun alightAlertSummary(alert: AlightAlert?): AlightAlertSummary? {
+    val active = alert?.takeIf { it.status == AlightAlertStatus.ACTIVE } ?: return null
+    return AlightAlertSummary(
+        mode = active.mode,
+        stopThreshold = active.stopThreshold,
+        minuteThreshold = active.minuteThreshold,
+    )
+}
 
 // ── 通勤摘要 ────────────────────────────────────────────────────────────────────
 

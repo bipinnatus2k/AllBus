@@ -79,8 +79,23 @@ val appModule = module {
         ServiceChangeSwitch { get<io.allbus.core.datastore.SettingsStore>().operationalAlertsEnabledFlow() }
     }
 
-    // 下车提醒页尚未建成(工单 13):先不给深链(通知仍可显示,点击无动作)。
-    single<AlightNavigation> { AlightNavigation { _, _ -> null } }
+    // 下车提醒通知点击 → 下车提醒页深链(allbus://alight?alertId=<id>)(工单 13,参照 AlertNavigation)
+    single<AlightNavigation> {
+        AlightNavigation { context, alert ->
+            val uri = Uri.Builder()
+                .scheme("allbus")
+                .authority("alight")
+                .appendQueryParameter("alertId", alert.id.toString())
+                .build()
+            val intent = Intent(Intent.ACTION_VIEW, uri).setClass(context, MainActivity::class.java)
+            PendingIntent.getActivity(
+                context,
+                alert.id.toInt(),
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
+    }
     // 通勤推送通知点击 → 编辑页深链(allbus://commute?taskId=<id>)(工单 14,参照 AlertNavigation)
     single<CommuteNavigation> {
         CommuteNavigation { context, task ->

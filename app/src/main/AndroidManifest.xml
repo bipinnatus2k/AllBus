@@ -61,6 +61,18 @@
                     android:scheme="allbus"
                     android:host="commute" />
             </intent-filter>
+
+            <!-- 下车提醒通知深链:allbus://alight?alertId=... (工单 13) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data
+                    android:scheme="allbus"
+                    android:host="alight" />
+            </intent-filter>
         </activity>
 
         <!-- 到站提醒前台 Service(细轮询,dataSync 类型,docs/architecture.md §10) -->

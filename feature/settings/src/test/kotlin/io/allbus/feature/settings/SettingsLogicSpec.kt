@@ -1,7 +1,10 @@
 package io.allbus.feature.settings
 
 import androidx.lifecycle.viewModelScope
+import io.allbus.core.alerting.AlightAlert
 import io.allbus.core.alerting.AlightAlertRepository
+import io.allbus.core.alerting.AlightAlertStatus
+import io.allbus.core.alerting.AlightTriggerMode
 import io.allbus.core.alerting.CommuteRepeat
 import io.allbus.core.alerting.CommuteTask
 import io.allbus.core.alerting.CommuteTaskRepository
@@ -82,6 +85,43 @@ class SettingsLogicSpec {
                 QuietHours(enabled = false, startMinuteOfDay = 22 * 60 + 30, endMinuteOfDay = 6 * 60 + 15),
             ),
         )
+    }
+
+    @Test
+    fun `alight summary follows mode and active status`() {
+        val active = AlightAlert(
+            id = 1,
+            routeId = "r1",
+            routeName = "B737",
+            directionId = "d1",
+            vehicleId = "v1",
+            boardingStopId = "s1",
+            boardingStopName = "科技园总站",
+            alightStopId = "s2",
+            alightStopName = "深大地铁站",
+            mode = AlightTriggerMode.STOPS,
+            stopThreshold = 2,
+            minuteThreshold = 3,
+            status = AlightAlertStatus.ACTIVE,
+        )
+        assertEquals(
+            AlightAlertSummary(AlightTriggerMode.STOPS, 2, 3),
+            alightAlertSummary(active),
+        )
+        assertEquals(
+            AlightAlertSummary(AlightTriggerMode.TIME, 2, 5),
+            alightAlertSummary(active.copy(mode = AlightTriggerMode.TIME, minuteThreshold = 5)),
+        )
+        assertEquals(
+            AlightAlertSummary(AlightTriggerMode.EITHER, 4, 5),
+            alightAlertSummary(
+                active.copy(mode = AlightTriggerMode.EITHER, stopThreshold = 4, minuteThreshold = 5),
+            ),
+        )
+        // 非 ACTIVE(已提醒/已结束)或无记录 → 不展示摘要(界面走「未开启」)
+        assertNull(alightAlertSummary(null))
+        assertNull(alightAlertSummary(active.copy(status = AlightAlertStatus.TRIGGERED)))
+        assertNull(alightAlertSummary(active.copy(status = AlightAlertStatus.FINISHED)))
     }
 
     @Test
