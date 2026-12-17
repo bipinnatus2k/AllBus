@@ -57,7 +57,9 @@
     <string name="settings_notification_count">%1$d 项开启</string>
     <string name="settings_alight_row">下车提醒</string>
     <string name="settings_alight_value">提前 %1$d 站</string>
-    <string name="settings_alight_empty">未创建</string>
+    <string name="settings_alight_value_minutes">提前 %1$d 分钟</string>
+    <string name="settings_alight_value_either">提前 %1$d 站 / %2$d 分钟</string>
+    <string name="settings_alight_empty">未开启</string>
     <string name="settings_commute_row">定时通勤推送</string>
     <string name="settings_commute_empty">未开启</string>
     <string name="settings_commute_weekdays">工作日</string>

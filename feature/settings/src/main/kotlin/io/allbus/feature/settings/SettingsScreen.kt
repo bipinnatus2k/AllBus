@@ -51,6 +51,7 @@ import androidx.compose.ui.util.fastForEach
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.allbus.core.alerting.AlertRule
+import io.allbus.core.alerting.AlightTriggerMode
 import io.allbus.core.backend.BackendCoverage
 import io.allbus.core.backend.BackendManifest
 import io.allbus.core.backend.BackendPreparation
@@ -405,12 +406,27 @@ private fun SettingsHomePane(
                     )
                 }
                 item(key = "alight-row") {
-                    val alight = state.alightAlert
+                    // 工单 13:最新一条 ACTIVE 的提醒方式/阈值;无 ACTIVE 显示「未开启」。
+                    val summary = alightAlertSummary(state.alightAlert)
+                    val value = when (summary?.mode) {
+                        AlightTriggerMode.STOPS -> stringResource(
+                            R.string.settings_alight_value,
+                            summary.stopThreshold,
+                        )
+                        AlightTriggerMode.TIME -> stringResource(
+                            R.string.settings_alight_value_minutes,
+                            summary.minuteThreshold,
+                        )
+                        AlightTriggerMode.EITHER -> stringResource(
+                            R.string.settings_alight_value_either,
+                            summary.stopThreshold,
+                            summary.minuteThreshold,
+                        )
+                        null -> stringResource(R.string.settings_alight_empty)
+                    }
                     SettingsValueRow(
                         title = stringResource(R.string.settings_alight_row),
-                        value = alight?.let {
-                            stringResource(R.string.settings_alight_value, it.stopThreshold)
-                        } ?: stringResource(R.string.settings_alight_empty),
+                        value = value,
                         testTagValue = "settings/alight-row",
                         onClick = onOpenAlightAlert,
                     )

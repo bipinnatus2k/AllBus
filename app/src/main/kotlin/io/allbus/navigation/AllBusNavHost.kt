@@ -6,9 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -33,7 +31,6 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import io.allbus.R
-import io.allbus.core.component.layout.AppScaffold
 import io.allbus.core.component.tabbar.AllBusDockBar
 import io.allbus.core.component.tabbar.AllBusDockDefaults
 import io.allbus.core.data.SiteId
@@ -42,6 +39,8 @@ import io.allbus.core.model.BackgroundMode
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.StopId
 import io.allbus.feature.about.AboutScreen
+import io.allbus.feature.alert.AlightAlertArgs
+import io.allbus.feature.alert.AlightAlertScreen
 import io.allbus.feature.alert.CommuteTaskEditScreen
 import io.allbus.feature.alert.CommuteTasksScreen
 import io.allbus.feature.home.FavoriteDetailScreen
@@ -66,7 +65,6 @@ import org.koin.compose.koinInject
 import org.koin.core.parameter.parametersOf
 import ui.feice.mochi.basic.MochiBarIconButton
 import ui.feice.mochi.basic.MochiTabItem
-import ui.feice.mochi.basic.Text
 import ui.feice.mochi.basic.rememberMochiTabBarScrollBehavior
 import ui.feice.mochi.effect.glass.LocalMochiBackdrop
 import ui.feice.mochi.effect.glass.mochiBackdropSource
@@ -94,7 +92,8 @@ private val RootRoute = AppRoute.Main.encode()
  *   androidx Navigation 的 `saveState/restoreState`);返回键在非首页 Tab 上先回首页。
  * - 液态玻璃布线(docs/liquid-glass-migration.md §3.2):根级 AllBusGlassBackdrop 提供 backdrop,
  *   光场画在来源层最底部,NavHost 外层包 mochiBackdropSource;dock 是来源层之外的兄弟。
- * - 深链 `allbus://station?stopId=…&routeId=…` / `allbus://commute?taskId=…` 由 MainActivity 传入 [deepLink],消费后回调清空。
+ * - 深链 `allbus://station?stopId=…&routeId=…` / `allbus://commute?taskId=…` /
+ *   `allbus://alight?alertId=…`(工单 13)由 MainActivity 传入 [deepLink],消费后回调清空。
  * - 外观设置(v3 工单 03):[backgroundMode]/[ambienceStrength] 透传给根级 [AllBusLightField],
  *   默认值与旧行为一致(AUTO + 50)。
  */
@@ -155,6 +154,11 @@ fun AllBusNavHost(
                     AppRoute.CommuteTasks
                 },
             )
+        }
+        if (uri.scheme == "allbus" && uri.host == "alight") {
+            // 工单 13:下车提醒通知深链 allbus://alight?alertId=<id>;无 alertId 落默认解析页
+            val alertId = uri.getQueryParameter("alertId")?.toLongOrNull()
+            navigator.pushOnce(AppRoute.AlightAlert(alertId = alertId))
         }
         if (uri.scheme == "allbus" && uri.host == "station") {
             // 兼容两种写法:path 段(allbus://station/{stopId})与 query(stopId=…)
@@ -300,6 +304,17 @@ private fun AppNavContent(
                 },
                 onSaveAlertRule = saveAlertRule,
                 onNavigateUp = onNavigateUp,
+                onNavigateToAlight = { routeId, directionId, stopId, site ->
+                    pushRoute(
+                        AppRoute.AlightAlert(
+                            routeId = routeId.raw,
+                            directionId = directionId.raw,
+                            boardingStopId = stopId.raw,
+                            backendId = site?.backendId?.raw,
+                            cityId = site?.cityId,
+                        ),
+                    )
+                },
                 viewModel = koinViewModel { parametersOf(route.routeId, route.backendId, route.cityId) },
             )
 
@@ -393,9 +408,21 @@ private fun SettingsRouteContent(
             onNavigateUp = onNavigateUp,
         )
 
-        // 工单 13 真屏未落地前占位(仅文案,不带数据操作);路由字段已由工单 04 预定义。
-        is AppRoute.AlightAlert -> ComingSoonPlaceholder(
-            title = stringResource(io.allbus.feature.settings.R.string.settings_alight_row),
+        // 工单 13:下车提醒页真屏(创建上下文 / 已有提醒 / 设置页默认解析)
+        is AppRoute.AlightAlert -> AlightAlertScreen(
+            viewModel = koinViewModel {
+                parametersOf(
+                    AlightAlertArgs(
+                        alertId = route.alertId,
+                        routeId = route.routeId,
+                        directionId = route.directionId,
+                        vehicleId = route.vehicleId,
+                        boardingStopId = route.boardingStopId,
+                        backendId = route.backendId,
+                        cityId = route.cityId,
+                    ),
+                )
+            },
             onNavigateUp = onNavigateUp,
         )
 
@@ -569,30 +596,4 @@ private class RouteViewModelStoreOwner : ViewModelStoreOwner {
 private fun MochiNavigator.pushOnce(route: AppRoute) {
     val encoded = route.encode()
     if (current != encoded) push(encoded)
-}
-
-/**
- * 工单 04 跨工单占位:下车提醒页(工单 13)真屏落地前,
- * 仅显示「即将上线」文案,不带任何数据操作。通勤任务页已由工单 14 替换为真屏。
- */
-@Composable
-private fun ComingSoonPlaceholder(
-    title: String,
-    onNavigateUp: () -> Unit,
-) {
-    AppScaffold(
-        title = title,
-        navigationIcon = {
-            MochiBarIconButton(onClick = onNavigateUp) {
-                MochiIonicon(name = "chevron-back", contentDescription = null)
-            }
-        },
-    ) {
-        Box(
-            modifier = Modifier.fillMaxSize().padding(24.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(text = stringResource(R.string.feature_coming_soon))
-        }
-    }
 }

@@ -164,7 +164,7 @@ class SettingsViewModel(
     ) { local, wifi -> local.copy(wifiOnlyDownloadEnabled = wifi) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DataPrivacyState())
 
-    /** 进行中的下车提醒(状态行展示首条;工单 13 接真屏后口径不变)。 */
+    /** 最新一条进行中的下车提醒(active() 按 createdAt 倒序,首条即最新);工单 13 摘要口径。 */
     val activeAlightAlert: StateFlow<AlightAlert?> =
         (alightAlerts?.active() ?: flowOf(emptyList()))
             .map { list -> list.firstOrNull() }
