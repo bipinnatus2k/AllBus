@@ -33,11 +33,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import io.allbus.R
 import io.allbus.core.component.tabbar.AllBusDockBar
 import io.allbus.core.component.tabbar.AllBusDockDefaults
 import io.allbus.core.data.SiteId
+import io.allbus.core.datastore.SettingsStore
 import io.allbus.core.designsystem.theme.AllBusLightField
 import io.allbus.core.model.BackgroundMode
 import io.allbus.core.model.RouteId
@@ -53,6 +55,9 @@ import io.allbus.feature.home.HistoryDetailScreen
 import io.allbus.feature.home.HomeScreen
 import io.allbus.feature.home.NearbyStopDetailScreen
 import io.allbus.feature.home.WeatherScreen
+import io.allbus.feature.map.NearbyMapScreen
+import io.allbus.feature.map.RouteMapScreen
+import io.allbus.feature.map.StationMapScreen
 import io.allbus.feature.notices.NoticeDetailScreen
 import io.allbus.feature.notices.NoticesScreen
 import io.allbus.feature.routedetail.RouteDetailScreen
@@ -80,6 +85,7 @@ import ui.feice.mochi.navigation.MochiNavDefaults
 import ui.feice.mochi.navigation.MochiNavHost
 import ui.feice.mochi.navigation.MochiNavigator
 import ui.feice.mochi.navigation.rememberMochiNavigator
+import ui.feice.mochi.theme.MochiTheme
 
 /**
  * 天气来源转场定时。mochi 0.3.0 没有 reduced-motion 进度钩子，
@@ -131,6 +137,11 @@ private val RootRoute = AppRoute.Main.encode()
  *   androidx Navigation 的 `saveState/restoreState`);返回键在非首页 Tab 上先回首页。
  * - 液态玻璃布线(docs/liquid-glass-migration.md §3.2):根级 AllBusGlassBackdrop 提供 backdrop,
  *   光场画在来源层最底部,NavHost 外层包 mochiBackdropSource;dock 是来源层之外的兄弟。
+ * - 地图 WebView 安全(工单 19):`MochiNavHost(windowGlass = false)` 不录整页 —— 页面含
+ *   `MapWebView` 时被玻璃离屏取样会在 Vulkan 设备崩渲染线程;浮层此后回退到页内来源/纯色。
+ *   玻璃任意开启 + 地图同屏的组合本轮不支持:地图页内部用 `MochiMaterialsScope(MochiMaterials())`
+ *   实心材质兜底,且根层 `anyGlass == false` 时不包 `mochiBackdropSource`(见 AllBusGlassBackdrop),
+ *   默认玻璃关即安全;玻璃开启时地图页仍可能与玻璃栏共存但栏不取样 WebView(材质已关,见地图屏)。
  * - 深链 `allbus://station?stopId=…&routeId=…` / `allbus://commute?taskId=…` /
  *   `allbus://alight?alertId=…`(工单 13)由 MainActivity 传入 [deepLink],消费后回调清空。
  * - 外观设置(v3 工单 03):[backgroundMode]/[ambienceStrength] 透传给根级 [AllBusLightField],
@@ -146,6 +157,10 @@ fun AllBusNavHost(
 ) {
     val navigator = rememberMochiNavigator(root = RootRoute)
     val context = LocalContext.current
+    // 工单 19:「显示地图」开关(默认关)门控三处详情页入口;关时三处均不出现。
+    val settingsStore = koinInject<SettingsStore>()
+    val mapEnabled by settingsStore.showMapEnabledFlow()
+        .collectAsStateWithLifecycle(initialValue = false)
     val alertRules = koinInject<io.allbus.core.alerting.AlertRuleRepository>()
     val saveAlertRule: suspend (StopId, RouteId, Int, SiteId?) -> Unit = remember(alertRules) {
         { stopId, routeId, leadMinutes, site ->
@@ -236,6 +251,7 @@ fun AllBusNavHost(
             onNavigateUp = onNavigateUp,
             saveAlertRule = saveAlertRule,
             context = context,
+            mapEnabled = mapEnabled,
             viewModelStore = { key -> viewModelStores.getOrPut(key) { RouteViewModelStoreOwner() } },
         )
     }
@@ -272,9 +288,12 @@ private fun ScreenChrome(
         val estimatedDockInset = AllBusDockDefaults.Height + AllBusDockDefaults.BottomMargin + navigationBarBottom
         val dockInset = if (dockHeightPx > 0) with(density) { dockHeightPx.toDp() } else estimatedDockInset
         val backdrop = LocalMochiBackdrop.current
+        // 工单 19:玻璃关闭(默认)时不登记 backdrop 来源——页面含 MapWebView,绝不能把 WebView
+        // 录进玻璃离屏层(Vulkan 设备会崩渲染线程);玻璃开启时也需保持 windowGlass=false。
+        val sourceModifier = if (MochiTheme.materials.anyGlass) Modifier.mochiBackdropSource(backdrop) else Modifier
         CompositionLocalProvider(LocalMochiBottomBarInset provides if (showDock) dockInset else 0.dp) {
-            // 玻璃取样来源层:光场在最底部(玻璃才有可折射的背景)+ MochiNavHost;backdrop 为 null 时是 no-op
-            Box(modifier = Modifier.mochiBackdropSource(backdrop)) {
+            // 玻璃取样来源层:光场在最底部(玻璃才有可折射的背景)+ MochiNavHost;无玻璃时不录来源。
+            Box(modifier = sourceModifier) {
                 AllBusLightField(
                     backgroundMode = backgroundMode,
                     ambienceStrength = ambienceStrength,
@@ -282,6 +301,8 @@ private fun ScreenChrome(
                 MochiNavHost(
                     navigator = navigator,
                     spec = weatherNavigationSpec(),
+                    // 工单 19:页面含 MapWebView,禁止整页离屏录给浮层玻璃取样(见函数 KDoc)
+                    windowGlass = false,
                     modifier = remember(tabScrollBehavior) {
                         Modifier.nestedScroll(tabScrollBehavior.nestedScrollConnection)
                     },
@@ -316,6 +337,7 @@ private fun AppNavContent(
     onNavigateUp: () -> Unit,
     saveAlertRule: suspend (StopId, RouteId, Int, SiteId?) -> Unit,
     context: Context,
+    mapEnabled: Boolean,
     viewModelStore: (String) -> RouteViewModelStoreOwner,
 ) {
     CompositionLocalProvider(LocalViewModelStoreOwner provides viewModelStore(route.encode())) {
@@ -328,6 +350,7 @@ private fun AppNavContent(
             )
 
             is AppRoute.RouteDetail -> RouteDetailScreen(
+                mapEnabled = mapEnabled,
                 onNavigateStop = { stopId, routeId ->
                     pushRoute(
                         AppRoute.StationDetail(
@@ -354,10 +377,31 @@ private fun AppNavContent(
                         ),
                     )
                 },
+                onNavigateToMap = { routeId, directionId, site ->
+                    pushRoute(
+                        AppRoute.RouteMap(
+                            routeId = routeId.raw,
+                            directionId = directionId.raw,
+                            backendId = site?.backendId?.raw ?: route.backendId,
+                            cityId = site?.cityId ?: route.cityId,
+                        ),
+                    )
+                },
                 viewModel = koinViewModel { parametersOf(route.routeId, route.backendId, route.cityId) },
             )
 
             is AppRoute.StationDetail -> StationDetailScreen(
+                mapEnabled = mapEnabled,
+                onNavigateToMap = {
+                    pushRoute(
+                        AppRoute.StationMap(
+                            stopId = route.stopId,
+                            routeId = route.routeId,
+                            backendId = route.backendId,
+                            cityId = route.cityId,
+                        ),
+                    )
+                },
                 viewModel = koinViewModel {
                     parametersOf(route.stopId, route.routeId, route.backendId, route.cityId)
                 },
@@ -397,11 +441,42 @@ private fun AppNavContent(
             )
 
             is AppRoute.NearbyDetail -> NearbyStopDetailScreen(
+                mapEnabled = mapEnabled,
+                onNavigateToNearbyMap = { pushRoute(AppRoute.NearbyMap) },
                 onNavigateRoute = openRoute(pushRoute),
                 onNavigateStop = openStop(pushRoute),
                 onSaveAlertRule = saveAlertRule,
                 onNavigateUp = onNavigateUp,
                 viewModel = koinViewModel(),
+            )
+
+            // 工单 19:地图三屏(WebView 页,实心材质自绘,见 feature:map)
+            is AppRoute.RouteMap -> RouteMapScreen(
+                viewModel = koinViewModel {
+                    parametersOf(route.routeId, route.directionId, route.backendId, route.cityId)
+                },
+                onNavigateUp = onNavigateUp,
+            )
+
+            is AppRoute.StationMap -> StationMapScreen(
+                viewModel = koinViewModel {
+                    parametersOf(route.stopId, route.routeId, route.backendId, route.cityId)
+                },
+                onNavigateUp = onNavigateUp,
+                onOpenRoute = { routeId ->
+                    pushRoute(
+                        AppRoute.RouteDetail(
+                            routeId = routeId.raw,
+                            backendId = route.backendId,
+                            cityId = route.cityId,
+                        ),
+                    )
+                },
+            )
+
+            AppRoute.NearbyMap -> NearbyMapScreen(
+                viewModel = koinViewModel(),
+                onNavigateUp = onNavigateUp,
             )
 
             is AppRoute.NoticeDetail -> NoticeDetailScreen(

@@ -3,4 +3,30 @@
     <!-- Ticket 18: map foundation (HTML also carries bilingual defaults; localized copy is pushed over the JS bridge) -->
     <string name="map_tile_error">Map tiles failed to load. Check your connection.</string>
     <string name="map_render_error">Map failed to load. Try again later.</string>
+
+    <!-- Ticket 19: three map screens -->
+    <string name="map_cd_back">Back</string>
+    <string name="map_route_title">Route map</string>
+    <string name="map_route_next_stop">Next stop  %1$s</string>
+    <string name="map_route_next_meta">%1$s, then %2$s min</string>
+    <string name="map_route_eta_minutes">%1$d min</string>
+    <string name="map_route_eta_at_stop">Arriving now</string>
+    <string name="map_route_next_selected">Selected</string>
+    <string name="map_route_no_vehicle">No vehicles yet</string>
+    <string name="map_route_stops_title">Stops on this route</string>
+    <string name="map_route_stop_passed">Passed</string>
+    <plurals name="map_route_stops_remaining">
+        <item quantity="one">%1$d stop left</item>
+        <item quantity="other">%1$d stops left</item>
+    </plurals>
+    <string name="map_station_title">Stop map</string>
+    <string name="map_station_next_title">Next buses</string>
+    <string name="map_station_no_arrivals">No arrivals yet</string>
+    <string name="map_nearby_title">Nearby map</string>
+    <string name="map_nearby_empty_no_location">No location yet</string>
+    <string name="map_nearby_empty_no_stops">No nearby stops</string>
+    <string name="map_nearby_empty_hint">Turn on location to see bus stops around you</string>
+    <string name="map_nearby_retry">Retry</string>
+    <string name="map_nearby_navigate">Walk there</string>
+    <string name="map_nearby_distance">%1$s away</string>
 </resources>

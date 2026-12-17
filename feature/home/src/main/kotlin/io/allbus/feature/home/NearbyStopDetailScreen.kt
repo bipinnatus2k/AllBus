@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -55,6 +56,20 @@ data class NearbyCandidate(
     val wheelchair: WheelchairAccessibility = WheelchairAccessibility.UNKNOWN,
 )
 
+/** 附近详情顶栏地图钮(工单 19):仅开关开时由 [NearbyStopDetailScreen] 渲染。 */
+@Composable
+private fun NearbyMapBarButton(onClick: () -> Unit) {
+    ui.feice.mochi.basic.MochiBarIconButton(
+        onClick = onClick,
+        modifier = Modifier.testTag("home/nearby-map-button"),
+    ) {
+        ui.feice.mochi.icons.MochiIonicon(
+            name = "map",
+            contentDescription = stringResource(R.string.home_nearby_map),
+        )
+    }
+}
+
 /** 附近卡标题徽标:站台码/站牌号/无障碍,无值 → 空列表(不渲染占位)。 */
 internal fun nearbyBadgeSpecs(candidate: NearbyCandidate): List<StopBadgeSpec> =
     stopBadgeSpecs(candidate.platformCode, candidate.stopCode, candidate.wheelchair)
@@ -72,6 +87,10 @@ fun NearbyStopDetailScreen(
     onNavigateUp: () -> Unit,
     viewModel: NearbyStopDetailViewModel,
     modifier: Modifier = Modifier,
+    /** 「显示地图」开关(工单 19,默认关):开启时顶栏右侧加地图钮,关闭不出现。 */
+    mapEnabled: Boolean = false,
+    /** 打开独立地图页(宿主压栈 AppRoute.NearbyMap)。 */
+    onNavigateToNearbyMap: () -> Unit = {},
 ) {
     val pagingItems = viewModel.data.collectAsLazyPagingItems()
     val refreshStarted = rememberPagingRefreshStarted(pagingItems)
@@ -82,6 +101,13 @@ fun NearbyStopDetailScreen(
         panel = HomePanel.NEARBY,
         onNavigateUp = onNavigateUp,
         modifier = modifier,
+        // 入口落点(工单 19):顶栏右侧地图钮 —— 本屏是分页列表,列表内再加按钮会随滚动消失,
+        // 顶栏常驻更贴「看附近地图分布」的任务;开关关时 actions 为空,不改变既有布局。
+        actions = {
+            if (mapEnabled) {
+                NearbyMapBarButton(onClick = onNavigateToNearbyMap)
+            }
+        },
     ) {
         pagedRows(
             items = pagingItems,

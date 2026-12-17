@@ -68,6 +68,7 @@
     <string name="route_bar_pin">Widget shortcut</string>
     <string name="route_menu_pin">Pin widget</string>
     <string name="route_menu_alight">Get-off alert</string>
+    <string name="route_menu_map">Map</string>
     <string name="route_pin_missing">Add the route widget to your home screen first</string>
     <string name="route_pin_done">Pinned to the route widget</string>
     <string name="route_alert_saved">Boarding alert set</string>
