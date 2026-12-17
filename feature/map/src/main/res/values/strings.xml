@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 工单 18:地图底座(HTML 侧也有中英默认文案,此处经 JS 桥下发本地化文案) -->
+    <string name="map_tile_error">地图瓦片加载失败，请检查网络</string>
+    <string name="map_render_error">地图加载失败，请稍后重试</string>
+</resources>

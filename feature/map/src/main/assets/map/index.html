@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>AllBus Map</title>
+    <link rel="stylesheet" href="./leaflet.css">
+    <style>
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background: #E8EEF7;
+            overflow: hidden;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            -webkit-user-select: none;
+            user-select: none;
+        }
+        #map {
+            width: 100%;
+            height: 100%;
+            background: #E8EEF7;
+        }
+        .leaflet-container {
+            background: #E8EEF7;
+            font-family: inherit;
+        }
+        /* 右上角瓦片源切换胶囊 */
+        #provider-toggle {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            z-index: 1000;
+            display: flex;
+            gap: 2px;
+            padding: 2px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.94);
+            box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+        }
+        #provider-toggle button {
+            appearance: none;
+            border: 0;
+            outline: 0;
+            margin: 0;
+            padding: 6px 11px;
+            border-radius: 999px;
+            background: transparent;
+            color: #3A4250;
+            font-size: 12px;
+            font-weight: 600;
+            line-height: 1;
+            cursor: pointer;
+        }
+        #provider-toggle button.active {
+            background: #1546F6;
+            color: #FFFFFF;
+        }
+        /* 右下角版权署名 */
+        #attribution {
+            position: absolute;
+            right: 8px;
+            bottom: 6px;
+            z-index: 1000;
+            padding: 2px 6px;
+            border-radius: 6px;
+            background: rgba(255, 255, 255, 0.72);
+            color: #4A5363;
+            font-size: 10px;
+            line-height: 1.3;
+            pointer-events: none;
+        }
+        #hint {
+            position: absolute;
+            left: 50%;
+            bottom: 28px;
+            z-index: 1100;
+            transform: translateX(-50%);
+            max-width: 82%;
+            padding: 8px 14px;
+            border-radius: 999px;
+            background: rgba(28, 34, 46, 0.86);
+            color: #FFFFFF;
+            font-size: 12px;
+            line-height: 1.35;
+            text-align: center;
+            display: none;
+        }
+        /* divIcon 标记:全部纯 CSS/HTML,不依赖图片 */
+        .allbus-marker-icon {
+            background: transparent;
+            border: 0;
+        }
+        .allbus-marker {
+            position: relative;
+            width: 24px;
+            height: 24px;
+        }
+        .allbus-marker-dot {
+            position: absolute;
+            left: 50%;
+            top: 50%;
+            transform: translate(-50%, -50%);
+            box-sizing: border-box;
+            border-radius: 50%;
+            transition: transform 120ms ease;
+        }
+        .allbus-marker-label {
+            position: absolute;
+            left: 21px;
+            top: 50%;
+            transform: translateY(-50%);
+            white-space: nowrap;
+            padding: 2px 6px;
+            border-radius: 6px;
+            background: rgba(255, 255, 255, 0.92);
+            color: #1E2430;
+            font-size: 11px;
+            font-weight: 600;
+            line-height: 1.25;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+            pointer-events: none;
+        }
+        /* STOP:小圆点 */
+        .allbus-marker-stop .allbus-marker-dot {
+            width: 10px;
+            height: 10px;
+            background: #FFFFFF;
+            border: 2px solid #1546F6;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+        }
+        /* STATION:主色大点 */
+        .allbus-marker-station .allbus-marker-dot {
+            width: 16px;
+            height: 16px;
+            background: #1546F6;
+            border: 2px solid #FFFFFF;
+            box-shadow: 0 1px 4px rgba(0, 0, 0, 0.32);
+        }
+        .allbus-marker-station .allbus-marker-dot::after {
+            content: "";
+            position: absolute;
+            left: 50%;
+            top: 50%;
+            width: 5px;
+            height: 5px;
+            border-radius: 50%;
+            background: #FFFFFF;
+            transform: translate(-50%, -50%);
+        }
+        /* VEHICLE:带「车」字的彩色点 */
+        .allbus-marker-vehicle .allbus-marker-dot {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 20px;
+            height: 20px;
+            border-radius: 7px;
+            background: #F59E0B;
+            border: 2px solid #FFFFFF;
+            color: #FFFFFF;
+            font-size: 11px;
+            font-weight: 700;
+            line-height: 1;
+            box-shadow: 0 1px 4px rgba(0, 0, 0, 0.32);
+        }
+        .allbus-marker-vehicle .allbus-marker-dot::after {
+            content: "车";
+        }
+        /* USER:蓝点 */
+        .allbus-marker-user .allbus-marker-dot {
+            width: 14px;
+            height: 14px;
+            background: #2563EB;
+            border: 3px solid #FFFFFF;
+            box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.22), 0 1px 4px rgba(0, 0, 0, 0.3);
+        }
+        /* 高亮:放大 + 描边 */
+        .allbus-marker-highlighted .allbus-marker-dot {
+            transform: translate(-50%, -50%) scale(1.35);
+            box-shadow: 0 0 0 4px rgba(21, 70, 246, 0.25), 0 2px 6px rgba(0, 0, 0, 0.35);
+        }
+        .allbus-marker-highlighted .allbus-marker-label {
+            background: #1546F6;
+            color: #FFFFFF;
+        }
+    </style>
+</head>
+<body>
+<div id="map"></div>
+<div id="provider-toggle" aria-label="Map provider">
+    <button type="button" id="provider-osm" data-provider="OSM">OSM</button>
+    <button type="button" id="provider-amap" data-provider="AMAP">高德</button>
+</div>
+<div id="attribution"></div>
+<div id="hint"></div>
+<script src="./leaflet.js"></script>
+<script>
+    (function () {
+        'use strict';
+
+        var DEFAULT_CENTER = [35.0, 105.0];
+        var DEFAULT_ZOOM = 4;
+        var POLYLINE_COLOR = '#1546F6';
+        var POLYLINE_WEIGHT = 5;
+        var TILE_ERROR_WINDOW_MS = 5000;
+        var TILE_ERROR_THRESHOLD = 3;
+
+        // 本地化文案默认值(中英双语);Kotlin 侧 ready 后会通过 window.setStrings 覆盖为资源字符串。
+        var strings = {
+            tileError: '地图瓦片加载失败，请检查网络 / Map tiles failed to load. Check your connection.',
+            renderError: '地图加载失败，请稍后重试 / Map failed to load. Try again later.'
+        };
+
+        var TILE_PROVIDERS = {
+            OSM: {
+                url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                options: {
+                    maxZoom: 19,
+                    subdomains: [],
+                    attribution: '© OpenStreetMap contributors'
+                },
+                attribution: '© OpenStreetMap contributors'
+            },
+            AMAP: {
+                url: 'https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}',
+                options: {
+                    maxZoom: 18,
+                    subdomains: ['1', '2', '3', '4'],
+                    attribution: '© 高德地图'
+                },
+                attribution: '© 高德地图'
+            }
+        };
+
+        var map = null;
+        var tileLayer = null;
+        var markerLayer = null;
+        var polylineLayer = null;
+        var currentProvider = null;
+        var lastSceneProvider = null;
+        var userPickedProvider = false;
+        var tileErrorTimestamps = [];
+        var hintTimer = null;
+
+        var mapEl = document.getElementById('map');
+        var hintEl = document.getElementById('hint');
+        var attributionEl = document.getElementById('attribution');
+        var osmBtn = document.getElementById('provider-osm');
+        var amapBtn = document.getElementById('provider-amap');
+
+        function callBridge(method, arg) {
+            try {
+                if (window.AllBusMap && typeof window.AllBusMap[method] === 'function') {
+                    if (arg === undefined) {
+                        window.AllBusMap[method]();
+                    } else {
+                        window.AllBusMap[method](String(arg));
+                    }
+                }
+            } catch (err) {
+                // 桥不可用(例如普通浏览器预览)时静默忽略
+            }
+        }
+
+        function showHint(text, persistent) {
+            if (!hintEl) return;
+            hintEl.textContent = text;
+            hintEl.style.display = 'block';
+            if (hintTimer) {
+                clearTimeout(hintTimer);
+                hintTimer = null;
+            }
+            if (!persistent) {
+                hintTimer = setTimeout(function () {
+                    hintEl.style.display = 'none';
+                }, 4000);
+            }
+        }
+
+        function showRenderError() {
+            showHint(strings.renderError || '地图加载失败', true);
+        }
+
+        function updateToggleUi() {
+            if (osmBtn) osmBtn.classList.toggle('active', currentProvider === 'OSM');
+            if (amapBtn) amapBtn.classList.toggle('active', currentProvider === 'AMAP');
+        }
+
+        function onTileError() {
+            var now = Date.now();
+            tileErrorTimestamps.push(now);
+            while (tileErrorTimestamps.length > 0 && now - tileErrorTimestamps[0] > TILE_ERROR_WINDOW_MS) {
+                tileErrorTimestamps.shift();
+            }
+            if (tileErrorTimestamps.length >= TILE_ERROR_THRESHOLD) {
+                tileErrorTimestamps = [];
+                showHint(strings.tileError || '地图瓦片加载失败', false);
+            }
+        }
+
+        function createTileLayer(provider) {
+            var config = TILE_PROVIDERS[provider] || TILE_PROVIDERS.OSM;
+            var layer = L.tileLayer(config.url, config.options);
+            layer.on('tileerror', onTileError);
+            layer.on('tileload', function () {
+                tileErrorTimestamps = [];
+            });
+            return layer;
+        }
+
+        function setProvider(provider, fromUser) {
+            var normalized = String(provider || 'OSM').toUpperCase() === 'AMAP' ? 'AMAP' : 'OSM';
+            if (normalized === currentProvider && tileLayer) {
+                updateToggleUi();
+                return;
+            }
+            if (!map) {
+                currentProvider = normalized;
+                updateToggleUi();
+                return;
+            }
+            if (tileLayer) {
+                map.removeLayer(tileLayer);
+            }
+            currentProvider = normalized;
+            tileErrorTimestamps = [];
+            tileLayer = createTileLayer(normalized);
+            tileLayer.addTo(map);
+            if (attributionEl) {
+                attributionEl.textContent = TILE_PROVIDERS[normalized].attribution;
+            }
+            if (fromUser) {
+                userPickedProvider = true;
+            }
+            updateToggleUi();
+        }
+
+        function toLatLng(value) {
+            if (!value) return null;
+            if (Array.isArray(value) && value.length >= 2) {
+                var latArr = Number(value[0]);
+                var lngArr = Number(value[1]);
+                if (isFinite(latArr) && isFinite(lngArr)) return L.latLng(latArr, lngArr);
+                return null;
+            }
+            if (typeof value === 'object') {
+                var lat = Number(value.lat);
+                var lng = Number(value.lng !== undefined ? value.lng : value.lon);
+                if (isFinite(lat) && isFinite(lng)) return L.latLng(lat, lng);
+            }
+            return null;
+        }
+
+        function escapeHtml(text) {
+            return String(text == null ? '' : text)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function normalizeKind(kind) {
+            var upper = String(kind || 'STOP').toUpperCase();
+            if (upper === 'VEHICLE' || upper === 'STATION' || upper === 'USER') return upper;
+            return 'STOP';
+        }
+
+        function buildMarker(markerData) {
+            var latlng = toLatLng({lat: markerData.lat, lng: markerData.lng});
+            if (!latlng) return null;
+            var kind = normalizeKind(markerData.kind);
+            var highlighted = markerData.highlighted === true;
+            var classes = 'allbus-marker allbus-marker-' + kind.toLowerCase() +
+                (highlighted ? ' allbus-marker-highlighted' : '');
+            var labelHtml = '';
+            if (markerData.label !== null && markerData.label !== undefined && String(markerData.label).length > 0) {
+                labelHtml = '<span class="allbus-marker-label">' + escapeHtml(markerData.label) + '</span>';
+            }
+            var icon = L.divIcon({
+                className: 'allbus-marker-icon',
+                html: '<div class="' + classes + '"><span class="allbus-marker-dot"></span>' + labelHtml + '</div>',
+                iconSize: [24, 24],
+                iconAnchor: [12, 12]
+            });
+            var marker = L.marker(latlng, {
+                icon: icon,
+                keyboard: false,
+                bubblingMouseEvents: false
+            });
+            var id = markerData.id == null ? '' : String(markerData.id);
+            marker.on('click', function () {
+                callBridge('onMarkerClick', id);
+            });
+            return marker;
+        }
+
+        function renderScene(scene) {
+            if (typeof scene === 'string') {
+                try {
+                    scene = JSON.parse(scene);
+                } catch (err) {
+                    scene = null;
+                }
+            }
+            if (!scene || typeof scene !== 'object') scene = {};
+            if (!map) return;
+
+            var sceneProvider = String(scene.provider || 'OSM').toUpperCase() === 'AMAP' ? 'AMAP' : 'OSM';
+            if (lastSceneProvider === null || sceneProvider !== lastSceneProvider || !userPickedProvider) {
+                setProvider(sceneProvider, false);
+            }
+            lastSceneProvider = sceneProvider;
+
+            markerLayer.clearLayers();
+            polylineLayer.clearLayers();
+
+            var bounds = L.latLngBounds([]);
+            var hasGeometry = false;
+
+            var polylines = Array.isArray(scene.polylines) ? scene.polylines : [];
+            polylines.forEach(function (rawPoints) {
+                if (!Array.isArray(rawPoints)) return;
+                var points = [];
+                rawPoints.forEach(function (rawPoint) {
+                    var latlng = toLatLng(rawPoint);
+                    if (latlng) {
+                        points.push(latlng);
+                        bounds.extend(latlng);
+                        hasGeometry = true;
+                    }
+                });
+                if (points.length >= 2) {
+                    var polyline = L.polyline(points, {
+                        color: POLYLINE_COLOR,
+                        weight: POLYLINE_WEIGHT,
+                        opacity: 0.9,
+                        lineJoin: 'round',
+                        lineCap: 'round'
+                    });
+                    polylineLayer.addLayer(polyline);
+                }
+            });
+
+            var markers = Array.isArray(scene.markers) ? scene.markers : [];
+            markers.forEach(function (markerData) {
+                if (!markerData) return;
+                var marker = buildMarker(markerData);
+                if (!marker) return;
+                markerLayer.addLayer(marker);
+                bounds.extend(marker.getLatLng());
+                hasGeometry = true;
+            });
+
+            var center = toLatLng(scene.center);
+            var zoom = Number(scene.zoom);
+            if (!isFinite(zoom) || zoom <= 0) zoom = DEFAULT_ZOOM;
+            var fitBounds = scene.fitBounds === true;
+
+            if (fitBounds && hasGeometry && bounds.isValid()) {
+                map.fitBounds(bounds, { padding: [36, 36], maxZoom: 17 });
+            } else if (center) {
+                map.setView(center, Math.round(zoom));
+            } else {
+                map.setView(DEFAULT_CENTER, DEFAULT_ZOOM);
+            }
+        }
+
+        function setStrings(next) {
+            if (!next || typeof next !== 'object') return;
+            if (typeof next.tileError === 'string' && next.tileError.length > 0) {
+                strings.tileError = next.tileError;
+            }
+            if (typeof next.renderError === 'string' && next.renderError.length > 0) {
+                strings.renderError = next.renderError;
+            }
+        }
+
+        function init() {
+            if (typeof L === 'undefined') {
+                showRenderError();
+                return;
+            }
+            try {
+                map = L.map(mapEl, {
+                    zoomControl: false,
+                    attributionControl: false,
+                    fadeAnimation: false,
+                    zoomAnimation: false,
+                    markerZoomAnimation: false
+                });
+                map.setView(DEFAULT_CENTER, DEFAULT_ZOOM);
+                markerLayer = L.layerGroup().addTo(map);
+                polylineLayer = L.layerGroup().addTo(map);
+                setProvider('OSM', false);
+
+                osmBtn.addEventListener('click', function () {
+                    setProvider('OSM', true);
+                });
+                amapBtn.addEventListener('click', function () {
+                    setProvider('AMAP', true);
+                });
+
+                window.setProvider = function (provider, fromUser) {
+                    setProvider(provider, fromUser === true);
+                };
+                window.renderScene = renderScene;
+                window.setStrings = setStrings;
+
+                callBridge('onMapReady');
+            } catch (err) {
+                showRenderError();
+            }
+        }
+
+        window.setProvider = function (provider) {
+            setProvider(provider, false);
+        };
+        window.renderScene = renderScene;
+        window.setStrings = setStrings;
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', init);
+        } else {
+            init();
+        }
+    })();
+</script>
+</body>
+</html>

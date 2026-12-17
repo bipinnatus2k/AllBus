@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Ticket 18: map foundation (HTML also carries bilingual defaults; localized copy is pushed over the JS bridge) -->
+    <string name="map_tile_error">Map tiles failed to load. Check your connection.</string>
+    <string name="map_render_error">Map failed to load. Try again later.</string>
+</resources>
