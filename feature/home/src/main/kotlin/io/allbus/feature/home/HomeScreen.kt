@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -30,6 +31,8 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -37,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mohamedrejeb.calf.permissions.CoarseLocation
 import com.mohamedrejeb.calf.permissions.ExperimentalPermissionsApi
@@ -66,14 +70,22 @@ import ui.feice.mochi.effect.glass.LocalMochiBackdrop
 import ui.feice.mochi.effect.glass.MochiGlassSurface
 import ui.feice.mochi.icons.MochiIonicon
 import ui.feice.mochi.navigation.MochiTabScaffoldDefaults
+import ui.feice.mochi.navigation.mochiNavSharedElement
+import ui.feice.mochi.navigation.mochiNavSource
 import ui.feice.mochi.theme.MochiTheme
+
+/** 首页天气卡 → 全屏天气页的一镜到底来源 key。 */
+const val HOME_WEATHER_SOURCE_KEY = "home-weather-card"
+
+const val WEATHER_TEMP_SHARED_KEY = "weather-temp"
+const val WEATHER_ICON_SHARED_KEY = "weather-icon"
 
 /**
  * 新首页(v3 对齐工单 06):顶部分段「出行 | 附近」双面板(废弃三面板纵向堆叠,历史入口移出首页 Q-d)。
  *
  * - 「出行」面板([TravelPanel]):头部三件套(定位文案行/时段问候/天气悬浮卡 H5) +
  *   「我关注的线路」标题行 +「详情」文本按钮(进 [AppRoute.FavoriteDetail]) + 关注线路卡(H2/H3/Q-a/Q-b);
- *   天气卡点击经 [onOpenWeather] 直接压栈全屏天气页(无共享元素过渡,R2)。
+ *   天气卡点击经 [onOpenWeather] 打开带来源共享元素的全屏天气页(R2)。
  * - 「附近」面板([NearbyPanel],工单 07 接手):06 保留可编译占位;定位权限关闭时展示
  *   States「定位服务已关闭」与「去设置」动作,附近读取/过滤逻辑留在 [HomeViewModel]。
  * - 两面板共用 [HomeViewModel] 数据;切换不丢面板状态([rememberSaveableStateHolder]),
@@ -287,27 +299,56 @@ internal fun WeatherCard(
         backdrop = LocalMochiBackdrop.current,
         cornerRadius = 20.dp,
         modifier = modifier
+            .mochiNavSource(
+                key = HOME_WEATHER_SOURCE_KEY,
+                cornerRadius = 20.dp,
+                color = weatherCardSourceColor(),
+            )
             .testTag("home/weather-card")
             .clickable(onClick = onClick),
     ) {
-        Column(
+        Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.End,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                text = stringResource(R.string.home_weather_temp_placeholder),
-                style = MochiTheme.textStyles.titleLarge.copy(fontWeight = FontWeight.Bold),
-                color = MochiTheme.colorScheme.onSurface,
-                maxLines = 1,
+            MochiIonicon(
+                name = "partly-sunny",
+                tint = MochiTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp).mochiNavSharedElement(
+                    key = WEATHER_ICON_SHARED_KEY,
+                    contentScale = ContentScale.Fit,
+                ),
             )
-            Text(
-                text = stringResource(R.string.home_weather_condition_unavailable),
-                style = MochiTheme.textStyles.footnote,
-                color = MochiTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = stringResource(R.string.home_weather_temp_placeholder),
+                    style = MochiTheme.textStyles.titleMedium.copy(fontSize = 28.sp, fontWeight = FontWeight.Bold),
+                    color = MochiTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    modifier = Modifier.mochiNavSharedElement(
+                        key = WEATHER_TEMP_SHARED_KEY,
+                        contentScale = ContentScale.Fit,
+                    ),
+                )
+                Text(
+                    text = stringResource(R.string.home_weather_condition_unavailable),
+                    style = MochiTheme.textStyles.footnote,
+                    color = MochiTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
         }
     }
+}
+
+/** Mochi 卡底色；GlassSurface 无取样源时使用这份纯色回退，保证来源飞入首帧不透明。 */
+@Composable
+private fun weatherCardSourceColor(): Color {
+    val colors = MochiTheme.colorScheme
+    val opaqueCardFill = MochiTheme.materials.bar?.fallbackColor(colors.isDark)
+        ?: if (colors.isDark) colors.surfaceContainerHigh else colors.surfaceContainerLowest
+    return opaqueCardFill.copy(alpha = 1f)
 }
 
 /** 区块标题行:标题 + 右侧文本按钮「详情」(H1:设计稿「管理/地图」统一改「详情」)。 */

@@ -18,11 +18,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.allbus.core.component.layout.AppScaffold
 import io.allbus.core.designsystem.theme.AllBusTheme
 import ui.feice.mochi.basic.MochiBarIconButton
@@ -32,6 +34,7 @@ import ui.feice.mochi.effect.glass.MochiGlassSurface
 import ui.feice.mochi.icons.MochiIonicon
 import ui.feice.mochi.list.MochiListCard
 import ui.feice.mochi.list.MochiListRow
+import ui.feice.mochi.navigation.mochiNavSharedElement
 import ui.feice.mochi.theme.MochiTheme
 
 /** 天气全屏页占位的 7 日趋势行数。 */
@@ -40,7 +43,7 @@ private const val WEATHER_FORECAST_DAYS = 7
 /**
  * 全屏天气页(方案 §5.1 R2:界面先行、数据源另议):
  * 标题「天气」+ 当前天气占位卡 + 「7 日趋势」占位行 + 「生活指数」占位行。
- * 本轮没有天气数据源,全部为降级占位,不伪造温度;展开动效未做(直接 push 路由,无共享元素过渡)。
+ * 本轮没有天气数据源,全部为降级占位,不伪造温度;天气卡通过 Mochi 来源转场展开。
  */
 @Composable
 fun WeatherScreen(
@@ -93,8 +96,12 @@ private fun WeatherCurrentPlaceholder() {
             Column(Modifier.weight(1f)) {
                 Text(
                     text = stringResource(R.string.home_weather_temp_placeholder),
-                    style = MochiTheme.textStyles.largeTitle,
+                    style = MochiTheme.textStyles.largeTitle.copy(fontSize = 64.sp, fontWeight = FontWeight.Bold),
                     color = MochiTheme.colorScheme.onSurface,
+                    modifier = Modifier.mochiNavSharedElement(
+                        key = WEATHER_TEMP_SHARED_KEY,
+                        contentScale = ContentScale.Fit,
+                    ),
                 )
                 Text(
                     text = stringResource(R.string.home_weather_condition_unavailable),
@@ -106,7 +113,10 @@ private fun WeatherCurrentPlaceholder() {
             MochiIonicon(
                 name = "partly-sunny",
                 tint = MochiTheme.colorScheme.primary,
-                modifier = Modifier.size(48.dp),
+                modifier = Modifier.size(92.dp).mochiNavSharedElement(
+                    key = WEATHER_ICON_SHARED_KEY,
+                    contentScale = ContentScale.Fit,
+                ),
             )
         }
     }
