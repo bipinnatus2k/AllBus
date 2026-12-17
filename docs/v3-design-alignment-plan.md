@@ -21,6 +21,37 @@
 - **数据库迁移测试**：迁移测试须能在本机（无模拟器）运行；写法在数据层工单中验证后确定。
 - **截图金标准**：界面有改动即按模块重新录制并随代码提交；没改界面的模块不应出现金标准变化。
 
+### 5.3 还原轮执行记录（2026-12-17）
+
+按 §5.1 R4：施工在分支 `feat/v3-alignment` 完成，合并到 `dev`，未推送。
+
+- **工单与提交**（括号内为功能提交；合并提交在 `git log` 中可见）：
+  - 01 数据层（`fb66f24`）：收藏删除/批量删除 API、`NoticeReadRepository`、`SettingsStore` 通知三开关与外观字段、`HistoryEntry.browsedAt`、本机可跑的 Robolectric 迁移测试；
+  - 02 下车提醒/通勤数据与调度（`e31ae8d`/`1f27c33`/`fc55c17`，审查修复 `4a0efb5`）：`AlightAlert`/`CommuteTask` 表（DB v6）、前台 Service 跟踪、一次性 Worker 排期与对账、通知渠道；
+  - 03 外观主题变量（`2a5824b`）：五套主题色、背景模式/氛围强度/跟随昼夜参数、`AllBusTheme`/`AllBusLightField`/`MainActivity` 接线；
+  - 04 设置域（`f4efffb`）：设置页重构、外观设置页、通知设置页、`AppRoute` 预定义；
+  - 05 底部 Tab 与我的页（`0bc447b`）：Tab 改 首页/公告/我的/搜索，「我的」页与设置入口；
+  - 06 首页（`af7e601`）：出行/附近双面板、定位行/问候/天气悬浮卡与占位全屏页、关注线路卡（Q-a 双指标）；
+  - 07 附近（`c8705aa`）：附近预览面板、附近详情「在 xxx 站上车」底行、2km 半径副标题与空态/权限/错误态；
+  - 08 搜索（`097c384`）：初始/结果两态、分段筛选与计数、最近浏览、无结果/错误/部分失败态；删尾随 mic 与「常用地点」；
+  - 09 公告列表（`134def9`）：本地已读、未读数、未读置顶分组、排序菜单、一键已读、作用域分段、类型标签；
+  - 10 公告详情（`693500d`）：信息卡（原因/影响/时段/生效）、受影响站点列表、系统 TTS、公告缓存与查找；
+  - 11 关注批量编辑（`102515b`）：分段多选、全选、计数、批量删除、侧滑单删；
+  - 12 详情顶底栏（`52a035b`）：线路底栏 时刻表/提醒/更多/换向，站点底栏 换向/提醒/更多，更多菜单收纳视图切换与钉选，信息卡样式、时刻表方向居中；
+  - 13 下车提醒页（`d5655a0`）：创建流程（车辆/下车站选择）、提醒方式与阈值、震动/锁屏、设置摘要、通知深链；
+  - 14 通勤任务页（`27496e1`）：任务列表/编辑页、设置摘要、通知文案、通勤深链；
+  - 15 收尾：全量验收、截图金标准核对、文档与地图记录。
+- **执行口径/取舍**：
+  - 数据库 v5→v6；迁移测试用 Robolectric + `FrameworkSQLiteOpenHelperFactory` 按 schema JSON 建旧库，再交 `AllBusDatabase.create` 走真实迁移并由 Room 校验 schema。
+  - 下车提醒站数 = `alightSeq - vehicle.atStopSeq`（seq 与 atStopSeq 均 0 起、沿行进方向递增，与 GTFS/chelaile 一致）。
+  - 钉选小组件与横纵视图切换收纳到详情「更多」菜单；站点详情「换向」按当前到站方向本地循环切换（设计稿站点画板无此键，按 D5 键位落）。
+  - 天气：无数据源，悬浮卡与全屏页为降级占位；共享元素过渡本轮未恢复（直接 push 路由）。
+  - 位置半径按数据层实际 2km 常量显示（Q-c 不做可调档位 UI）。
+  - 首帧外观：`MainActivity` 读一次 `SettingsStore` 初值，之后 `collectAsStateWithLifecycle` 持续收集。
+  - 通知设置「提前提醒」以站数展示（`alertLeadStops`），`alertLeadMinutes` 保留读写入口；运营变动与通勤推送为 AND 关系。
+  - 未做/留存：设置页代码独有双栏（数据源/插件/提醒）保留在「高级」分组；`showMapEnabled` 与「仅 Wi-Fi 下载地图」仅存值（地图域不在本轮）；封面图因无图片加载库省略；`feature:notices/settings/stationdetail` 无截图测试源集。
+- **验收**：`./gradlew assembleDebug test -x :feature:about:testDebugUnitTest detekt ktlintCheck --offline --continue` → BUILD SUCCESSFUL；全量 122 个测试类 / 911 个测试 / 0 失败（改动前 95 / 698；含 JVM 与 Android 单测，`:feature:about` 无测试被排除）。截图金标准：`core:designsystem`（Paparazzi/Roborazzi）、`core:component`（Roborazzi）、`feature:home`、`feature:search`、`feature:routedetail`、`feature:alert` 均录制并验证通过（`feature:routedetail` 的 FocusDetails 两张为基线本身与当前 FocusCard 渲染不一致的重新对齐，FocusCard 未改）。
+
 ## 0. 根决策（已定盘）
 
 | # | 决策 | 结论 |
