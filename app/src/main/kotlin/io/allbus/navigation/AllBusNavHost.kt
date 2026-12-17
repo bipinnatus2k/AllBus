@@ -2,7 +2,10 @@ package io.allbus.navigation
 
 import android.content.Context
 import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -21,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -44,6 +48,7 @@ import io.allbus.feature.alert.AlightAlertScreen
 import io.allbus.feature.alert.CommuteTaskEditScreen
 import io.allbus.feature.alert.CommuteTasksScreen
 import io.allbus.feature.home.FavoriteDetailScreen
+import io.allbus.feature.home.HOME_WEATHER_SOURCE_KEY
 import io.allbus.feature.home.HistoryDetailScreen
 import io.allbus.feature.home.HomeScreen
 import io.allbus.feature.home.NearbyStopDetailScreen
@@ -71,9 +76,43 @@ import ui.feice.mochi.effect.glass.mochiBackdropSource
 import ui.feice.mochi.icons.MochiIconStyle
 import ui.feice.mochi.icons.MochiIonicon
 import ui.feice.mochi.navigation.LocalMochiBottomBarInset
+import ui.feice.mochi.navigation.MochiNavDefaults
 import ui.feice.mochi.navigation.MochiNavHost
 import ui.feice.mochi.navigation.MochiNavigator
 import ui.feice.mochi.navigation.rememberMochiNavigator
+
+/**
+ * 天气来源转场定时。mochi 0.3.0 没有 reduced-motion 进度钩子，
+ * 且系统 animator duration scale=0 的 Compose tween 会直接跳帧，因此用最短 160ms 曲线作为退化值。
+ */
+@Composable
+private fun weatherNavigationSpec() = run {
+    val context = LocalContext.current
+    val reducedMotion = remember(context) {
+        runCatching {
+            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        }.getOrDefault(false)
+    }
+    if (reducedMotion) {
+        MochiNavDefaults.spec(
+            open = tween(160),
+            close = tween(160),
+            openMove = tween(160),
+            closeMove = tween(160),
+            push = tween(160),
+            sourceScrim = Color.Black.copy(alpha = 0.24f),
+        )
+    } else {
+        MochiNavDefaults.spec(
+            open = tween(420, easing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)),
+            close = tween(300, easing = CubicBezierEasing(0.4f, 0f, 1f, 1f)),
+            openMove = tween(420, easing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)),
+            closeMove = tween(300, easing = CubicBezierEasing(0.4f, 0f, 1f, 1f)),
+            push = ui.feice.mochi.anim.MochiMotionTokens.Page,
+            sourceScrim = Color.Black.copy(alpha = 0.24f),
+        )
+    }
+}
 
 /** dock 项键名与顺序(首页/公告/我的/搜索;全部作为普通 Tab,§四 #1)。 */
 private val DockTabKeys = listOf("home", "notification", "profile", "search")
@@ -242,6 +281,7 @@ private fun ScreenChrome(
                 )
                 MochiNavHost(
                     navigator = navigator,
+                    spec = weatherNavigationSpec(),
                     modifier = remember(tabScrollBehavior) {
                         Modifier.nestedScroll(tabScrollBehavior.nestedScrollConnection)
                     },
@@ -541,7 +581,9 @@ private fun MainTabs(
                 // 工单 06:出行面板「详情」进关注详情,附近面板「详情」进附近详情,天气卡进全屏天气页
                 onOpenFavorites = { pushRoute(AppRoute.FavoriteDetail) },
                 onOpenNearbyDetail = { pushRoute(AppRoute.NearbyDetail) },
-                onOpenWeather = { pushRoute(AppRoute.Weather) },
+                onOpenWeather = {
+                    navigator.push(AppRoute.Weather.encode(), from = HOME_WEATHER_SOURCE_KEY)
+                },
                 // 空态「去搜索线路」切到搜索 Tab(与底部 dock 相同的 Tab 切换语义)
                 onGoSearch = { onSelectTab("search") },
                 viewModel = koinViewModel(),
