@@ -1,12 +1,14 @@
 package io.allbus.feature.notices
 
 import android.content.res.Configuration
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -19,13 +21,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.ImageLoader
+import coil.compose.AsyncImagePainter
+import coil.compose.rememberAsyncImagePainter
+import coil.imageLoader
 import io.allbus.core.component.layout.AppScaffold
 import io.allbus.core.designsystem.semantic.ErrorState
 import io.allbus.core.designsystem.semantic.errorText
@@ -51,6 +62,7 @@ import ui.feice.mochi.basic.Text
 import ui.feice.mochi.effect.glass.LocalMochiBackdrop
 import ui.feice.mochi.effect.glass.MochiGlassSurface
 import ui.feice.mochi.icons.MochiIonicon
+import ui.feice.mochi.shape.MochiRoundedRectangle
 import ui.feice.mochi.theme.MochiTheme
 
 /** 信息卡一行：字段 key（testTag 用）+ 本地化标签 + 值。 */
@@ -62,9 +74,9 @@ private data class NoticeInfoRowUi(
 
 /**
  * 公告详情屏（设计稿「公告详情」+ 方案 §3.4 N2 全量含影响行）：
- * 顶栏返回 + 标题「公告详情」；正文标题、元信息行（类型/日期/已读/待生效时刻）、
- * 信息卡（原因/影响含受影响站点/时段/生效）、正文卡（正文 + 查看原文）、语音播报按钮。
- * 缺字段区块整块隐藏；封面图因项目无图片加载依赖按工单约定省略。
+ * 顶栏返回 + 标题「公告详情」；封面图（有图时，Coil 2.7.0）、正文标题、
+ * 元信息行（类型/日期/已读/待生效时刻）、信息卡（原因/影响含受影响站点/时段/生效）、
+ * 正文卡（正文 + 查看原文）、语音播报按钮。缺字段区块整块隐藏。
  */
 @Composable
 fun NoticeDetailScreen(
@@ -91,7 +103,7 @@ fun NoticeDetailScreen(
     )
 }
 
-/** 屏壳（顶栏「公告详情」+ 返回）与状态分派；预览与测试可直接驱动。 */
+/** 屏壳（顶栏「公告详情」+ 返回）与状态分派；预览与测试可直接驱动。[coverImageLoader] 仅测试替身用。 */
 @Composable
 internal fun NoticeDetailScaffold(
     state: NoticeDetailUiState,
@@ -102,6 +114,7 @@ internal fun NoticeDetailScaffold(
     ttsStatus: NoticeTtsStatus = NoticeTtsStatus.Initializing,
     onToggleTts: () -> Unit = {},
     now: Instant = Instant.now(),
+    coverImageLoader: ImageLoader? = null,
 ) {
     AppScaffold(
         modifier = modifier.fillMaxSize(),
@@ -122,6 +135,7 @@ internal fun NoticeDetailScaffold(
             ttsStatus = ttsStatus,
             onToggleTts = onToggleTts,
             now = now,
+            coverImageLoader = coverImageLoader,
         )
     }
 }
@@ -135,6 +149,7 @@ internal fun NoticeDetailBody(
     ttsStatus: NoticeTtsStatus = NoticeTtsStatus.Initializing,
     onToggleTts: () -> Unit = {},
     now: Instant = Instant.now(),
+    coverImageLoader: ImageLoader? = null,
 ) {
     when (state) {
         NoticeDetailUiState.Loading -> Box(
@@ -165,11 +180,12 @@ internal fun NoticeDetailBody(
             ttsStatus = ttsStatus,
             onToggleTts = onToggleTts,
             now = now,
+            coverImageLoader = coverImageLoader,
         )
     }
 }
 
-/** 公告详情正文（无状态，预览/测试直接驱动）。 */
+/** 公告详情正文（无状态，预览/测试直接驱动）；[coverImageLoader] 仅供测试替身，生产为 null 走单例。 */
 @Composable
 internal fun NoticeDetailContent(
     notice: Notice,
@@ -180,6 +196,7 @@ internal fun NoticeDetailContent(
     ttsStatus: NoticeTtsStatus = NoticeTtsStatus.Ready,
     onToggleTts: () -> Unit = {},
     now: Instant = Instant.now(),
+    coverImageLoader: ImageLoader? = null,
 ) {
     val zone = remember { ZoneId.systemDefault() }
     val meta = remember(notice, isRead, now, zone) { noticeMetaInfo(notice, isRead, now, zone) }
@@ -240,6 +257,11 @@ internal fun NoticeDetailContent(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        NoticeCoverImage(
+            imageUrl = notice.imageUrl,
+            imageAlt = notice.imageAlt,
+            imageLoader = coverImageLoader,
+        )
         Text(
             text = notice.title,
             style = MochiTheme.textStyles.headlineSmall.copy(fontWeight = FontWeight.Bold),
@@ -262,6 +284,52 @@ internal fun NoticeDetailContent(
         NoticeInfoCard(rows = infoRows)
         NoticeBodyCard(body = notice.body, url = notice.url, onOpenUrl = onOpenUrl)
         NoticeTtsSection(speech = speech, status = ttsStatus, onToggle = onToggleTts)
+    }
+}
+
+/**
+ * 封面图区块：仅 [imageUrl] 非空白时渲染（与 [Notice.displayFlags] 的 `hasImage` 同口径）。
+ * 设计稿 166:1291 的 Detail Content 并无独立封面节点，只能按工单文字落位：
+ * 顶栏下方、标题上方、全宽 16:9、圆角与页面卡片一致（现有信息/正文卡为 28dp）。
+ * 加载中停留在主题表面色占位（不闪烁、不跳动）；失败（Error）时整块隐藏（不显示破图、
+ * 不拉整页错误态），其余区块照常向下排。`contentDescription` 优先站点 `imageAlt`，
+ * 为空用兜底文案。用 `rememberAsyncImagePainter` + `Image` 是因为异步 painter 会在
+ * Preview（inspection mode）自动停在 Loading，预览不发网络；Robolectric 单测则注入替身
+ * [ImageLoader]（见测试）确定性地走成功/失败两态。生产侧用单例 `LocalContext.imageLoader`。
+ */
+@Composable
+internal fun NoticeCoverImage(
+    imageUrl: String?,
+    imageAlt: String?,
+    modifier: Modifier = Modifier,
+    imageLoader: ImageLoader? = null,
+) {
+    val url = imageUrl?.takeIf { it.isNotBlank() } ?: return
+    val description = imageAlt?.takeIf { it.isNotBlank() } ?: stringResource(R.string.notice_detail_cover_alt)
+    val loader = imageLoader ?: LocalContext.current.imageLoader
+    val painter = rememberAsyncImagePainter(
+        model = url,
+        imageLoader = loader,
+        contentScale = ContentScale.Crop,
+    )
+    if (painter.state is AsyncImagePainter.State.Error) return
+    val coverShape = MochiRoundedRectangle(28.dp)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .aspectRatio(16f / 9f)
+            .clip(coverShape)
+            .background(MochiTheme.colorScheme.surfaceContainer)
+            .semantics { contentDescription = description }
+            .testTag("notice/detail-cover"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(
+            painter = painter,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
     }
 }
 

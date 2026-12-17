@@ -54,4 +54,5 @@
     <string name="notice_detail_open_original">查看原文</string>
     <string name="notice_detail_tts_stop">停止播报</string>
     <string name="notice_detail_tts_unavailable">当前设备不支持语音播报</string>
+    <string name="notice_detail_cover_alt">公告封面图</string>
 </resources>

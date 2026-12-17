@@ -54,4 +54,5 @@
     <string name="notice_detail_open_original">View original</string>
     <string name="notice_detail_tts_stop">Stop</string>
     <string name="notice_detail_tts_unavailable">Speech is not available on this device</string>
+    <string name="notice_detail_cover_alt">Notice cover image</string>
 </resources>
