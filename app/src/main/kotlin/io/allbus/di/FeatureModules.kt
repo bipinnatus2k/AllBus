@@ -1,6 +1,7 @@
 package io.allbus.di
 
 import io.allbus.core.data.SiteId
+import io.allbus.core.model.DirectionId
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.StopId
 import io.allbus.feature.alert.AlightAlertArgs
@@ -12,6 +13,9 @@ import io.allbus.feature.home.HistoryDetailViewModel
 import io.allbus.feature.home.HomePanelPreview
 import io.allbus.feature.home.HomeViewModel
 import io.allbus.feature.home.NearbyStopDetailViewModel
+import io.allbus.feature.map.NearbyMapViewModel
+import io.allbus.feature.map.RouteMapViewModel
+import io.allbus.feature.map.StationMapViewModel
 import io.allbus.feature.notices.NoticeCache
 import io.allbus.feature.notices.NoticeDetailViewModel
 import io.allbus.feature.notices.NoticesViewModel
@@ -53,6 +57,24 @@ val featureModules = module {
             site = SiteId.of(backendId, cityId),
         )
     }
+    // 工单 19:地图三屏(参数经 parametersOf 注入,风格同 RouteDetail/StationDetail)
+    viewModel { (routeId: String, directionId: String, backendId: String?, cityId: String?) ->
+        RouteMapViewModel(
+            transit = get(),
+            routeId = RouteId(routeId),
+            directionId = directionId.takeIf(String::isNotBlank)?.let(::DirectionId),
+            site = SiteId.of(backendId, cityId),
+        )
+    }
+    viewModel { (stopId: String, routeId: String?, backendId: String?, cityId: String?) ->
+        StationMapViewModel(
+            transit = get(),
+            stopId = StopId(stopId),
+            routeId = routeId?.takeIf(String::isNotBlank)?.let(::RouteId),
+            site = SiteId.of(backendId, cityId),
+        )
+    }
+    viewModel { NearbyMapViewModel(transit = get(), location = get()) }
     // 工单 14:定时通勤推送列表页与编辑页(taskId 经 parametersOf 注入,空 = 新建)
     viewModel { CommuteTasksViewModel(get()) }
     viewModel { (taskId: Long?) -> CommuteTaskEditViewModel(get(), get(), taskId) }

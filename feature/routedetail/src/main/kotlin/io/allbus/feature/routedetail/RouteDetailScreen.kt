@@ -81,6 +81,10 @@ fun RouteDetailScreen(
     modifier: Modifier = Modifier,
     onNavigateUp: () -> Unit = {},
     onNavigateToAlight: (RouteId, DirectionId, StopId, SiteId?) -> Unit = { _, _, _, _ -> },
+    /** 「显示地图」开关(工单 19,默认关):开启时「更多」菜单加「地图」项,关闭不出现。 */
+    mapEnabled: Boolean = false,
+    /** 打开线路地图:参数 = (routeId, 当前方向, 站点归属)。 */
+    onNavigateToMap: (RouteId, DirectionId, SiteId?) -> Unit = { _, _, _ -> },
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val arrivals by viewModel.arrivalsForSelected.collectAsStateWithLifecycle()
@@ -135,6 +139,8 @@ fun RouteDetailScreen(
                     onPinToWidget = onPinToWidget,
                     onSaveAlertRule = onSaveAlertRule,
                     onNavigateToAlight = onNavigateToAlight,
+                    mapEnabled = mapEnabled,
+                    onNavigateToMap = onNavigateToMap,
                     site = viewModel.site,
                 )
 
@@ -160,6 +166,8 @@ private fun RouteDetailContent(
     onNavigateToAlight: (RouteId, DirectionId, StopId, SiteId?) -> Unit,
     modifier: Modifier = Modifier,
     site: SiteId? = null,
+    mapEnabled: Boolean = false,
+    onNavigateToMap: (RouteId, DirectionId, SiteId?) -> Unit = { _, _, _ -> },
 ) {
     val toastState = rememberMochiToastState()
     val scope = rememberCoroutineScope()
@@ -263,6 +271,11 @@ private fun RouteDetailContent(
                             onNavigateToAlight(detail.route.id, direction.id, target.stopId, site)
                         },
                     ),
+                    // 工单 19:「显示地图」开关开启时追加「地图」(ionicons `map`,已确认存在);关时整项不出现
+                ) + routeMapMoreItems(
+                    mapEnabled = mapEnabled,
+                    label = stringResource(R.string.route_menu_map),
+                    onClick = { onNavigateToMap(detail.route.id, direction.id, site) },
                 ),
             )
         }
@@ -417,6 +430,20 @@ private fun RouteTimelineView(
             }
         },
     )
+}
+
+/**
+ * 线路详情「更多」地图项(工单 19,纯函数供单测):开关关 → 空列表;开 → 单项
+ * (icon `map` 已确认在 mochi-icons ionicons 目录内)。
+ */
+internal fun routeMapMoreItems(
+    mapEnabled: Boolean,
+    label: String,
+    onClick: () -> Unit,
+): List<RouteDetailMoreItem> = if (mapEnabled) {
+    listOf(RouteDetailMoreItem(label = label, iconName = "map", onClick = onClick))
+} else {
+    emptyList()
 }
 
 /** 选中站方向的到站预报(前 2 班);Ready 才有数据,其余状态按无车处理。 */

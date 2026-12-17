@@ -12,6 +12,7 @@
     <string name="station_bar_alert">提醒</string>
     <string name="station_bar_more">更多</string>
     <string name="station_alert_saved">已设置到站提醒</string>
+    <string name="station_menu_map">地图</string>
 
     <!-- 站点层级 / 站台 / 站内路径 -->
     <string name="station_section_platforms">站台</string>

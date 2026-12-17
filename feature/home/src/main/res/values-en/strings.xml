@@ -79,6 +79,7 @@
     <string name="home_favorite_all">All favorites</string>
     <string name="home_detail_back">Back</string>
     <string name="home_detail_load_error">Failed to load. Try again</string>
+    <string name="home_nearby_map">Map</string>
 
     <!-- My follows: batch edit (ticket 11) -->
     <string name="home_favorite_title">My follows</string>

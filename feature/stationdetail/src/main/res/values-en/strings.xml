@@ -12,6 +12,7 @@
     <string name="station_bar_alert">Reminder</string>
     <string name="station_bar_more">More</string>
     <string name="station_alert_saved">Arrival alert set</string>
+    <string name="station_menu_map">Map</string>
 
     <string name="station_section_platforms">Platforms</string>
     <string name="station_section_entrances">Entrances</string>
