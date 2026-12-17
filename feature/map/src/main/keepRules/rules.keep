@@ -1,0 +1,10 @@
+# Add project specific R8 rules here.
+# AGP will combine all keep rule files in src/main/keepRules to pass to R8
+#
+# For more details, see
+#   https://d.android.com/r/tools/r8/keep-rules
+
+# WebView JS 桥:反射调用 @JavascriptInterface 方法,release 混淆必须保留。
+-keepclassmembers class io.allbus.feature.map.MapJsBridge {
+    @android.webkit.JavascriptInterface <methods>;
+}
