@@ -68,6 +68,10 @@ fun StationDetailScreen(
     onNavigateRoute: (RouteId) -> Unit = {},
     /** 底栏「提醒」保存到站提醒(复用宿主 saveAlertRule)。 */
     onSaveAlertRule: suspend (StopId, RouteId, Int, SiteId?) -> Unit = { _, _, _, _ -> },
+    /** 「显示地图」开关(工单 19,默认关):开启时「更多」菜单加「地图」项,关闭不出现。 */
+    mapEnabled: Boolean = false,
+    /** 打开站点地图页(宿主按当前路由 stopId/routeId/site 压栈)。 */
+    onNavigateToMap: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val toastState = rememberMochiToastState()
@@ -206,6 +210,11 @@ fun StationDetailScreen(
                     directionEnabled = directionIds.size > 1,
                     alertEnabled = stop != null && alertTarget != null,
                     pinEnabled = stop != null,
+                    extraMoreItems = stationMapMoreItems(
+                        mapEnabled = mapEnabled,
+                        label = stringResource(R.string.station_menu_map),
+                        onClick = onNavigateToMap,
+                    ),
                 )
             }
             MochiToastHost(
@@ -225,6 +234,20 @@ fun StationDetailScreen(
             )
         }
     }
+}
+
+/**
+ * 站点详情「更多」地图项(工单 19,纯函数供单测):开关关 → 空列表;开 → 单项
+ * (icon `map` 已确认在 mochi-icons ionicons 目录内)。
+ */
+internal fun stationMapMoreItems(
+    mapEnabled: Boolean,
+    label: String,
+    onClick: () -> Unit,
+): List<StationDetailMoreItem> = if (mapEnabled) {
+    listOf(StationDetailMoreItem(label = label, iconName = "map", onClick = onClick))
+} else {
+    emptyList()
 }
 
 /** 站点到站提醒弹层壳:MochiSheet + 站点/提前量配置内容,确认后交回调用方落库。 */

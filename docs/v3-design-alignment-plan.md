@@ -52,6 +52,36 @@
   - 未做/留存：设置页代码独有双栏（数据源/插件/提醒）保留在「高级」分组；`showMapEnabled` 与「仅 Wi-Fi 下载地图」仅存值（地图域不在本轮）；封面图因无图片加载库省略；`feature:notices/settings/stationdetail` 无截图测试源集。
 - **验收**：`./gradlew assembleDebug test -x :feature:about:testDebugUnitTest detekt ktlintCheck --offline --continue` → BUILD SUCCESSFUL；全量 122 个测试类 / 911 个测试 / 0 失败（改动前 95 / 698；含 JVM 与 Android 单测，`:feature:about` 无测试被排除）。截图金标准：`core:designsystem`（Paparazzi/Roborazzi）、`core:component`（Roborazzi）、`feature:home`、`feature:search`、`feature:routedetail`、`feature:alert` 均录制并验证通过（`feature:routedetail` 的 FocusDetails 两张为基线本身与当前 FocusCard 渲染不一致的重新对齐，FocusCard 未改）。
 
+### 5.4 还原轮后续（2026-12-17，分支 `feat/v3-followup`）
+
+按用户指示补齐 5.3 的三项留存（天气共享元素过渡、公告封面图、地图功能）。施工仍在独立 worktree（`v3-followup-wt-16..19`），合并回 `dev`，不推送。
+
+- **16 天气共享元素过渡**（`d67c30e`）：用 mochi 0.3.0 的「从来源打开」转场：
+  天气卡 `Modifier.mochiNavSource("home-weather-card", 20.dp, 不透明卡底色)`；
+  `navigator.push(AppRoute.Weather.encode(), from = "home-weather-card")`；
+  `MochiNavHost(spec = weatherNavigationSpec())` 打开 420ms `cubic-bezier(0.16,1,0.3,1)`、关闭 300ms `cubic-bezier(0.4,0,1,1)`
+  （`openMove/closeMove` 同曲线；侧推 `push` 不变）；共享元素 `weather-temp`（卡 28sp→页 64sp）与
+  `weather-icon`（卡 18dp→页 92dp，`ContentScale.Fit`）。系统 animator scale=0 时降级为 160ms 短 spec；
+  mochi 0.3.0 无进度钩子，无法做到严格「无位移交叉淡入」，首页下层沿用 mochi 容器展开/压暗。重录 4 张首页/天气金标准。
+- **17 公告封面图**（`2a0e4df`）：接入 Coil 2.7.0（`coil-compose`）；Coil 传递的 okio 3.9.0 不在离线缓存，
+  模块内钉 `okio:3.15.0`。封面位于标题上方（16:9、圆角 28dp、`testTag=notice/detail-cover`），
+  加载中表面色占位、失败整块隐藏；测试注入 `FakeCoverImageLoader`。
+- **18 地图底座**（`2bb0b02`）：新建 `feature:map`，Leaflet 1.9.4 本地资产（`map/index.html`+js/css+license，不依赖 CDN），
+  OSM（WGS-84）与高德瓦片（`webrd0{s}.is.autonavi.com/...style=8`，无需 key）页内右上角切换；
+  `MapScene`/`buildRouteScene`/`buildStationScene`/`buildNearbyScene`；高德瓦片用 GCJ-02，Kotlin `wgs84ToGcj02` 在
+  `toScene` 统一转换；`MapWebView`（AndroidView+WebView，`AllBusMap` JS 桥：onMapReady/onMarkerClick，导航白名单仅本地资产与瓦片域名）；
+  `keepRules` 保留 JS 接口。
+- **19 地图页面与接线**（`10c0ca3`）：三屏 `RouteMapScreen`/`StationMapScreen`/`NearbyMapScreen`（全屏 WebView+悬浮返回+底部 sheet，
+  实心材质自绘，不走 `AppScaffold`）；路由 `AppRoute.RouteMap/StationMap/NearbyMap`；入口在线路/站点详情「更多」菜单与附近详情顶栏，
+  由 `SettingsStore.showMapEnabledFlow`（默认关）门控；线路地图含站点/车辆 marker+折线+下一站块+途经站点，
+  站点地图含站名/线路/下一班，附近地图含附近站 marker+选中站卡+「步行导航」（`geo:` chooser，回退高德 URI）。
+  WebView 玻璃安全：`AllBusGlassBackdrop` 与 `AllBusNavHost`/ScreenChrome 在 `MochiTheme.materials.anyGlass == false`（默认）
+  时不包 `mochiBackdropSource`，并设 `MochiNavHost(windowGlass = false)`；玻璃开启+地图同屏组合本轮不支持（已在 KDoc 说明）。
+  `仅 Wi-Fi 下载地图` 仍只存值（WebView 实时瓦片无离线下载）；站点地图暂只画主站 marker。
+- **验收**：`assembleDebug test -x :feature:about:testDebugUnitTest detekt ktlintCheck --offline --continue` → BUILD SUCCESSFUL；
+  全量 130 个测试类 / 946 个测试 / 0 失败。截图金标准 validate 全部通过（home 4 张随天气卡/天气页重录；
+  designsystem/component/search/routedetail/alert 无变化）。`dev` 合并后复跑同样通过。
+
 ## 0. 根决策（已定盘）
 
 | # | 决策 | 结论 |

@@ -205,6 +205,7 @@ dependencies {
     implementation(project(":feature:settings"))
     implementation(project(":feature:alert"))
     implementation(project(":feature:about"))
+    implementation(project(":feature:map"))
     implementation(platform(libs.koin.bom))
     implementation(libs.koin.android)
     implementation(libs.koin.androidx.compose)

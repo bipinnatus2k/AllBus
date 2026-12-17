@@ -53,6 +53,34 @@ sealed interface AppRoute {
     @SerialName("nearby")
     data object NearbyDetail : AppRoute
 
+    /** 线路地图页(工单 19):[directionId] 按线路方向匹配,找不到回落首方向;[backendId]/[cityId] 为空 = 主站点解析。 */
+    @Serializable
+    @SerialName("route_map")
+    data class RouteMap(
+        val routeId: String,
+        val directionId: String,
+        val backendId: String? = null,
+        val cityId: String? = null,
+    ) : AppRoute
+
+    /**
+     * 站点地图页(工单 19):[stopId] 主站,[routeId] 可选线路上下文;
+     * [backendId]/[cityId] 为空 = 主站点解析。
+     */
+    @Serializable
+    @SerialName("station_map")
+    data class StationMap(
+        val stopId: String,
+        val routeId: String? = null,
+        val backendId: String? = null,
+        val cityId: String? = null,
+    ) : AppRoute
+
+    /** 独立附近地图页(工单 19):用户位置 + 扇出站点,无定位时空态。 */
+    @Serializable
+    @SerialName("nearby_map")
+    data object NearbyMap : AppRoute
+
     /** 天气全屏页(工单 06;本轮无天气数据源,静态降级占位)。 */
     @Serializable
     @SerialName("weather")

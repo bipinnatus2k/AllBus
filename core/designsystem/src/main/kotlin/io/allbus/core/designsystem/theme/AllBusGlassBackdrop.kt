@@ -20,6 +20,12 @@ import ui.feice.mochi.theme.MochiTheme
  * 禁止在任何 feature/组件内部再建第二个 rememberMochiBackdrop;玻璃不能画进来源层(会取样到自己),
  * 所以浮在正文上的玻璃必须落 [glassLayer] 槽或来源层之外的兄弟位置。
  *
+ * WebView 安全(工单 19):[MochiTheme.materials] 无玻璃(`anyGlass == false`,默认关)时
+ * [content] 不包 [Modifier.mochiBackdropSource]——不录整页给玻璃取样,页面里若有 WebView
+ * (地图页)就不会被录进离屏层(Vulkan 设备会崩渲染线程)。根 backdrop 对象仍建、仍经
+ * [LocalMochiBackdrop] 提供:false → true 切换时无需重建;但任何玻璃组件实际取样到该来源
+ * 前必须先过 [MochiTheme.materials] 门控(坏掉的组合见 [AllBusNavHost] 的 windowGlass 说明)。
+ *
  * 用法(app 根级):`AllBusTheme { AllBusGlassBackdrop { AllBusNavHost() } }`
  */
 @Composable
@@ -33,8 +39,10 @@ fun AllBusGlassBackdrop(
     val pageColor = if (MochiTheme.colorScheme.isDark) DarkPage else LightPage
     val backdrop: MochiBackdrop = rememberMochiBackdrop(background = pageColor)
     CompositionLocalProvider(LocalMochiBackdrop provides backdrop) {
+        // anyGlass == false(默认关)时不登记来源:不录整页,WebView 安全(见上方 KDoc)。
+        val sourceModifier = if (MochiTheme.materials.anyGlass) Modifier.mochiBackdropSource(backdrop) else Modifier
         Box(modifier) {
-            Box(modifier = Modifier.mochiBackdropSource(backdrop)) {
+            Box(modifier = sourceModifier) {
                 content()
             }
             glassLayer()
