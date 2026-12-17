@@ -79,4 +79,22 @@
     <string name="home_favorite_all">All favorites</string>
     <string name="home_detail_back">Back</string>
     <string name="home_detail_load_error">Failed to load. Try again</string>
+
+    <!-- My follows: batch edit (ticket 11) -->
+    <string name="home_favorite_title">My follows</string>
+    <string name="home_favorite_segment_route">Routes</string>
+    <string name="home_favorite_segment_stop">Stops</string>
+    <string name="home_favorite_edit">Edit</string>
+    <string name="home_favorite_done">Done</string>
+    <string name="home_favorite_empty_route_title">No followed lines yet</string>
+    <string name="home_favorite_empty_route_message">Follow your usual lines and live arrivals will appear on Home</string>
+    <string name="home_favorite_empty_route_action">Search lines</string>
+    <string name="home_favorite_empty_stop_title">No followed stops yet</string>
+    <string name="home_favorite_empty_stop_message">Follow your usual stops and live arrivals will appear on Home</string>
+    <string name="home_favorite_empty_stop_action">Search stops</string>
+    <string name="home_favorite_select_all">Select all</string>
+    <string name="home_favorite_unfollow_count">Unfollow (%1$d)</string>
+    <string name="home_favorite_unfollow_one">Unfollow</string>
+    <string name="home_favorite_selected">%1$d selected</string>
+    <string name="home_favorite_drag_handle">Drag to reorder</string>
 </resources>
