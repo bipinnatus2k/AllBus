@@ -70,11 +70,12 @@ fun HomeDetailScaffold(
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
     actions: @Composable RowScope.() -> Unit = {},
+    titleRes: Int? = null,
     content: LazyListScope.() -> Unit,
 ) {
     BackHandler(onBack = onNavigateUp)
     MochiLazyCompactTitleScaffold(
-        title = stringResource(panel.titleRes),
+        title = stringResource(titleRes ?: panel.titleRes),
         modifier = modifier.fillMaxSize(),
         listState = listState,
         navigationIcon = { MochiBackButton(onClick = onNavigateUp) },

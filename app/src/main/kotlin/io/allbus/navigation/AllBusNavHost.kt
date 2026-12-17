@@ -344,6 +344,8 @@ private fun AppNavContent(
                 onSaveAlertRule = saveAlertRule,
                 onNavigateUp = onNavigateUp,
                 viewModel = koinViewModel(),
+                // 空态「去搜索」:回根页并切搜索 Tab(onSelectTab 本身会 popTo 根)
+                onGoSearch = { onSelectTab("search") },
             )
 
             AppRoute.HistoryDetail -> HistoryDetailScreen(
