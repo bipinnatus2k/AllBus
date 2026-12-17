@@ -53,9 +53,60 @@ sealed interface AppRoute {
     @SerialName("nearby")
     data object NearbyDetail : AppRoute
 
+    /** 天气全屏页(工单 06;本轮无天气数据源,静态降级占位)。 */
+    @Serializable
+    @SerialName("weather")
+    data object Weather : AppRoute
+
+    @Serializable
+    @SerialName("notice")
+    data class NoticeDetail(val noticeId: String) : AppRoute
+
     @Serializable
     @SerialName("about")
     data object About : AppRoute
+
+    /** 设置主页(工单 04 定义,工单 05 起从「我的」页压栈进入)。 */
+    @Serializable
+    @SerialName("settings")
+    data object Settings : AppRoute
+
+    /** 外观设置页(工单 04)。 */
+    @Serializable
+    @SerialName("appearance_settings")
+    data object AppearanceSettings : AppRoute
+
+    /** 通知设置页(工单 04)。 */
+    @Serializable
+    @SerialName("notification_settings")
+    data object NotificationSettings : AppRoute
+
+    /**
+     * 下车提醒页(工单 04 预定义路由,工单 13 实现真屏)。
+     * [alertId] 非空 = 打开已有提醒;[routeId]/[directionId]/[vehicleId]/[boardingStopId]
+     * 为线路详情带入的创建上下文;[backendId]/[cityId] 为站点归属(缺省落主站点)。
+     */
+    @Serializable
+    @SerialName("alight_alert")
+    data class AlightAlert(
+        val alertId: Long? = null,
+        val routeId: String? = null,
+        val directionId: String? = null,
+        val vehicleId: String? = null,
+        val boardingStopId: String? = null,
+        val backendId: String? = null,
+        val cityId: String? = null,
+    ) : AppRoute
+
+    /** 定时通勤推送任务列表(工单 04 预定义路由,工单 14 实现真屏)。 */
+    @Serializable
+    @SerialName("commute_tasks")
+    data object CommuteTasks : AppRoute
+
+    /** 通勤任务编辑页([taskId] 为空 = 新建;工单 14 实现真屏)。 */
+    @Serializable
+    @SerialName("commute_task_edit")
+    data class CommuteTaskEdit(val taskId: Long? = null) : AppRoute
 
     fun encode(): String = routeJson.encodeToString(serializer(), this)
 

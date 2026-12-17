@@ -54,6 +54,28 @@ class NoticePagingSourceSpec {
         assertTrue(result is PagingSource.LoadResult.Error)
     }
 
+    @Test
+    fun `成功页回调区分刷新与追加`() = runTest {
+        val fake = FakeBackend(fakeManifest(capabilities = setOf(Capability.NOTICES)))
+        fake.noticesHandler = { cursor, _ ->
+            TransitOutcome.Ok(
+                Page(
+                    items = listOf(notice(cursor)),
+                    nextCursor = if (cursor == 0) 20 else null,
+                ),
+            )
+        }
+        val callbacks = mutableListOf<Pair<List<String>, Boolean>>()
+        val source = NoticePagingSource(client(fake)) { items, reset ->
+            callbacks += items.map(Notice::id) to reset
+        }
+
+        source.load(refreshParams(key = null))
+        source.load(appendParams(key = 20))
+
+        assertEquals(listOf(listOf("n0") to true, listOf("n20") to false), callbacks)
+    }
+
     private fun notice(index: Int) = Notice(
         id = "n$index",
         title = "公告 $index",

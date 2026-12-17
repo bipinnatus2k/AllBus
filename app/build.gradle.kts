@@ -203,6 +203,7 @@ dependencies {
     implementation(project(":feature:stationdetail"))
     implementation(project(":feature:notices"))
     implementation(project(":feature:settings"))
+    implementation(project(":feature:alert"))
     implementation(project(":feature:about"))
     implementation(platform(libs.koin.bom))
     implementation(libs.koin.android)
@@ -215,6 +216,7 @@ dependencies {
 
     implementation(libs.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
 
     // Core (required — provides the base API)
     implementation("com.mohamedrejeb.calf:calf-permissions-core:0.14.0")

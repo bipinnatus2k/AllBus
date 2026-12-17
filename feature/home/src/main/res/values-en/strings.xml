@@ -1,8 +1,60 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Home v3: dual panel, header trio, followed-line cards -->
+    <string name="home_tab_travel">Travel</string>
+    <string name="home_tab_nearby">Nearby</string>
+    <string name="home_nearby_panel_title">Nearby</string>
+    <string name="home_location_unknown">Current location</string>
+    <string name="home_greeting_morning">Good morning</string>
+    <string name="home_greeting_afternoon">Good afternoon</string>
+    <string name="home_greeting_evening">Good evening</string>
+    <string name="home_weather_title">Weather</string>
+    <string name="home_weather_temp_placeholder">--°</string>
+    <string name="home_weather_condition_unavailable">Weather data unavailable</string>
+    <string name="home_weather_forecast_7d">7-day trend</string>
+    <string name="home_weather_day_placeholder">Day %1$d</string>
+    <string name="home_weather_placeholder_dash">—</string>
+    <string name="home_weather_indices_title">Lifestyle indices</string>
+    <string name="home_weather_index_dressing">Dressing</string>
+    <string name="home_weather_index_car_wash">Car wash</string>
+    <string name="home_weather_index_sport">Exercise</string>
+    <string name="home_followed_lines_title">Followed lines</string>
+    <string name="home_followed_lines_detail">Details</string>
+    <string name="home_empty_favorites_title">No followed lines yet</string>
+    <string name="home_empty_favorites_message">Follow your usual lines and live arrivals will appear on Home</string>
+    <string name="home_empty_favorites_action">Search lines</string>
+    <string name="home_card_route_range">%1$s → %2$s</string>
+    <string name="home_card_boarding_stop">Board at %1$s</string>
+    <plurals name="home_card_stops_away">
+        <item quantity="one">%1$d stop to go</item>
+        <item quantity="other">%1$d stops to go</item>
+    </plurals>
+    <string name="home_card_at_stop">Arriving</string>
+    <string name="home_card_no_realtime">No live data</string>
+    <string name="home_card_service_open">In service %1$s–%2$s</string>
+    <string name="home_card_service_closed">Out of service %1$s–%2$s</string>
+    <string name="home_location_denied_title">Location services off</string>
+    <string name="home_location_denied_message">Allow location in system settings to see nearby stops</string>
+    <string name="home_location_denied_action">Open settings</string>
+    <string name="home_nearby_subtitle_current_km">%1$s within %2$s km</string>
+    <string name="home_nearby_subtitle_area_km">Current area within %1$s km</string>
+    <string name="home_nearby_subtitle_current_m">%1$s within %2$d m</string>
+    <string name="home_nearby_subtitle_area_m">Current area within %1$d m</string>
+    <string name="home_nearby_stops_title">Nearby stops</string>
+    <string name="home_nearby_distance_suffix">| %1$s</string>
+    <string name="home_nearby_arrival_in_minutes">in %1$d min</string>
+    <string name="home_nearby_empty_title">No nearby lines yet</string>
+    <string name="home_nearby_empty_message">Try expanding the range or switching region</string>
+    <string name="home_nearby_empty_action">Expand range</string>
+    <string name="home_nearby_network_error_title">Network error</string>
+    <string name="home_nearby_network_error_message">Check your connection and try again</string>
+    <string name="home_nearby_network_error_action">Reload</string>
+    <string name="home_nearby_boarding_stop">Board at %1$s</string>
+
+    <!-- Panel detail screens and legacy panel titles (history entry lives on Profile) -->
     <string name="home_tab_history">History</string>
     <string name="home_tab_favorites">Favorites</string>
-    <string name="home_tab_nearby">Nearby</string>
+    <string name="home_tab_nearby_detail">Nearby stops</string>
     <string name="home_empty_history">No browsing history</string>
     <string name="home_empty_favorites">No favorites</string>
     <string name="home_nearby_empty">No nearby stops</string>
@@ -27,4 +79,22 @@
     <string name="home_favorite_all">All favorites</string>
     <string name="home_detail_back">Back</string>
     <string name="home_detail_load_error">Failed to load. Try again</string>
+
+    <!-- My follows: batch edit (ticket 11) -->
+    <string name="home_favorite_title">My follows</string>
+    <string name="home_favorite_segment_route">Routes</string>
+    <string name="home_favorite_segment_stop">Stops</string>
+    <string name="home_favorite_edit">Edit</string>
+    <string name="home_favorite_done">Done</string>
+    <string name="home_favorite_empty_route_title">No followed lines yet</string>
+    <string name="home_favorite_empty_route_message">Follow your usual lines and live arrivals will appear on Home</string>
+    <string name="home_favorite_empty_route_action">Search lines</string>
+    <string name="home_favorite_empty_stop_title">No followed stops yet</string>
+    <string name="home_favorite_empty_stop_message">Follow your usual stops and live arrivals will appear on Home</string>
+    <string name="home_favorite_empty_stop_action">Search stops</string>
+    <string name="home_favorite_select_all">Select all</string>
+    <string name="home_favorite_unfollow_count">Unfollow (%1$d)</string>
+    <string name="home_favorite_unfollow_one">Unfollow</string>
+    <string name="home_favorite_selected">%1$d selected</string>
+    <string name="home_favorite_drag_handle">Drag to reorder</string>
 </resources>

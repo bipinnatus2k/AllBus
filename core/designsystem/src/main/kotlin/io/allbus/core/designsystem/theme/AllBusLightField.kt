@@ -9,6 +9,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import io.allbus.core.model.BackgroundMode
 import ui.feice.mochi.theme.MochiTheme
 
 /** AceBus 光场一档的取色(浅色 原型/AceBus.html:50-54,深色 :85-88)。 */
@@ -41,14 +42,41 @@ private val LightFieldDark = LightFieldPalette(
 )
 
 /**
+ * 氛围强度(0..100) → 光斑整体 alpha 系数(0f..1f),越界按 0..100 截断。
+ * 线性映射:0 → 0f、50(默认) → 0.5f、100 → 1f。
+ * 强度为 0 时调用方直接画纯页面底色,保证与 [BackgroundMode.OFF] 视觉一致。
+ */
+internal fun ambienceAlpha(strength: Int): Float = strength.coerceIn(0, 100) / 100f
+
+/**
  * AceBus 背景光场的 Compose 静态版(docs/liquid-glass-migration.md §2.7):
  * 三段 168° 线性底 + 顶部/底部两团底色光晕 + 三团品牌色光斑,颜色随深浅双态切换。
  * 原型的 84-104s 漂移动画不迁移(性能基线:不新增全局无限动画);grain 噪点层不迁移。
  * 必须画在根级 backdrop 来源层的最底部(§3.2.3,AllBusNavHost 根 Box 底部),玻璃才有可折射的背景。
+ *
+ * 背景模式(v3 外观设置,§3.3 S3/S4):
+ * - [BackgroundMode.AUTO]:现有光场(三段底 + 光晕 + 彩色光斑),跟随深浅;
+ * - [BackgroundMode.WEATHER]:本轮没有天气数据源(方案 §5.1 R2),先按 [BackgroundMode.AUTO] 呈现;
+ *   天气数据源接入后再按天气取色;
+ * - [BackgroundMode.NEUTRAL]:中性背景,保留极淡的页面底色光场、不画彩色光斑;
+ * - [BackgroundMode.OFF]:不画光场,纯页面底色([LightFieldPalette.bg2])。
+ *
+ * [ambienceStrength](0..100)只控制彩色光斑的整体 alpha(见 [ambienceAlpha]);为 0 时与
+ * [BackgroundMode.OFF] 一致,只画纯页面底色。
  */
 @Composable
-fun AllBusLightField(modifier: Modifier = Modifier.fillMaxSize()) {
+fun AllBusLightField(
+    modifier: Modifier = Modifier.fillMaxSize(),
+    backgroundMode: BackgroundMode = BackgroundMode.AUTO,
+    ambienceStrength: Int = 50,
+) {
     val palette = if (MochiTheme.colorScheme.isDark) LightFieldDark else LightFieldLight
+    val blobAlpha = ambienceAlpha(ambienceStrength)
+    // 关闭 / 强度为 0:不画光场,只铺纯页面底色。
+    val flatOnly = backgroundMode == BackgroundMode.OFF || blobAlpha == 0f
+    // 自动与天气(本轮等同自动)画彩色光斑;中性模式只留底色光场。
+    val showBlobs = !flatOnly &&
+        (backgroundMode == BackgroundMode.AUTO || backgroundMode == BackgroundMode.WEATHER)
     Box(
         modifier = modifier.drawWithCache {
             // 原型 .scene:linear-gradient(168deg,bg-1 0%,bg-2 52%,bg-3 100%)
@@ -80,29 +108,44 @@ fun AllBusLightField(modifier: Modifier = Modifier.fillMaxSize()) {
             )
             // 三团光斑(blob)取原型静态位置/半径(vmax=视口长边 1%,CSS blur 以径向渐变软边近似):
             // blob-1 52vmax 左上(-14vmax,-18vmax)、blob-2 44vmax 右中(top 22vh)、blob-3 30vmax 底部(left 24vw)
-            val vmax = maxOf(size.width, size.height)
-            val blob1Brush = blobBrush(palette.blob1, Offset(vmax * 0.12f, vmax * 0.08f), vmax * 0.26f)
-            val blob2Brush = blobBrush(
-                palette.blob2,
-                Offset(size.width - vmax * 0.10f, size.height * 0.22f + vmax * 0.22f),
-                vmax * 0.22f,
-            )
-            val blob3Brush = blobBrush(
-                palette.blob3,
-                Offset(size.width * 0.24f + vmax * 0.15f, size.height + vmax * 0.01f),
-                vmax * 0.15f,
-            )
+            val blobBrushes = if (showBlobs) {
+                val vmax = maxOf(size.width, size.height)
+                listOf(
+                    blobBrush(
+                        palette.blob1.scaledAlpha(blobAlpha),
+                        Offset(vmax * 0.12f, vmax * 0.08f),
+                        vmax * 0.26f,
+                    ),
+                    blobBrush(
+                        palette.blob2.scaledAlpha(blobAlpha),
+                        Offset(size.width - vmax * 0.10f, size.height * 0.22f + vmax * 0.22f),
+                        vmax * 0.22f,
+                    ),
+                    blobBrush(
+                        palette.blob3.scaledAlpha(blobAlpha),
+                        Offset(size.width * 0.24f + vmax * 0.15f, size.height + vmax * 0.01f),
+                        vmax * 0.15f,
+                    ),
+                )
+            } else {
+                emptyList()
+            }
             onDrawBehind {
-                drawRect(baseBrush)
-                drawRect(topWash)
-                drawRect(bottomWash)
-                drawRect(blob1Brush)
-                drawRect(blob2Brush)
-                drawRect(blob3Brush)
+                if (flatOnly) {
+                    drawRect(palette.bg2)
+                } else {
+                    drawRect(baseBrush)
+                    drawRect(topWash)
+                    drawRect(bottomWash)
+                    blobBrushes.forEach { drawRect(it) }
+                }
             }
         },
     )
 }
+
+/** 按整体系数缩放既有 alpha(保留原型 rgba 的原始透明度比例)。 */
+private fun Color.scaledAlpha(factor: Float): Color = copy(alpha = alpha * factor)
 
 /** 光斑软边:中心一段实色后向透明衰减。 */
 private fun blobBrush(color: Color, center: Offset, radius: Float): Brush = Brush.radialGradient(

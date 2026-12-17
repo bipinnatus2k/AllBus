@@ -8,13 +8,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.android.tools.screenshot.PreviewTest
 import io.allbus.core.data.RouteRowState
 import io.allbus.core.data.RowRealtime
-import io.allbus.core.data.StopArrivalRow
-import io.allbus.core.data.StopRowState
 import io.allbus.core.designsystem.theme.AllBusTheme
 import io.allbus.core.model.Arrival
 import io.allbus.core.model.Eta
@@ -22,12 +21,13 @@ import io.allbus.core.model.RouteId
 import io.allbus.core.model.StopId
 import io.allbus.core.model.StopOnRoute
 import java.time.LocalTime
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.flow.MutableStateFlow
-import ui.feice.mochi.list.MochiListCard
+import ui.feice.mochi.basic.MochiSegmentedControl
 import ui.feice.mochi.theme.MochiTheme
 
 /**
- * 主页面板 Preview 金标准(Compose Preview Screenshot Testing,host-side 渲染,无需设备)。
+ * 首页 v3 Preview 金标准(Compose Preview Screenshot Testing,host-side 渲染,无需设备)。
  * reference 由 updateDebugScreenshotTest 生成于 src/screenshotTestDebug/reference,
  * validateDebugScreenshotTest 比对;用法与更新原则见 docs/screenshot-testing.md。
  */
@@ -37,7 +37,7 @@ import ui.feice.mochi.theme.MochiTheme
 private fun HomePanelsPreview() {
     AllBusTheme(isDynamicColor = false) {
         Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
-            HomePanelSamples()
+            HomeTravelSample()
         }
     }
 }
@@ -48,114 +48,133 @@ private fun HomePanelsPreview() {
 private fun HomePanelsPreviewDark() {
     AllBusTheme(isDarkTheme = true, isDynamicColor = false) {
         Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
-            HomePanelSamples()
+            HomeTravelSample()
         }
     }
 }
 
 @Composable
-private fun HomePanelSamples() {
+private fun HomeTravelSample() {
     Column(
-        modifier = Modifier.padding(vertical = 8.dp),
+        modifier = Modifier.padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        PanelSection(
-            title = "历史",
-            onMoreClick = {},
-        ) {
-            // 与主页同构:面板行坐进分组卡(MochiListCard)
-            MochiListCard {
-                RouteRowItem(
-                    row = sampleRoute(
-                        key = "history:route:1",
-                        name = "1路",
-                        stopName = "中心站",
-                        hasClock = false,
-                    ),
-                    realtimeFlow = MutableStateFlow(
-                        RowRealtime.Ready(arrival = Arrival(eta = Eta.In(3), stopsAway = 2)),
-                    ),
-                    showClockButton = false,
-                )
-                StopRowItem(
-                    row = StopRowState(
-                        key = "history:stop:s1",
-                        stopId = StopId("s1"),
-                        stopName = "中心站",
-                        routes = listOf(
-                            StopArrivalRow(
-                                routeId = RouteId("1"),
-                                routeName = "1路",
-                                arrivals = listOf(Arrival(eta = Eta.In(5), stopsAway = 3)),
-                            ),
-                        ),
-                        loading = false,
-                    ),
-                    realtimeFlow = MutableStateFlow(
-                        RowRealtime.Ready(
-                            routeName = "1路",
-                            arrival = Arrival(eta = Eta.In(5), stopsAway = 3),
-                        ),
-                    ),
-                )
-            }
-        }
-        PanelSection(
-            title = "收藏",
-            onMoreClick = {},
-        ) {
-            // 主页行不显示到站提醒按钮(showClockButton=false);无实时 → 「暂无实时」文案
-            MochiListCard {
-                RouteRowItem(
-                    row = sampleRoute(
-                        key = "favorite:route:9",
-                        name = "9路",
-                        stopName = "人民广场",
-                        hasClock = true,
-                    ),
-                    realtimeFlow = MutableStateFlow(RowRealtime.Ready()),
-                    showClockButton = false,
-                )
-            }
-        }
-        PanelSection(
-            title = "附近站点",
-            onMoreClick = {},
-        ) {
-            // 附近卡与详情页同一渲染(NearbyStopCard,本身即分组卡):卡内完整线路行
-            NearbyStopCard(
-                stopName = "中心站",
-                meta = stopMeta(350.0, 3),
-                loading = false,
-                routes = listOf(
-                    StopArrivalRow(
-                        routeId = RouteId("1"),
-                        routeName = "1路",
-                        arrivals = listOf(Arrival(eta = Eta.In(3), stopsAway = 2)),
-                    ),
-                    StopArrivalRow(routeId = RouteId("2"), routeName = "2路", arrivals = emptyList()),
-                ),
-                showClockButton = false,
-                onOpenStop = {},
-            )
+        val labels = listOf(
+            stringResource(R.string.home_tab_travel),
+            stringResource(R.string.home_tab_nearby),
+        ).toImmutableList()
+        MochiSegmentedControl(
+            selectedIndex = 0,
+            onSelect = {},
+            items = labels,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        HomeHeader(
+            locationLabel = "上海",
+            now = LocalTime.of(8, 30),
+            onOpenWeather = {},
+        )
+        HomeSectionHeader(
+            title = stringResource(R.string.home_followed_lines_title),
+            actionText = stringResource(R.string.home_followed_lines_detail),
+            onAction = {},
+        )
+        FavoriteRouteCard(
+            row = sampleCardRoute("favorite:route:B737", "B737", "科技园总站", "世界之窗"),
+            realtimeFlow = MutableStateFlow(
+                RowRealtime.Ready(arrival = Arrival(eta = Eta.In(3), stopsAway = 2)),
+            ),
+            now = LocalTime.of(10, 0),
+            onClick = {},
+        )
+        FavoriteRouteCard(
+            row = sampleCardRoute("favorite:route:E19", "E19", "科技园总站", "高新园北"),
+            realtimeFlow = MutableStateFlow(RowRealtime.Ready()),
+            now = LocalTime.of(10, 0),
+            onClick = {},
+        )
+    }
+}
+
+@PreviewTest
+@Preview(showBackground = true)
+@Composable
+private fun HomeNearbyPreview() {
+    AllBusTheme(isDynamicColor = false) {
+        Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
+            HomeNearbySample()
         }
     }
 }
 
-private fun sampleRoute(
+@PreviewTest
+@Preview(showBackground = true)
+@Composable
+private fun HomeNearbyPreviewDark() {
+    AllBusTheme(isDarkTheme = true, isDynamicColor = false) {
+        Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
+            HomeNearbySample()
+        }
+    }
+}
+
+@Composable
+private fun HomeNearbySample() {
+    Column(
+        modifier = Modifier.padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // 附近面板(工单 07):标题 + 半径副标题(实际 2km)+「附近站点」区块 + 预览站点卡 ×3
+        NearbyPanelTitle(locationLabel = "南山区科技园")
+        HomeSectionHeader(
+            title = stringResource(R.string.home_nearby_stops_title),
+            actionText = stringResource(R.string.home_followed_lines_detail),
+            onAction = {},
+        )
+        previewNearbyStops().forEach { stop ->
+            NearbyPreviewStopCard(stop = stop, onOpenStop = {})
+        }
+    }
+}
+
+@PreviewTest
+@Preview(showBackground = true)
+@Composable
+private fun HomeWeatherPreview() {
+    AllBusTheme(isDynamicColor = false) {
+        Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
+            WeatherContent()
+        }
+    }
+}
+
+@PreviewTest
+@Preview(showBackground = true)
+@Composable
+private fun HomeWeatherPreviewDark() {
+    AllBusTheme(isDarkTheme = true, isDynamicColor = false) {
+        Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
+            WeatherContent()
+        }
+    }
+}
+
+private fun sampleCardRoute(
     key: String,
     name: String,
-    stopName: String,
-    hasClock: Boolean,
+    origin: String,
+    destination: String,
 ): RouteRowState = RouteRowState(
     key = key,
     routeId = RouteId(name),
     routeName = name,
     refStopId = StopId("s-$name"),
-    refStopName = stopName,
-    headsign = "人民广场",
-    stops = listOf(StopOnRoute(StopId("s-$name"), stopName, 0)),
-    hasClock = hasClock,
+    refStopName = origin,
+    headsign = destination,
+    stops = listOf(
+        StopOnRoute(StopId("s-$name-0"), origin, 0),
+        StopOnRoute(StopId("s-$name-1"), destination, 1),
+    ),
     firstBus = LocalTime.of(6, 0),
     lastBus = LocalTime.of(22, 30),
 )

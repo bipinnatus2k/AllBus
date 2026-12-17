@@ -51,6 +51,7 @@ import androidx.compose.ui.util.fastForEach
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.allbus.core.alerting.AlertRule
+import io.allbus.core.alerting.AlightTriggerMode
 import io.allbus.core.backend.BackendCoverage
 import io.allbus.core.backend.BackendManifest
 import io.allbus.core.backend.BackendPreparation
@@ -62,7 +63,11 @@ import io.allbus.core.backend.SettingSpec
 import io.allbus.core.component.layout.AppScaffold
 import io.allbus.core.data.CityDirectory
 import io.allbus.core.designsystem.semantic.rememberShownMochiSheetState
+import io.allbus.core.model.BackgroundMode
 import io.allbus.core.model.CityInfo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import ui.feice.mochi.basic.MochiBarIconButton
 import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiButtonStyle
@@ -127,11 +132,17 @@ fun SettingsScreen(
     viewModel: SettingsViewModel,
     modifier: Modifier = Modifier,
     onNavigateToAbout: () -> Unit = {},
+    onNavigateToAppearance: () -> Unit = {},
+    onNavigateToNotification: () -> Unit = {},
+    onNavigateToAlightAlert: () -> Unit = {},
+    onNavigateToCommuteTasks: () -> Unit = {},
+    onNavigateUp: (() -> Unit)? = null,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val toastState = rememberMochiToastState()
     var section by rememberSaveable { mutableStateOf<SettingsSection?>(null) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     val installPluginLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
@@ -148,9 +159,17 @@ fun SettingsScreen(
                     resources.getString(R.string.settings_install_success, event.id)
                 is SettingsEvent.PluginInstallFailed ->
                     resources.getString(R.string.settings_install_failed, event.reason)
+                SettingsEvent.CacheCleared ->
+                    resources.getString(R.string.settings_clear_cache_done)
             }
             toastState.show(text)
         }
+    }
+
+    // 缓存大小在 IO 线程测量后回填(组合期不读文件系统;失败按 0 计,不崩溃)。
+    LaunchedEffect(context) {
+        val size = withContext(Dispatchers.IO) { directorySizeBytes(context.cacheDir) }
+        viewModel.reportCacheSize(size)
     }
 
     val requestNotificationsIfNeeded = {
@@ -165,7 +184,11 @@ fun SettingsScreen(
     // 调度对账已上收 :core:alerting 的 AlertScheduleCoordinator(规则变更即生效,工单 12),
     // 这里不再负责 WorkManager/前台 Service 的启停。
 
+    // 单栏子页打开时先关子页;其余交外层 onNavigateUp(设置页被压栈进入时返回)。
     BackHandler(enabled = section != null) { section = null }
+    if (onNavigateUp != null) {
+        BackHandler { onNavigateUp() }
+    }
 
     // 官方 directive:窄/中等宽度单栏,扩展宽度(≥840dp)双栏。
     // 高窗口默认允许支撑面板垂直 reflow;本屏只要左右分栏,避免空占位面板堆到列表下方。
@@ -194,14 +217,22 @@ fun SettingsScreen(
     } else {
         stringResource(R.string.settings_title)
     }
-    val navIcon: (@Composable () -> Unit)? = if (openSection != null) {
-        {
-            MochiBarIconButton(onClick = { section = null }) {
-                MochiIonicon(name = "chevron-back", contentDescription = null)
+    val navIcon: (@Composable () -> Unit)? = when {
+        openSection != null -> {
+            {
+                MochiBarIconButton(onClick = { section = null }) {
+                    MochiIonicon(name = "chevron-back", contentDescription = null)
+                }
             }
         }
-    } else {
-        null
+        onNavigateUp != null -> {
+            {
+                MochiBarIconButton(onClick = onNavigateUp) {
+                    MochiIonicon(name = "chevron-back", contentDescription = null)
+                }
+            }
+        }
+        else -> null
     }
     // 统一顶栏(Scaffold 移入屏内):单栏子页态显示子页标题 + 返回,双栏只显示「设置」。
     AppScaffold(
@@ -215,10 +246,19 @@ fun SettingsScreen(
                 value = scaffoldValue,
                 mainPane = {
                     AnimatedPane(modifier = Modifier.preferredWidth(MAIN_PANE_WIDTH_PROPORTION)) {
-                        SettingsCategoriesPane(
-                            selected = selected,
-                            onSelect = { section = it },
+                        SettingsHomePane(
+                            state = state,
+                            onSelectSection = { section = it },
+                            onOpenAppearance = onNavigateToAppearance,
+                            onOpenNotification = onNavigateToNotification,
+                            onOpenAlightAlert = onNavigateToAlightAlert,
+                            onOpenCommuteTasks = onNavigateToCommuteTasks,
                             onOpenAbout = onNavigateToAbout,
+                            onToggleShowMap = { enabled ->
+                                scope.launch { viewModel.setShowMapEnabled(enabled) }
+                            },
+                            onToggleWifiOnly = viewModel::setWifiOnlyDownloadEnabled,
+                            onClearCache = { viewModel.clearCache(context.cacheDir) },
                         )
                     }
                 },
@@ -289,33 +329,179 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsCategoriesPane(
-    selected: SettingsSection?,
-    onSelect: (SettingsSection) -> Unit,
+@Suppress("LongMethod") // 分组装配集中表达,拆分只增加跳转成本(与 SettingsScreen 同口径)
+private fun SettingsHomePane(
+    state: SettingsUiState,
+    onSelectSection: (SettingsSection) -> Unit,
+    onOpenAppearance: () -> Unit,
+    onOpenNotification: () -> Unit,
+    onOpenAlightAlert: () -> Unit,
+    onOpenCommuteTasks: () -> Unit,
     onOpenAbout: () -> Unit,
+    onToggleShowMap: (Boolean) -> Unit,
+    onToggleWifiOnly: (Boolean) -> Unit,
+    onClearCache: () -> Unit,
 ) {
+    val appearance = state.appearance
+    val notification = state.notification
+    val dataPrivacy = state.dataPrivacy
+    // mochiListSection 非组合上下文,header 字符串先在外面解析(库内既有写法)。
+    val appearanceHeader = stringResource(R.string.settings_group_appearance)
+    val notificationHeader = stringResource(R.string.settings_group_notification)
+    val dataHeader = stringResource(R.string.settings_group_data)
+    val advancedHeader = stringResource(R.string.settings_group_advanced)
+    val aboutHeader = stringResource(R.string.settings_group_about)
     CompositionLocalProvider(LocalMochiListItemSpacing provides PaneItemSpacing) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = CategoriesContentPadding,
             verticalArrangement = Arrangement.spacedBy(PaneItemSpacing),
         ) {
-            item(key = "sections") {
-                // 选中态用行尾对勾(MochiListRow checked,单选列表语义;规范提供
-                // MochiListPickerRow 或行高亮二选一,此处按 iOS 选择列表形态落对勾)
-                MochiListCard {
-                    SettingsSection.entries.fastForEach { section ->
+            // ── 外观与地图 ──
+            mochiListSection(
+                key = "appearance-map",
+                header = appearanceHeader,
+            ) {
+                item(key = "appearance") {
+                    SettingsValueRow(
+                        title = stringResource(R.string.settings_appearance_row),
+                        value = stringResource(backgroundModeLabelRes(appearance.backgroundMode)),
+                        testTagValue = "settings/appearance-row",
+                        onClick = onOpenAppearance,
+                    )
+                }
+                item(key = "map") {
+                    SettingsToggleRow(
+                        title = stringResource(R.string.settings_map_row),
+                        checked = appearance.showMapEnabled,
+                        onCheckedChange = onToggleShowMap,
+                        // 地图行直接开关(只存值),无独立地图页。
+                        testTag = "settings/map-row",
+                    )
+                }
+                item(key = "region") {
+                    SettingsValueRow(
+                        title = stringResource(R.string.settings_region_row),
+                        value = currentCityLabel(state),
+                        testTagValue = "settings/region-row",
+                        onClick = { onSelectSection(SettingsSection.Backends) },
+                    )
+                }
+            }
+
+            // ── 通知 ──
+            mochiListSection(
+                key = "notification",
+                header = notificationHeader,
+            ) {
+                item(key = "notification-row") {
+                    SettingsValueRow(
+                        title = stringResource(R.string.settings_notification_row),
+                        value = stringResource(
+                            R.string.settings_notification_count,
+                            enabledNotificationCount(notification),
+                        ),
+                        testTagValue = "settings/notification-row",
+                        onClick = onOpenNotification,
+                    )
+                }
+                item(key = "alight-row") {
+                    // 工单 13:最新一条 ACTIVE 的提醒方式/阈值;无 ACTIVE 显示「未开启」。
+                    val summary = alightAlertSummary(state.alightAlert)
+                    val value = when (summary?.mode) {
+                        AlightTriggerMode.STOPS -> stringResource(
+                            R.string.settings_alight_value,
+                            summary.stopThreshold,
+                        )
+                        AlightTriggerMode.TIME -> stringResource(
+                            R.string.settings_alight_value_minutes,
+                            summary.minuteThreshold,
+                        )
+                        AlightTriggerMode.EITHER -> stringResource(
+                            R.string.settings_alight_value_either,
+                            summary.stopThreshold,
+                            summary.minuteThreshold,
+                        )
+                        null -> stringResource(R.string.settings_alight_empty)
+                    }
+                    SettingsValueRow(
+                        title = stringResource(R.string.settings_alight_row),
+                        value = value,
+                        testTagValue = "settings/alight-row",
+                        onClick = onOpenAlightAlert,
+                    )
+                }
+                item(key = "commute-row") {
+                    // 工单 14:第一条启用任务的「重复 + HH:mm」;无启用任务显示「未开启」。
+                    val summary = commuteSummary(state.commuteTask)
+                    val summaryText = summary?.let {
+                        val repeatLabel = stringResource(
+                            when (it.repeat) {
+                                io.allbus.core.alerting.CommuteRepeat.DAILY ->
+                                    R.string.settings_commute_daily
+                                io.allbus.core.alerting.CommuteRepeat.WEEKDAYS ->
+                                    R.string.settings_commute_weekdays
+                                io.allbus.core.alerting.CommuteRepeat.ONCE ->
+                                    R.string.settings_commute_once
+                            },
+                        )
+                        stringResource(R.string.settings_commute_weekdays_time, repeatLabel, it.time)
+                    }
+                    SettingsValueRow(
+                        title = stringResource(R.string.settings_commute_row),
+                        value = summaryText ?: stringResource(R.string.settings_commute_empty),
+                        testTagValue = "settings/commute-row",
+                        onClick = onOpenCommuteTasks,
+                    )
+                }
+            }
+
+            // ── 数据与隐私 ──
+            mochiListSection(
+                key = "data-privacy",
+                header = dataHeader,
+            ) {
+                item(key = "clear-cache") {
+                    SettingsValueRow(
+                        title = stringResource(R.string.settings_clear_cache_row),
+                        value = formatCacheSize(dataPrivacy.cacheSizeBytes),
+                        testTagValue = "settings/clear-cache-row",
+                        onClick = onClearCache,
+                    )
+                }
+                item(key = "wifi-only") {
+                    SettingsToggleRow(
+                        title = stringResource(R.string.settings_wifi_download_row),
+                        checked = dataPrivacy.wifiOnlyDownloadEnabled,
+                        onCheckedChange = onToggleWifiOnly,
+                        // 仅 Wi-Fi 下载地图只存值(独立 DataStore),无地图下载功能。
+                        testTag = "settings/wifi-only-row",
+                    )
+                }
+            }
+
+            // ── 高级(代码独有双栏面,方案 S6 保留数据源/插件/提醒三子页)──
+            mochiListSection(
+                key = "advanced",
+                header = advancedHeader,
+            ) {
+                SettingsSection.entries.fastForEach { section ->
+                    item(key = "section-${section.name}") {
                         MochiListRow(
                             title = stringResource(section.titleRes),
-                            onClick = { onSelect(section) },
-                            checked = section == selected,
+                            onClick = { onSelectSection(section) },
                             chevron = true,
                         )
                     }
                 }
             }
-            item(key = "about") {
-                MochiListCard {
+
+            // ── 关于 ──
+            mochiListSection(
+                key = "about",
+                header = aboutHeader,
+            ) {
+                item(key = "about-row") {
                     MochiListRow(
                         title = stringResource(R.string.settings_about),
                         onClick = onOpenAbout,
@@ -324,6 +510,62 @@ private fun SettingsCategoriesPane(
                 }
             }
         }
+    }
+}
+
+/** 设置页值行:标题 + 当前值(subtitle 呈现) + chevron。 */
+@Composable
+private fun SettingsValueRow(
+    title: String,
+    value: String,
+    testTagValue: String,
+    onClick: () -> Unit,
+) {
+    MochiListRow(
+        title = title,
+        subtitle = value,
+        onClick = onClick,
+        chevron = true,
+        modifier = Modifier.testTag(testTagValue),
+    )
+}
+
+/** 设置页开关行:标题 + 右侧开关(地图 / 仅 Wi-Fi 只存值)。 */
+@Composable
+private fun SettingsToggleRow(
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    testTag: String,
+) {
+    MochiListRow(
+        title = title,
+        modifier = Modifier.testTag(testTag),
+        trailing = {
+            MochiSwitch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                modifier = Modifier.testTag("$testTag-switch"),
+            )
+        },
+    )
+}
+
+/** 当前城市行值:已存城市 id 在目录中查名;「自动」显示自动解析城市;查不到回退 id 原文。 */
+@Composable
+private fun currentCityLabel(state: SettingsUiState): String {
+    val backendId = state.activeId ?: return stringResource(R.string.settings_city_auto)
+    val directory = state.cityDirectories[backendId] as? CityDirectory.Ready
+    val cities = directory?.cities.orEmpty()
+    val autoCityId = state.autoCities[backendId]
+    val autoCity = autoCityId?.let { id -> cities.firstOrNull { it.id == id } }
+    val configCityId = state.configs[backendId]?.values?.firstOrNull { it.isNotBlank() && it != CITY_AUTO }
+    val selected = cities.firstOrNull { it.id == configCityId }
+    return when {
+        selected != null -> cityLabel(selected)
+        autoCity != null -> cityLabel(autoCity)
+        !configCityId.isNullOrBlank() -> configCityId
+        else -> stringResource(R.string.settings_city_auto)
     }
 }
 

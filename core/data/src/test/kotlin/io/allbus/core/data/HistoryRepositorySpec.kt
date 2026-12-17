@@ -1,5 +1,6 @@
 package io.allbus.core.data
 
+import io.allbus.core.backend.BackendId
 import io.allbus.core.database.testing.FakeBrowseHistoryDao
 import io.allbus.core.database.testing.FakeFavoriteDao
 import io.allbus.core.database.testing.FakeSearchHistoryDao
@@ -82,5 +83,58 @@ class HistoryRepositorySpec {
 
         assertEquals(3, repo.favorites(limit = 3).first().size)
         assertEquals(5, repo.allFavorites().first().size)
+    }
+
+    @Test
+    fun `deleteFavorite 用条目自己的站点键删除_跨站同id互不影响`() = runTest {
+        val dao = FakeFavoriteDao()
+        val repo = FavoriteRepository(dao, clock = { 7L })
+        val route = RouteSummary(RouteId("1"), "1路")
+        val shanghai = SiteId(BackendId("io.allbus.demo"), "034")
+        val beijing = SiteId(BackendId("io.allbus.demo"), "010")
+        repo.toggleRoute(route, site = shanghai)
+        repo.toggleRoute(route, site = beijing)
+
+        repo.deleteFavorite(repo.allFavorites().first().single { it.site == shanghai })
+
+        assertEquals(listOf(routeFavoriteKey(route.id, beijing)), dao.items.keys.toList())
+        assertEquals(listOf(beijing), repo.allFavorites().first().map { it.site })
+    }
+
+    @Test
+    fun `deleteFavorites 批量删除只保留未选中项`() = runTest {
+        val dao = FakeFavoriteDao()
+        val repo = FavoriteRepository(dao, clock = { 7L })
+        repo.toggleStop(StopSummary(StopId("s1"), "中心站"))
+        repo.toggleStop(StopSummary(StopId("s2"), "公园站"))
+        repo.toggleRoute(RouteSummary(RouteId("1"), "1路"))
+
+        val removing = repo.allFavorites().first().filter { it.refId != "1" }
+        repo.deleteFavorites(removing)
+
+        assertEquals(listOf("1"), repo.allFavorites().first().map { it.refId })
+        assertEquals(listOf(FavoriteKind.ROUTE), repo.allFavorites().first().map { it.type })
+    }
+
+    @Test
+    fun `deleteFavorites 空集合不做任何事`() = runTest {
+        val dao = FakeFavoriteDao()
+        val repo = FavoriteRepository(dao, clock = { 7L })
+        repo.toggleStop(StopSummary(StopId("s1"), "中心站"))
+
+        repo.deleteFavorites(emptyList())
+
+        assertEquals(1, dao.items.size)
+    }
+
+    @Test
+    fun `recentBrowsed 带浏览时间戳_搜索历史没有时间语义`() = runTest {
+        val repo = HistoryRepository(FakeSearchHistoryDao(), FakeBrowseHistoryDao(), clock = { 123L })
+
+        repo.recordBrowseRoute(RouteSummary(RouteId("1"), "1路"))
+        repo.recordSearchQuery("1路")
+
+        assertEquals(123L, repo.recentBrowsed().first().single().browsedAt)
+        assertNull(repo.recentSearches().first().single().browsedAt)
     }
 }

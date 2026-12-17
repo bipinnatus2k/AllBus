@@ -127,6 +127,8 @@ data class HistoryEntry(
     val refDirectionId: DirectionId? = null,
     /** 来源站点;null = 旧行(P1 之前写入),读取时解析到主站点(docs §10.1)。 */
     val site: SiteId? = null,
+    /** 浏览时间戳(搜索页「最近浏览」展示);搜索历史没有时间语义,为 null。 */
+    val browsedAt: Long? = null,
 )
 
 private fun SearchHistoryEntity.toEntry() = HistoryEntry(
@@ -145,6 +147,7 @@ private fun BrowseHistoryEntity.toEntry() = HistoryEntry(
     refStopId = refStopId?.let(::StopId),
     refDirectionId = refDirectionId?.let(::DirectionId),
     site = SiteId.of(backendId, cityId),
+    browsedAt = ts,
 )
 
 /** 收藏(线路/站点)。 */
@@ -208,6 +211,21 @@ class FavoriteRepository(private val dao: FavoriteDao, private val clock: () -> 
                 ),
             )
         }
+    }
+
+    /**
+     * 按条目删除收藏(关注详情页/列表的「取消关注」)。
+     * 键从条目自身的类型、引用与来源站点算出,与写入时走同一个 [favoriteKey] 公式。
+     */
+    suspend fun deleteFavorite(entry: FavoriteEntry) {
+        val key = favoriteKey(entry.type, entry.refId, entry.site)
+        dao.delete(stub(key, entry.type, entry.refId, entry.name))
+    }
+
+    /** 批量删除(关注详情页批量编辑);键的算法同上,空集合不触碰数据库。 */
+    suspend fun deleteFavorites(entries: Collection<FavoriteEntry>) {
+        if (entries.isEmpty()) return
+        dao.deleteByKeys(entries.map { favoriteKey(it.type, it.refId, it.site) })
     }
 
     /** 删除的最小实体:`@Delete` 只按主键匹配,其余列无意义。 */

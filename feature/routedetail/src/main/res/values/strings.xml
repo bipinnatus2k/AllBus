@@ -58,11 +58,16 @@
     <string name="route_refresh_updated">%1$s 更新</string>
     <string name="route_refreshing">更新中…</string>
 
-    <!-- 底部操作栏 -->
-    <string name="route_bar_alert">上车提醒</string>
+    <!-- 底部操作栏(D5 键位:时刻表 / 提醒 / 更多 / 换向;视图切换与钉选收入更多菜单) -->
+    <string name="route_bar_schedule">时刻表</string>
+    <string name="route_bar_alert">提醒</string>
+    <string name="route_bar_more">更多</string>
+    <string name="route_bar_direction">换向</string>
     <string name="route_bar_view_vertical">纵向视图</string>
     <string name="route_bar_view_horizontal">横向视图</string>
     <string name="route_bar_pin">快捷方式</string>
+    <string name="route_menu_pin">钉选小组件</string>
+    <string name="route_menu_alight">下车提醒</string>
     <string name="route_pin_missing">请先在桌面添加线路小组件</string>
     <string name="route_pin_done">已钉选到线路小组件</string>
     <string name="route_alert_saved">已设置上车提醒</string>

@@ -6,9 +6,24 @@
     <string name="notices_unsupported">This data source does not provide notices</string>
 
     <string name="notices_filter_all">All</string>
-    <string name="notices_filter_severe">Severe</string>
-    <string name="notices_filter_warning">Warning</string>
-    <string name="notices_filter_info">Info</string>
+    <string name="notices_filter_route">Route</string>
+    <string name="notices_filter_stop">Stop</string>
+    <string name="notices_unread_count">%1$d unread</string>
+
+    <string name="notices_menu_cd">Sort and actions</string>
+    <string name="notices_sort_newest">Newest first</string>
+    <string name="notices_sort_oldest">Oldest first</string>
+    <string name="notices_mark_all_read">Mark all as read</string>
+
+    <string name="notices_group_unread">Unread</string>
+    <string name="notices_group_read">Read</string>
+
+    <string name="notice_unread_badge">Unread</string>
+    <string name="notice_type_operational">Operational notice</string>
+    <string name="notice_type_upcoming">Upcoming</string>
+    <string name="notice_type_product_update">Product update</string>
+    <string name="notice_type_system_notice">System notice</string>
+    <string name="notices_effective_at">Effective %1$s</string>
 
     <string name="notice_tts_label">Announcement audio</string>
     <string name="notice_tts_expand">Expand announcement text</string>
@@ -22,4 +37,21 @@
 
     <string name="notice_cd_image">Notice image</string>
     <string name="notice_cd_link">Open notice link</string>
+
+    <string name="notice_read_badge">Read</string>
+
+    <string name="notice_detail_title">Notice details</string>
+    <string name="notice_detail_back">Back</string>
+    <string name="notice_detail_not_found">This notice does not exist or has expired</string>
+    <string name="notice_detail_label_cause">Cause</string>
+    <string name="notice_detail_label_effect">Effect</string>
+    <string name="notice_detail_label_period">Period</string>
+    <string name="notice_detail_label_effective">Effective</string>
+    <string name="notice_detail_immediate">Effective immediately</string>
+    <string name="notice_detail_period_range_separator">–</string>
+    <string name="notice_detail_stop_separator">, </string>
+    <string name="notice_detail_value_separator"> · </string>
+    <string name="notice_detail_open_original">View original</string>
+    <string name="notice_detail_tts_stop">Stop</string>
+    <string name="notice_detail_tts_unavailable">Speech is not available on this device</string>
 </resources>

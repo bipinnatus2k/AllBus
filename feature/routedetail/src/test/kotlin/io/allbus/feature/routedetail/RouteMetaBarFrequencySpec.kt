@@ -33,7 +33,6 @@ class RouteMetaBarFrequencySpec {
                     lastBus = LocalTime.of(22, 30),
                     fare = "2 元",
                     frequency = frequency,
-                    onToggleDirection = {},
                     onOpenSchedule = {},
                 )
             }

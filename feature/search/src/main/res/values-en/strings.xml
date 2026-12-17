@@ -1,10 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="search_title">Search</string>
-    <string name="search_hint">Search routes / stops</string>
-    <string name="search_history">Search history</string>
+    <string name="search_results_title">Search results</string>
+    <!-- N4/N6: placeholder drops "destination" (POI domain removed), routes/stops only -->
+    <string name="search_hint">Search routes, stops</string>
+    <string name="search_history">Recent searches</string>
+    <!-- Design "Clear" maps to clearing all search history -->
+    <string name="search_clear">Clear</string>
     <string name="search_delete_all">Delete all</string>
     <string name="search_done">Done</string>
     <string name="search_expand">Expand</string>
     <string name="search_collapse">Collapse</string>
+    <string name="search_quick_filter">Quick filters</string>
+    <string name="search_filter_all">All</string>
+    <string name="search_recent_browsed">Recently viewed</string>
+    <string name="search_browsed_today">Today %1$s</string>
+    <string name="search_browsed_yesterday">Yesterday %1$s</string>
+    <string name="search_result_count">%1$s results</string>
+    <!-- States "no results": re-search button re-runs the current query -->
+    <string name="search_empty_title">No matching results</string>
+    <string name="search_empty_message">Try different keywords, or check nearby stops</string>
+    <string name="search_again">Search again</string>
+    <!-- States "network error": full-page error (error != null && no results) -->
+    <string name="search_error_title">Network connection error</string>
+    <string name="search_error_message">Check your connection and try again</string>
+    <string name="search_reload">Reload</string>
+    <!-- Partial failure: some results loaded, one source failed -->
+    <string name="search_partial_failure">Some results failed to load</string>
+    <string name="search_retry">Retry</string>
 </resources>

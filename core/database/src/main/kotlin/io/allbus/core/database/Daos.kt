@@ -98,6 +98,10 @@ interface FavoriteDao {
 
     @Delete
     suspend fun delete(entry: FavoriteEntity)
+
+    /** 批量删除(关注详情页批量编辑);主键由仓库按 favoriteKey 生成。 */
+    @Query("DELETE FROM favorites WHERE key IN (:keys)")
+    suspend fun deleteByKeys(keys: List<String>)
 }
 
 @Dao
@@ -140,4 +144,42 @@ interface ArrivalCacheDao {
 
     @Query("DELETE FROM arrival_cache WHERE stopKey = :key")
     suspend fun deleteByKey(key: String)
+}
+
+@Dao
+interface AlightAlertDao {
+    /** 进行中的下车提醒(按创建时刻倒序;前台 Service 只轮询这一组)。 */
+    @Query("SELECT * FROM alight_alerts WHERE status = 'active' ORDER BY createdAt DESC")
+    fun active(): Flow<List<AlightAlertEntity>>
+
+    @Query("SELECT * FROM alight_alerts ORDER BY createdAt DESC")
+    fun all(): Flow<List<AlightAlertEntity>>
+
+    @Query("SELECT * FROM alight_alerts WHERE id = :id")
+    suspend fun byId(id: Long): AlightAlertEntity?
+
+    @Upsert
+    suspend fun upsert(alert: AlightAlertEntity): Long
+
+    @Delete
+    suspend fun delete(alert: AlightAlertEntity)
+}
+
+@Dao
+interface CommuteTaskDao {
+    /** 启用的通勤任务(调度对账与 Worker 取数用)。 */
+    @Query("SELECT * FROM commute_tasks WHERE enabled = 1 ORDER BY hour, minute")
+    fun enabledTasks(): Flow<List<CommuteTaskEntity>>
+
+    @Query("SELECT * FROM commute_tasks ORDER BY hour, minute")
+    fun all(): Flow<List<CommuteTaskEntity>>
+
+    @Query("SELECT * FROM commute_tasks WHERE id = :id")
+    suspend fun byId(id: Long): CommuteTaskEntity?
+
+    @Upsert
+    suspend fun upsert(task: CommuteTaskEntity): Long
+
+    @Delete
+    suspend fun delete(task: CommuteTaskEntity)
 }

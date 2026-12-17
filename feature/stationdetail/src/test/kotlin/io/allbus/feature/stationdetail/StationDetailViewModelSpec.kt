@@ -14,6 +14,7 @@ import io.allbus.core.data.TransitClient
 import io.allbus.core.database.testing.FakeFavoriteDao
 import io.allbus.core.model.Arrival
 import io.allbus.core.model.Capability
+import io.allbus.core.model.DirectionId
 import io.allbus.core.model.Eta
 import io.allbus.core.model.Notice
 import io.allbus.core.model.NoticeScope
@@ -292,6 +293,53 @@ class StationDetailViewModelSpec {
             vm.state.test {
                 val loaded = awaitUntil { it.arrivals is Realtime.Ready }
                 assertTrue(loaded.scopedNotices.isEmpty())
+                cancelAndIgnoreRemainingEvents()
+            }
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun `换向在到站方向间循环并更新选中方向`() = runTest(dispatcher) {
+        val fake = FakeBackend(
+            fakeManifest(capabilities = setOf(Capability.STOP_ARRIVALS))
+                .copy(pollHintSeconds = mapOf(Capability.STOP_ARRIVALS to 60)),
+        )
+        fake.arrivalsHandler = { stopId, _, _ ->
+            TransitOutcome.Ok(
+                StopArrivals(
+                    stop = StopSummary(stopId, "中心站"),
+                    routes = listOf(
+                        RouteArrivals(
+                            route = RouteSummary(RouteId("1"), "1路"),
+                            directionId = DirectionId("0"),
+                            arrivals = listOf(Arrival(eta = Eta.In(4))),
+                        ),
+                        RouteArrivals(
+                            route = RouteSummary(RouteId("1"), "1路"),
+                            directionId = DirectionId("1"),
+                            arrivals = listOf(Arrival(eta = Eta.In(9))),
+                        ),
+                    ),
+                ),
+            )
+        }
+        val vm = StationDetailViewModel(
+            transit = client(fake),
+            favorites = FavoriteRepository(FakeFavoriteDao()),
+            stopId = StopId("s1"),
+            routeId = RouteId("1"),
+        )
+        try {
+            vm.state.test {
+                awaitUntil { it.arrivals is Realtime.Ready }
+                vm.switchDirection()
+                awaitUntil { it.selectedDirectionId == DirectionId("0") }
+                vm.switchDirection()
+                awaitUntil { it.selectedDirectionId == DirectionId("1") }
+                vm.switchDirection()
+                awaitUntil { it.selectedDirectionId == DirectionId("0") }
                 cancelAndIgnoreRemainingEvents()
             }
         } finally {

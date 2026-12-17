@@ -68,9 +68,9 @@ private val fetchedAtFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern(
 
 /**
  * 线路详情屏(smartbus-beijing 实时跟踪页布局还原):
- * 顶栏(返回/线路名/收藏) + RouteMetaBar(起终点/换向/首末票价/时刻表入口)
- * + 选中站 FocusCard + 横向线路图↔纵向站点时间轴 + 刷新 FAB + 底部三键栏
- * (上车提醒弹层 / 视图切换 / 钉选小组件) + 发车时刻表弹层。
+ * 顶栏(返回/居中线路名/收藏) + RouteMetaBar(信息卡) + 选中站 FocusCard
+ * + 横向线路图↔纵向站点时间轴 + 刷新 FAB + 底部四键栏
+ * (时刻表 / 提醒 / 更多[视图切换、钉选小组件] / 换向) + 发车时刻表弹层。
  */
 @Composable
 fun RouteDetailScreen(
@@ -80,6 +80,7 @@ fun RouteDetailScreen(
     viewModel: RouteDetailViewModel,
     modifier: Modifier = Modifier,
     onNavigateUp: () -> Unit = {},
+    onNavigateToAlight: (RouteId, DirectionId, StopId, SiteId?) -> Unit = { _, _, _, _ -> },
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val arrivals by viewModel.arrivalsForSelected.collectAsStateWithLifecycle()
@@ -133,6 +134,7 @@ fun RouteDetailScreen(
                     onStopClick = onNavigateStop,
                     onPinToWidget = onPinToWidget,
                     onSaveAlertRule = onSaveAlertRule,
+                    onNavigateToAlight = onNavigateToAlight,
                     site = viewModel.site,
                 )
 
@@ -155,6 +157,7 @@ private fun RouteDetailContent(
     onStopClick: (StopId, RouteId) -> Unit,
     onPinToWidget: suspend (StopSummary, String?) -> Boolean,
     onSaveAlertRule: suspend (StopId, RouteId, Int, SiteId?) -> Unit,
+    onNavigateToAlight: (RouteId, DirectionId, StopId, SiteId?) -> Unit,
     modifier: Modifier = Modifier,
     site: SiteId? = null,
 ) {
@@ -191,6 +194,9 @@ private fun RouteDetailContent(
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
+            val switchDirection: () -> Unit = {
+                detail.directions.firstOrNull { it.id != dir }?.let { onDirectionSelect(it.id) }
+            }
             RouteMetaBar(
                 startName = direction.stops.first().name,
                 endName = direction.headsign ?: direction.stops.last().name,
@@ -199,10 +205,8 @@ private fun RouteDetailContent(
                 fare = direction.fare,
                 fareInfo = if (showFareInfo) direction.fareInfo else null,
                 frequency = if (showFrequency) direction.frequency else null,
-                onToggleDirection = {
-                    detail.directions.firstOrNull { it.id != dir }?.let { onDirectionSelect(it.id) }
-                },
                 onOpenSchedule = { showSchedule = true },
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
             // 场景化运营提醒:只显示命中当前线路/方向的 scope 公告;无匹配时整块隐藏。
             RouteScopedNotices(state.scopedNotices)
@@ -237,8 +241,9 @@ private fun RouteDetailContent(
             )
             RouteDetailBottomBar(
                 isVerticalView = verticalView,
-                onToggleView = { verticalView = !verticalView },
+                onOpenSchedule = { showSchedule = true },
                 onOpenAlert = { showAlert = true },
+                onToggleView = { verticalView = !verticalView },
                 onPinWidget = {
                     scope.launch {
                         val target = selectedStop ?: direction.stops.first()
@@ -247,6 +252,18 @@ private fun RouteDetailContent(
                         toastState.show(if (pinned) pinDoneText else pinMissingText)
                     }
                 },
+                onSwitchDirection = switchDirection,
+                extraMoreItems = listOf(
+                    // 工单 13:溢出菜单追加「下车提醒」,带入当前线路/方向/选中站/站点归属
+                    RouteDetailMoreItem(
+                        label = stringResource(R.string.route_menu_alight),
+                        iconName = "notifications",
+                        onClick = {
+                            val target = selectedStop ?: direction.stops.first()
+                            onNavigateToAlight(detail.route.id, direction.id, target.stopId, site)
+                        },
+                    ),
+                ),
             )
         }
         // 刷新 FAB(仿 web 版 RefreshButton):悬于底栏上方右下角

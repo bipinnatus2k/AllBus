@@ -67,6 +67,8 @@ data class RouteRowStatic(
     val hasClock: Boolean = false,
     val routeStatus: String? = null,
     val showClockButton: Boolean = true,
+    /** 底行小字(如附近详情「在 xxx 站上车」);null 不渲染。 */
+    val footerText: String? = null,
 )
 
 /**
@@ -104,8 +106,18 @@ fun RouteListItem(
         }
     },
     supportingContent = {
-        static.headsign?.let {
-            Text(stringResource(R.string.home_row_to, it), style = MochiTheme.textStyles.labelMedium)
+        Column {
+            static.headsign?.let {
+                Text(stringResource(R.string.home_row_to, it), style = MochiTheme.textStyles.labelMedium)
+            }
+            static.footerText?.takeIf { it.isNotBlank() }?.let {
+                Text(
+                    text = it,
+                    style = MochiTheme.textStyles.labelSmall,
+                    color = MochiTheme.colorScheme.primary,
+                    modifier = Modifier.testTag("home/nearby-boarding-footer"),
+                )
+            }
         }
     },
     trailingContent = {
@@ -260,6 +272,10 @@ fun StopCard(
  * 附近站点卡(主页预览与附近详情共用同一渲染,过渡首帧内容一致):
  * 标题行 → 站点详情;卡内每条线路一行 [RouteListItem](per-route 实时槽)。
  * loading → 卡内骨架;空 routes → 「暂无实时」;主页传 [onNavigateRoute]/[onClickClock] 为 null(无提醒按钮)。
+ *
+ * [showBoardingFooter](默认 false,仅附近详情传 true):卡内线路行底行显
+ * 「在 xxx 站上车」(H4:原底行与卡头重复,去掉「旁边的」字样;资源
+ * `home_nearby_boarding_stop`);主页预览不传,不显示底行。
  */
 @Composable
 fun NearbyStopCard(
@@ -270,6 +286,7 @@ fun NearbyStopCard(
     showClockButton: Boolean,
     modifier: Modifier = Modifier,
     badges: List<StopBadgeSpec> = emptyList(),
+    showBoardingFooter: Boolean = false,
     onOpenStop: () -> Unit = {},
     onNavigateRoute: ((RouteId, String) -> Unit)? = null,
     onClickClock: ((StopArrivalRow) -> Unit)? = null,
@@ -296,6 +313,11 @@ fun NearbyStopCard(
                     stopName = stopName,
                     hasClock = route.hasClock,
                     showClockButton = showClockButton,
+                    footerText = if (showBoardingFooter) {
+                        stringResource(R.string.home_nearby_boarding_stop, stopName)
+                    } else {
+                        null
+                    },
                 ),
                 onClick = onNavigateRoute?.let { navigate -> { navigate(route.routeId, route.routeName) } },
                 onClickSetClock = { onClickClock?.invoke(route) },
@@ -417,6 +439,7 @@ private fun NearbyStopCardPreview() {
                         StopArrivalRow(routeId = RouteId("2"), routeName = "2路", arrivals = emptyList(), hasClock = true),
                     ),
                     showClockButton = true,
+                    showBoardingFooter = true,
                     onOpenStop = {},
                     onNavigateRoute = { _, _ -> },
                     onClickClock = {},

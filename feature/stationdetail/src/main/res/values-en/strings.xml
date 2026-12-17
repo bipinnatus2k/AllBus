@@ -3,9 +3,15 @@
     <string name="station_title">Stop detail</string>
     <string name="station_favorite">Favorite stop</string>
     <string name="station_unfavorite">Remove stop from favorites</string>
-        <string name="station_pin_widget">Pin to widget</string>
+    <string name="station_pin_widget">Pin to widget</string>
     <string name="station_pinned">Pinned to widget</string>
     <string name="station_no_widget">Add the widget to your home screen first</string>
+
+    <!-- Bottom bar (D5 keys: reverse / reminder / more) -->
+    <string name="station_bar_direction">Reverse</string>
+    <string name="station_bar_alert">Reminder</string>
+    <string name="station_bar_more">More</string>
+    <string name="station_alert_saved">Arrival alert set</string>
 
     <string name="station_section_platforms">Platforms</string>
     <string name="station_section_entrances">Entrances</string>

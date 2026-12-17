@@ -35,17 +35,26 @@ import io.allbus.core.component.tabbar.AllBusDockBar
 import io.allbus.core.component.tabbar.AllBusDockDefaults
 import io.allbus.core.data.SiteId
 import io.allbus.core.designsystem.theme.AllBusLightField
+import io.allbus.core.model.BackgroundMode
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.StopId
 import io.allbus.feature.about.AboutScreen
+import io.allbus.feature.alert.AlightAlertArgs
+import io.allbus.feature.alert.AlightAlertScreen
+import io.allbus.feature.alert.CommuteTaskEditScreen
+import io.allbus.feature.alert.CommuteTasksScreen
 import io.allbus.feature.home.FavoriteDetailScreen
 import io.allbus.feature.home.HistoryDetailScreen
-import io.allbus.feature.home.HomePanel
 import io.allbus.feature.home.HomeScreen
 import io.allbus.feature.home.NearbyStopDetailScreen
+import io.allbus.feature.home.WeatherScreen
+import io.allbus.feature.notices.NoticeDetailScreen
 import io.allbus.feature.notices.NoticesScreen
 import io.allbus.feature.routedetail.RouteDetailScreen
 import io.allbus.feature.search.SearchScreen
+import io.allbus.feature.settings.AppearanceSettingsScreen
+import io.allbus.feature.settings.NotificationSettingsScreen
+import io.allbus.feature.settings.ProfileScreen
 import io.allbus.feature.settings.SettingsScreen
 import io.allbus.feature.stationdetail.StationDetailScreen
 import io.allbus.widget.glance.details.WidgetPinner
@@ -54,6 +63,7 @@ import kotlinx.collections.immutable.toImmutableList
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 import org.koin.core.parameter.parametersOf
+import ui.feice.mochi.basic.MochiBarIconButton
 import ui.feice.mochi.basic.MochiTabItem
 import ui.feice.mochi.basic.rememberMochiTabBarScrollBehavior
 import ui.feice.mochi.effect.glass.LocalMochiBackdrop
@@ -65,8 +75,8 @@ import ui.feice.mochi.navigation.MochiNavHost
 import ui.feice.mochi.navigation.MochiNavigator
 import ui.feice.mochi.navigation.rememberMochiNavigator
 
-/** dock 项键名与顺序(首页/公告/设置/搜索;全部作为普通 Tab,§四 #1)。 */
-private val DockTabKeys = listOf("home", "notification", "setting", "search")
+/** dock 项键名与顺序(首页/公告/我的/搜索;全部作为普通 Tab,§四 #1)。 */
+private val DockTabKeys = listOf("home", "notification", "profile", "search")
 
 /** MochiNavigator 的根路由:4 个 Tab 由根页内部承载,详情页压在它上面。 */
 private val RootRoute = AppRoute.Main.encode()
@@ -77,18 +87,23 @@ private val RootRoute = AppRoute.Main.encode()
  *
  * - 路由:见 [AppRoute] 的 JSON 序列化编解码;MochiNavigator 负责返回栈/预测性返回/转场。
  * - 每个路由值一份 ViewModelStore:被盖住/滑出屏幕的页保留 VM(等同 NavBackStackEntry 作用域),
- *   路由离开返回栈时清空;RouteDetail/StationDetail 的路由参数经 Koin `parametersOf` 注入构造器。
+ *   路由离开返回栈时清空;RouteDetail/StationDetail/NoticeDetail 的路由参数经 Koin `parametersOf` 注入构造器。
  * - Tab 切换不压栈:根页内用 SaveableStateHolder 保存各 Tab 状态,切回时恢复(替代原
  *   androidx Navigation 的 `saveState/restoreState`);返回键在非首页 Tab 上先回首页。
  * - 液态玻璃布线(docs/liquid-glass-migration.md §3.2):根级 AllBusGlassBackdrop 提供 backdrop,
  *   光场画在来源层最底部,NavHost 外层包 mochiBackdropSource;dock 是来源层之外的兄弟。
- * - 深链 `allbus://station?stopId=…&routeId=…` 由 MainActivity 传入 [deepLink],消费后回调清空。
+ * - 深链 `allbus://station?stopId=…&routeId=…` / `allbus://commute?taskId=…` /
+ *   `allbus://alight?alertId=…`(工单 13)由 MainActivity 传入 [deepLink],消费后回调清空。
+ * - 外观设置(v3 工单 03):[backgroundMode]/[ambienceStrength] 透传给根级 [AllBusLightField],
+ *   默认值与旧行为一致(AUTO + 50)。
  */
 @Composable
 fun AllBusNavHost(
     modifier: Modifier = Modifier,
     deepLink: Uri? = null,
     onConsumeDeepLink: () -> Unit = {},
+    backgroundMode: BackgroundMode = BackgroundMode.AUTO,
+    ambienceStrength: Int = 50,
 ) {
     val navigator = rememberMochiNavigator(root = RootRoute)
     val context = LocalContext.current
@@ -129,6 +144,22 @@ fun AllBusNavHost(
     val currentOnConsumeDeepLink by rememberUpdatedState(onConsumeDeepLink)
     LaunchedEffect(deepLink) {
         val uri = deepLink ?: return@LaunchedEffect
+        if (uri.scheme == "allbus" && uri.host == "commute") {
+            // 工单 14:通勤推送通知深链 allbus://commute?taskId=<id>;无 taskId 落列表页
+            val taskId = uri.getQueryParameter("taskId")?.toLongOrNull()
+            navigator.pushOnce(
+                if (taskId != null) {
+                    AppRoute.CommuteTaskEdit(taskId = taskId)
+                } else {
+                    AppRoute.CommuteTasks
+                },
+            )
+        }
+        if (uri.scheme == "allbus" && uri.host == "alight") {
+            // 工单 13:下车提醒通知深链 allbus://alight?alertId=<id>;无 alertId 落默认解析页
+            val alertId = uri.getQueryParameter("alertId")?.toLongOrNull()
+            navigator.pushOnce(AppRoute.AlightAlert(alertId = alertId))
+        }
         if (uri.scheme == "allbus" && uri.host == "station") {
             // 兼容两种写法:path 段(allbus://station/{stopId})与 query(stopId=…)
             val stopId = uri.getQueryParameter("stopId") ?: uri.pathSegments.firstOrNull()
@@ -154,6 +185,8 @@ fun AllBusNavHost(
         selectedIndex = selectedIndex,
         onSelectTab = onSelectTab,
         dockItems = dockItems,
+        backgroundMode = backgroundMode,
+        ambienceStrength = ambienceStrength,
     ) { raw ->
         AppNavContent(
             route = AppRoute.decode(raw) ?: AppRoute.Main,
@@ -181,6 +214,8 @@ private fun ScreenChrome(
     onSelectTab: (String) -> Unit,
     dockItems: ImmutableList<MochiTabItem>,
     modifier: Modifier = Modifier,
+    backgroundMode: BackgroundMode = BackgroundMode.AUTO,
+    ambienceStrength: Int = 50,
     content: @Composable (route: String) -> Unit,
 ) {
     Box(modifier = modifier) {
@@ -201,7 +236,10 @@ private fun ScreenChrome(
         CompositionLocalProvider(LocalMochiBottomBarInset provides if (showDock) dockInset else 0.dp) {
             // 玻璃取样来源层:光场在最底部(玻璃才有可折射的背景)+ MochiNavHost;backdrop 为 null 时是 no-op
             Box(modifier = Modifier.mochiBackdropSource(backdrop)) {
-                AllBusLightField()
+                AllBusLightField(
+                    backgroundMode = backgroundMode,
+                    ambienceStrength = ambienceStrength,
+                )
                 MochiNavHost(
                     navigator = navigator,
                     modifier = remember(tabScrollBehavior) {
@@ -228,6 +266,7 @@ private fun ScreenChrome(
 
 /** 路由内容:按 [AppRoute] 分派;ViewModelStore 按路由值取,同路由重复压栈共享一份。 */
 @Composable
+@Suppress("LongMethod") // 路由分派:每新增一屏 +数行,拆分只增加跳转成本(与 SettingsScreen 同口径)
 private fun AppNavContent(
     route: AppRoute,
     selectedTabKey: String,
@@ -246,7 +285,6 @@ private fun AppNavContent(
                 onSelectTab = onSelectTab,
                 navigator = navigator,
                 pushRoute = pushRoute,
-                saveAlertRule = saveAlertRule,
             )
 
             is AppRoute.RouteDetail -> RouteDetailScreen(
@@ -265,6 +303,17 @@ private fun AppNavContent(
                 },
                 onSaveAlertRule = saveAlertRule,
                 onNavigateUp = onNavigateUp,
+                onNavigateToAlight = { routeId, directionId, stopId, site ->
+                    pushRoute(
+                        AppRoute.AlightAlert(
+                            routeId = routeId.raw,
+                            directionId = directionId.raw,
+                            boardingStopId = stopId.raw,
+                            backendId = site?.backendId?.raw,
+                            cityId = site?.cityId,
+                        ),
+                    )
+                },
                 viewModel = koinViewModel { parametersOf(route.routeId, route.backendId, route.cityId) },
             )
 
@@ -275,6 +324,7 @@ private fun AppNavContent(
                 onPinToWidget = { stop, routeId ->
                     WidgetPinner.pin(context, stop, routeId, SiteId.of(route.backendId, route.cityId))
                 },
+                onSaveAlertRule = saveAlertRule,
                 onNavigateUp = onNavigateUp,
                 onNavigateRoute = { routeId ->
                     pushRoute(
@@ -294,6 +344,8 @@ private fun AppNavContent(
                 onSaveAlertRule = saveAlertRule,
                 onNavigateUp = onNavigateUp,
                 viewModel = koinViewModel(),
+                // 空态「去搜索」:回根页并切搜索 Tab(onSelectTab 本身会 popTo 根)
+                onGoSearch = { onSelectTab("search") },
             )
 
             AppRoute.HistoryDetail -> HistoryDetailScreen(
@@ -304,7 +356,7 @@ private fun AppNavContent(
                 viewModel = koinViewModel(),
             )
 
-            AppRoute.NearbyDetail -> NearbyStopDetailScreen(
+            is AppRoute.NearbyDetail -> NearbyStopDetailScreen(
                 onNavigateRoute = openRoute(pushRoute),
                 onNavigateStop = openStop(pushRoute),
                 onSaveAlertRule = saveAlertRule,
@@ -312,8 +364,85 @@ private fun AppNavContent(
                 viewModel = koinViewModel(),
             )
 
+            is AppRoute.NoticeDetail -> NoticeDetailScreen(
+                viewModel = koinViewModel { parametersOf(route.noticeId) },
+                onNavigateUp = onNavigateUp,
+            )
+
             AppRoute.About -> AboutScreen(onNavigateUp = onNavigateUp)
+
+            AppRoute.Weather -> WeatherScreen(onNavigateUp = onNavigateUp)
+
+            // 设置域路由(工单 04/13/14):拆到独立函数,避免本分派函数过长。
+            else -> SettingsRouteContent(
+                route = route,
+                pushRoute = pushRoute,
+                onNavigateUp = onNavigateUp,
+            )
         }
+    }
+}
+
+/** 设置域路由:设置主页、外观设置、通知设置、下车提醒、通勤任务。 */
+@Composable
+private fun SettingsRouteContent(
+    route: AppRoute,
+    pushRoute: (AppRoute) -> Unit,
+    onNavigateUp: () -> Unit,
+) {
+    when (route) {
+        AppRoute.Settings -> SettingsScreen(
+            viewModel = koinViewModel(),
+            onNavigateToAbout = { pushRoute(AppRoute.About) },
+            onNavigateToAppearance = { pushRoute(AppRoute.AppearanceSettings) },
+            onNavigateToNotification = { pushRoute(AppRoute.NotificationSettings) },
+            onNavigateToAlightAlert = { pushRoute(AppRoute.AlightAlert()) },
+            onNavigateToCommuteTasks = { pushRoute(AppRoute.CommuteTasks) },
+            onNavigateUp = onNavigateUp,
+        )
+
+        AppRoute.AppearanceSettings -> AppearanceSettingsScreen(
+            viewModel = koinViewModel(),
+            onNavigateUp = onNavigateUp,
+        )
+
+        AppRoute.NotificationSettings -> NotificationSettingsScreen(
+            viewModel = koinViewModel(),
+            onNavigateUp = onNavigateUp,
+        )
+
+        // 工单 13:下车提醒页真屏(创建上下文 / 已有提醒 / 设置页默认解析)
+        is AppRoute.AlightAlert -> AlightAlertScreen(
+            viewModel = koinViewModel {
+                parametersOf(
+                    AlightAlertArgs(
+                        alertId = route.alertId,
+                        routeId = route.routeId,
+                        directionId = route.directionId,
+                        vehicleId = route.vehicleId,
+                        boardingStopId = route.boardingStopId,
+                        backendId = route.backendId,
+                        cityId = route.cityId,
+                    ),
+                )
+            },
+            onNavigateUp = onNavigateUp,
+        )
+
+        // 工单 14:定时通勤推送列表页 / 编辑页真屏
+        AppRoute.CommuteTasks -> CommuteTasksScreen(
+            viewModel = koinViewModel(),
+            onNavigateUp = onNavigateUp,
+            onOpenTask = { taskId -> pushRoute(AppRoute.CommuteTaskEdit(taskId = taskId)) },
+            onCreateTask = { pushRoute(AppRoute.CommuteTaskEdit()) },
+        )
+
+        is AppRoute.CommuteTaskEdit -> CommuteTaskEditScreen(
+            viewModel = koinViewModel { parametersOf(route.taskId) },
+            onNavigateUp = onNavigateUp,
+        )
+
+        else -> Unit
     }
 }
 
@@ -352,7 +481,6 @@ private fun MainTabs(
     onSelectTab: (String) -> Unit,
     navigator: MochiNavigator,
     pushRoute: (AppRoute) -> Unit,
-    saveAlertRule: suspend (StopId, RouteId, Int, SiteId?) -> Unit,
 ) {
     val tabStateHolder = rememberSaveableStateHolder()
     BackHandler(enabled = !navigator.canPop && selectedTabKey != DockTabKeys.first()) {
@@ -360,10 +488,17 @@ private fun MainTabs(
     }
     tabStateHolder.SaveableStateProvider(selectedTabKey) {
         when (selectedTabKey) {
-            "notification" -> NoticesScreen(viewModel = koinViewModel())
-            "setting" -> SettingsScreen(
+            "notification" -> NoticesScreen(
                 viewModel = koinViewModel(),
-                onNavigateToAbout = { pushRoute(AppRoute.About) },
+                // 点击公告卡先 markRead（09 已在 NoticesScreen 内做），再压栈公告详情
+                onOpenNotice = { notice -> pushRoute(AppRoute.NoticeDetail(notice.id)) },
+            )
+            "profile" -> ProfileScreen(
+                viewModel = koinViewModel(),
+                onNavigateToFavorites = { pushRoute(AppRoute.FavoriteDetail) },
+                onNavigateToNotificationSettings = { pushRoute(AppRoute.NotificationSettings) },
+                onNavigateToHistory = { pushRoute(AppRoute.HistoryDetail) },
+                onNavigateToSettings = { pushRoute(AppRoute.Settings) },
             )
 
             "search" -> SearchScreen(
@@ -403,16 +538,12 @@ private fun MainTabs(
                         ),
                     )
                 },
-                onOpenPanel = { panel ->
-                    pushRoute(
-                        when (panel) {
-                            HomePanel.NEARBY -> AppRoute.NearbyDetail
-                            HomePanel.FAVORITES -> AppRoute.FavoriteDetail
-                            HomePanel.HISTORY -> AppRoute.HistoryDetail
-                        },
-                    )
-                },
-                onSaveAlertRule = saveAlertRule,
+                // 工单 06:出行面板「详情」进关注详情,附近面板「详情」进附近详情,天气卡进全屏天气页
+                onOpenFavorites = { pushRoute(AppRoute.FavoriteDetail) },
+                onOpenNearbyDetail = { pushRoute(AppRoute.NearbyDetail) },
+                onOpenWeather = { pushRoute(AppRoute.Weather) },
+                // 空态「去搜索线路」切到搜索 Tab(与底部 dock 相同的 Tab 切换语义)
+                onGoSearch = { onSelectTab("search") },
                 viewModel = koinViewModel(),
             )
         }
@@ -424,9 +555,9 @@ private fun MainTabs(
 private fun rememberDockItems(): ImmutableList<MochiTabItem> {
     val homeLabel = stringResource(R.string.nav_home)
     val noticesLabel = stringResource(R.string.nav_notices)
-    val settingsLabel = stringResource(R.string.nav_settings)
+    val profileLabel = stringResource(R.string.nav_profile)
     val searchLabel = stringResource(R.string.nav_search)
-    return remember(homeLabel, noticesLabel, settingsLabel, searchLabel) {
+    return remember(homeLabel, noticesLabel, profileLabel, searchLabel) {
         listOf(
             MochiTabItem(
                 label = homeLabel,
@@ -441,9 +572,9 @@ private fun rememberDockItems(): ImmutableList<MochiTabItem> {
                 },
             ),
             MochiTabItem(
-                label = settingsLabel,
-                icon = { tint -> MochiIonicon(name = "settings", tint = tint) },
-                selectedIcon = { tint -> MochiIonicon(name = "settings", style = MochiIconStyle.Filled, tint = tint) },
+                label = profileLabel,
+                icon = { tint -> MochiIonicon(name = "person", tint = tint) },
+                selectedIcon = { tint -> MochiIonicon(name = "person", style = MochiIconStyle.Filled, tint = tint) },
             ),
             MochiTabItem(
                 label = searchLabel,

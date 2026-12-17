@@ -11,6 +11,7 @@ import io.allbus.core.data.stopFavoriteKey
 import io.allbus.core.data.toResolution
 import io.allbus.core.designsystem.semantic.scopedNotices
 import io.allbus.core.model.Capability
+import io.allbus.core.model.DirectionId
 import io.allbus.core.model.Notice
 import io.allbus.core.model.Realtime
 import io.allbus.core.model.RouteId
@@ -35,6 +36,8 @@ data class StationDetailUiState(
     val scopedNotices: List<Notice> = emptyList(),
     /** 本屏后端已声明能力(§19:到站增强区块只在声明后展示)。 */
     val caps: Set<Capability> = emptySet(),
+    /** 本地按方向切换显示的当前方向;null = 未切换(显示全部到站)。 */
+    val selectedDirectionId: DirectionId? = null,
 )
 
 /**
@@ -48,12 +51,14 @@ class StationDetailViewModel(
     private val favorites: FavoriteRepository,
     val stopId: StopId,
     routeId: RouteId?,
-    private val site: SiteId? = null,
+    val site: SiteId? = null,
 ) : ViewModel() {
 
     /** 收藏线路参照(可为 null);界面/WidgetPinner 使用的原始字符串。 */
     val routeId: String? = routeId?.raw
-    private val routeIdValue: RouteId? = routeId
+
+    /** 进入时携带的线路上下文(方向换向/提醒目标解析用)。 */
+    val routeIdRef: RouteId? = routeId
 
     /** 收藏状态流(工单 14:不再一次性读;toggle 后自动更新)。 */
     private val favorite = favorites.isFavoriteFlow(stopFavoriteKey(stopId, site))
@@ -66,6 +71,9 @@ class StationDetailViewModel(
 
     /** 增强区块门控基线(§19):已声明能力集,初始空 = 全部隐藏;init 与每次 refresh 重读。 */
     private val caps = MutableStateFlow<Set<Capability>>(emptySet())
+
+    /** 本地换向选中的方向;null = 未切换,按原列表显示全部方向。 */
+    private val selectedDirection = MutableStateFlow<DirectionId?>(null)
 
     init {
         viewModelScope.launch {
@@ -93,8 +101,8 @@ class StationDetailViewModel(
     // 「N 秒前更新」由 UpdatedCaption 叶子自己 tick。
     val state: StateFlow<StationDetailUiState> = combine(
         // 带 site 时走显式引用(直达该后端/城市);否则主站点
-        site?.let { transit.observeStopArrivals(StopRef(it, stopId), routeId = routeIdValue) }
-            ?: transit.observeStopArrivals(stopId, routeId = routeIdValue),
+        site?.let { transit.observeStopArrivals(StopRef(it, stopId), routeId = routeIdRef) }
+            ?: transit.observeStopArrivals(stopId, routeId = routeIdRef),
         favorite,
         stationInfo,
         notices,
@@ -106,12 +114,13 @@ class StationDetailViewModel(
             station = station,
             scopedNotices = scopedNotices(
                 allNotices,
-                routeId = routeIdValue,
+                routeId = routeIdRef,
                 stopId = stopId,
             ),
             caps = declared,
         )
     }
+        .combine(selectedDirection) { s, dir -> s.copy(selectedDirectionId = dir) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), StationDetailUiState())
 
     /**
@@ -124,10 +133,21 @@ class StationDetailViewModel(
     fun refresh() {
         viewModelScope.launch {
             // 工单 03:调用方不再拼 PollKey,站点解算在数据层
-            transit.refreshStopArrivals(site.toResolution(), stopId, routeIdValue)
+            transit.refreshStopArrivals(site.toResolution(), stopId, routeIdRef)
             // GTFS 派生能力在摄入 Ready 后才并入 manifest,下拉刷新顺带重读(首启窗口补齐增强区块)
             caps.value = transit.capabilities(site)
         }
+    }
+
+    /**
+     * 底栏「换向」:在可切换方向间本地循环切换显示(方向来自到站数据 RouteArrivals.directionId;
+     * 仅一个方向或无方向时不变,按钮禁用)。
+     */
+    fun switchDirection() {
+        val data = (state.value.arrivals as? Realtime.Ready)?.data ?: return
+        val available = stationDirectionIds(data.routes, routeIdRef)
+        val next = nextStationDirection(selectedDirection.value, available) ?: return
+        selectedDirection.value = next
     }
 
     fun toggleFavorite() {

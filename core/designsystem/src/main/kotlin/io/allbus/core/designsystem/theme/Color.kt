@@ -30,6 +30,100 @@ val Red40 = Color(0xFFBA1B1B)
 val Red80 = Color(0xFFFFB4A9)
 val Red90 = Color(0xFFFFDAD4)
 
+// ===== 五套主题品牌色(v3 工单 03:外观设置「主题色」) =====
+// 蓝 = 上面现有 Blue / DarkBlue / Yellow 系列(默认主题色,保证旧调用方画面不变);
+// 绿/橙/紫/粉各给一组浅/深完整槽位,与现有品牌色槽位一致:每个家族 10/20/30/40/80/90 六档,
+// 浅色用 40(主)/90(容器)/10(容器前景),深色用 80(主)/20(主前景)/30(容器)/90(容器前景),
+// 浅色 onPrimary/onSecondary/onTertiary 取白,深色取对应 tone20。
+
+// 绿:主色 Green、辅色深绿、第三色黄绿
+val Green10 = Color(0xFF002106)
+val Green20 = Color(0xFF00390D)
+val Green30 = Color(0xFF005314)
+val Green40 = Color(0xFF006E1C)
+val Green80 = Color(0xFF78DC77)
+val Green90 = Color(0xFF94F990)
+
+val DarkGreen10 = Color(0xFF00201A)
+val DarkGreen20 = Color(0xFF00382F)
+val DarkGreen30 = Color(0xFF005145)
+val DarkGreen40 = Color(0xFF006B5D)
+val DarkGreen80 = Color(0xFF6FD9C2)
+val DarkGreen90 = Color(0xFF8DF5DD)
+
+val Lime10 = Color(0xFF1B2600)
+val Lime20 = Color(0xFF2E4000)
+val Lime30 = Color(0xFF435B00)
+val Lime40 = Color(0xFF597600)
+val Lime80 = Color(0xFFBFE36E)
+val Lime90 = Color(0xFFDAFA8E)
+
+// 橙:主色 BrandOrange(与线路图路况专用 Orange40/Orange80 区分)、辅色深橙、第三色琥珀
+val BrandOrange10 = Color(0xFF2E0F00)
+val BrandOrange20 = Color(0xFF4F1D00)
+val BrandOrange30 = Color(0xFF7A2E00)
+val BrandOrange40 = Color(0xFFB24A00)
+val BrandOrange80 = Color(0xFFFFB68F)
+val BrandOrange90 = Color(0xFFFFDCC8)
+
+val DarkOrange10 = Color(0xFF3D0A00)
+val DarkOrange20 = Color(0xFF641500)
+val DarkOrange30 = Color(0xFF8F2300)
+val DarkOrange40 = Color(0xFFBE3500)
+val DarkOrange80 = Color(0xFFFFB4A0)
+val DarkOrange90 = Color(0xFFFFDACF)
+
+val Amber10 = Color(0xFF291800)
+val Amber20 = Color(0xFF452800)
+val Amber30 = Color(0xFF653C00)
+val Amber40 = Color(0xFF875400)
+val Amber80 = Color(0xFFF9BC4F)
+val Amber90 = Color(0xFFFFDEA6)
+
+// 紫:主色 Purple、辅色梅紫、第三色青
+val Purple10 = Color(0xFF21005D)
+val Purple20 = Color(0xFF381E72)
+val Purple30 = Color(0xFF4F378B)
+val Purple40 = Color(0xFF6750A4)
+val Purple80 = Color(0xFFD0BCFF)
+val Purple90 = Color(0xFFEADDFF)
+
+val DarkPurple10 = Color(0xFF320043)
+val DarkPurple20 = Color(0xFF50006B)
+val DarkPurple30 = Color(0xFF6C2C8C)
+val DarkPurple40 = Color(0xFF8647A8)
+val DarkPurple80 = Color(0xFFE4B5F7)
+val DarkPurple90 = Color(0xFFF6D9FF)
+
+val Teal10 = Color(0xFF002020)
+val Teal20 = Color(0xFF003737)
+val Teal30 = Color(0xFF005050)
+val Teal40 = Color(0xFF006B6B)
+val Teal80 = Color(0xFF6FD8D8)
+val Teal90 = Color(0xFF8CF5F5)
+
+// 粉:主色 Pink、辅色莓粉、第三色珊瑚
+val Pink10 = Color(0xFF40001E)
+val Pink20 = Color(0xFF640032)
+val Pink30 = Color(0xFF8C0048)
+val Pink40 = Color(0xFFB50060)
+val Pink80 = Color(0xFFFFB1CC)
+val Pink90 = Color(0xFFFFD9E5)
+
+val DarkPink10 = Color(0xFF33002B)
+val DarkPink20 = Color(0xFF530043)
+val DarkPink30 = Color(0xFF75005F)
+val DarkPink40 = Color(0xFF99007D)
+val DarkPink80 = Color(0xFFFFADEC)
+val DarkPink90 = Color(0xFFFFD8F4)
+
+val Coral10 = Color(0xFF3A0B00)
+val Coral20 = Color(0xFF5D1900)
+val Coral30 = Color(0xFF832800)
+val Coral40 = Color(0xFFAB3900)
+val Coral80 = Color(0xFFFFB59B)
+val Coral90 = Color(0xFFFFDBCF)
+
 val Grey10 = Color(0xFF191C1D)
 val Grey20 = Color(0xFF2D3132)
 val Grey80 = Color(0xFFC4C7C7)

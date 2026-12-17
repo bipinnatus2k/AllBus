@@ -2,12 +2,9 @@ package io.allbus.feature.home
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.filterToOne
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -47,12 +44,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * 新主页 Compose 测试(testTag:home/panel-*、home/more、home/row-*、home/nearby-*、arrival/badge)。
+ * 首页 v3 Compose 测试(testTag:home/segmented、home/panel-travel、home/row-favorite-route-*、
+ * home/weather-card、home/favorites-detail、home/favorites-empty、home/panel-nearby、home/location-denied)。
  * Fake DAO + FakeBackend + 直接构造 ViewModel;他机执行(docs/manual-e2e-checklist.md)。
  */
 @RunWith(AndroidJUnit4::class)
@@ -62,21 +61,22 @@ class HomeScreenTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private fun viewModel(
-        browseDao: FakeBrowseHistoryDao = FakeBrowseHistoryDao(),
         favoriteDao: FakeFavoriteDao = FakeFavoriteDao(),
         backend: FakeBackend = FakeBackend(fakeManifest(capabilities = setOf(Capability.STOP_ARRIVALS))),
         location: LocationProvider = NoLocation,
+        withFavoriteRoute: Boolean = true,
     ): HomeViewModel {
-        val history = HistoryRepository(FakeSearchHistoryDao(), browseDao)
+        val history = HistoryRepository(FakeSearchHistoryDao(), FakeBrowseHistoryDao())
         val favorites = FavoriteRepository(favoriteDao)
         runBlocking {
             history.recordBrowseRoute(RouteSummary(RouteId("1"), "1路"))
-            history.recordBrowseStop(StopSummary(StopId("s1"), "中心站"))
-            favorites.toggleRoute(
-                RouteSummary(RouteId("9"), "9路"),
-                refStopId = StopId("s1"),
-                refDirectionId = DirectionId("0"),
-            )
+            if (withFavoriteRoute) {
+                favorites.toggleRoute(
+                    RouteSummary(RouteId("9"), "9路"),
+                    refStopId = StopId("s1"),
+                    refDirectionId = DirectionId("0"),
+                )
+            }
         }
         val client = client(backend)
         val rows = TransitRowRepository(
@@ -89,83 +89,89 @@ class HomeScreenTest {
 
     private fun setHomeContent(
         viewModel: HomeViewModel = viewModel(),
-        onOpenPanel: (HomePanel) -> Unit = {},
+        onOpenFavorites: () -> Unit = {},
+        onOpenWeather: () -> Unit = {},
+        onGoSearch: () -> Unit = {},
         onNavigateRoute: (String, String) -> Unit = { _, _ -> },
         onNavigateStop: (String) -> Unit = {},
     ) {
         compose.setContent {
             HomeScreen(
-                onNavigateRoute = onNavigateRoute,
-                onNavigateStop = onNavigateStop,
-                onOpenPanel = onOpenPanel,
-                onSaveAlertRule = { _, _, _ -> },
+                onNavigateRoute = { id, name, _ -> onNavigateRoute(id, name) },
+                onNavigateStop = { id, _ -> onNavigateStop(id) },
                 viewModel = viewModel,
+                onOpenFavorites = onOpenFavorites,
+                onOpenWeather = onOpenWeather,
+                onGoSearch = onGoSearch,
             )
         }
     }
 
     @Test
-    fun panelsShowHistoryFavoritesAndNearbyPlaceholder() {
+    fun travelPanelShowsFavoritesAndNoHistoryPanel() {
         setHomeContent()
 
-        compose.onNodeWithTag("home/panel-history").assertIsDisplayed()
-        compose.onNodeWithTag("home/panel-favorites").assertIsDisplayed()
-        compose.onNodeWithTag("home/panel-nearby").assertIsDisplayed()
-        compose.onNodeWithTag("home/row-history-route-1").assertIsDisplayed()
+        compose.onNodeWithTag("home/segmented").assertIsDisplayed()
+        compose.onNodeWithTag("home/panel-travel").assertIsDisplayed()
         compose.onNodeWithTag("home/row-favorite-route-9").assertIsDisplayed()
+        assertTrue(compose.onAllNodesWithTag("home/panel-history").fetchSemanticsNodes().isEmpty())
     }
 
     @Test
-    fun moreOpensMatchingPanelDetail() {
-        var opened: HomePanel? = null
-        setHomeContent(onOpenPanel = { opened = it })
+    fun favoritesDetailButtonOpensFavoriteDetail() {
+        var opened = false
+        setHomeContent(onOpenFavorites = { opened = true })
 
-        compose.onNodeWithTag("home/panel-history")
-            .onChildren()
-            .filterToOne(hasTestTag("home/more"))
-            .performClick()
-
-        assertEquals(HomePanel.HISTORY, opened)
+        compose.onNodeWithTag("home/favorites-detail").performClick()
+        assertTrue(opened)
     }
 
     @Test
-    fun clickingHistoryRouteNavigates() {
+    fun weatherCardOpensWeatherScreen() {
+        var opened = false
+        setHomeContent(onOpenWeather = { opened = true })
+
+        compose.onNodeWithTag("home/weather-card").performClick()
+        assertTrue(opened)
+    }
+
+    @Test
+    fun clickingFavoriteRouteNavigates() {
         var navigated: Pair<String, String>? = null
         setHomeContent(onNavigateRoute = { id, name -> navigated = id to name })
 
-        // 行先以骨架出现,等线路详情/提醒规则合并完成后再点
-        compose.waitUntil(timeoutMillis = 5_000) {
-            compose.onAllNodesWithText("1路").fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.onNodeWithText("1路").performClick()
-        assertEquals("1" to "1路", navigated)
+        compose.onNodeWithTag("home/row-favorite-route-9").performClick()
+        assertEquals("9" to "9路", navigated)
     }
 
     @Test
-    fun nearbyCardTitleNavigatesToStop() {
-        // 附近候选契约:后端 stop_nearby 返回,不再来自收藏/浏览历史
-        val backend = FakeBackend(fakeManifest(capabilities = setOf(Capability.STOP_NEARBY)))
-        backend.nearbyHandler = { _, _ ->
-            TransitOutcome.Ok(listOf(StopSummary(StopId("s1"), "中心站", GeoPoint(31.0, 121.0))))
-        }
-        var navigatedStop: String? = null
+    fun emptyFavoritesShowsStatesCopyAndSearchAction() {
+        var goSearch = false
         setHomeContent(
-            viewModel = viewModel(backend = backend, location = FixedLocation(GeoPoint(31.0, 121.0))),
-            onNavigateStop = { id -> navigatedStop = id },
+            viewModel = viewModel(withFavoriteRoute = false),
+            onGoSearch = { goSearch = true },
         )
 
         compose.waitUntil(timeoutMillis = 5_000) {
-            compose.onAllNodesWithTag("stop/title").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithTag("home/favorites-empty").fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithTag("home/nearby-card")
-            .onChildren()
-            .filterToOne(hasTestTag("stop/title"))
-            .performClick()
-        assertEquals("s1", navigatedStop)
+        compose.onNodeWithTag("home/favorites-empty-action").performClick()
+        assertTrue(goSearch)
     }
 
     @Test
-    fun favoriteRouteRowShowsLiveArrivalBadge() {
+    fun switchingToNearbyShowsPermissionState() {
+        setHomeContent()
+
+        compose.onNodeWithText("附近").performClick()
+        compose.waitUntil(timeoutMillis = 5_000) {
+            compose.onAllNodesWithTag("home/location-denied").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("home/location-denied").assertIsDisplayed()
+    }
+
+    @Test
+    fun favoriteRouteCardShowsDualRealtimeMetrics() {
         val backend = FakeBackend(fakeManifest(capabilities = setOf(Capability.STOP_ARRIVALS)))
         backend.arrivalsHandler = { stopId, routeId, _ ->
             TransitOutcome.Ok(
@@ -184,13 +190,10 @@ class HomeScreenTest {
         setHomeContent(viewModel = viewModel(backend = backend))
 
         compose.waitUntil(timeoutMillis = 5_000) {
-            try {
-                compose.onNodeWithTag("arrival/badge").assertIsDisplayed()
-                true
-            } catch (_: AssertionError) {
-                false
-            }
+            compose.onAllNodesWithText("4 分钟").fetchSemanticsNodes().isNotEmpty()
         }
+        compose.onNodeWithText("4 分钟").assertIsDisplayed()
+        compose.onNodeWithText("还有 2 站").assertIsDisplayed()
     }
 
     private fun client(backend: FakeBackend): TransitClient {
@@ -210,9 +213,5 @@ class HomeScreenTest {
 
     private object NoLocation : LocationProvider {
         override suspend fun lastKnownLocation(): GeoPoint? = null
-    }
-
-    private class FixedLocation(private val point: GeoPoint) : LocationProvider {
-        override suspend fun lastKnownLocation(): GeoPoint = point
     }
 }

@@ -7,6 +7,12 @@ import io.allbus.MainActivity
 import io.allbus.core.alerting.AlertNavigation
 import io.allbus.core.alerting.AlertRuleRepository
 import io.allbus.core.alerting.AlertScheduleCoordinator
+import io.allbus.core.alerting.AlightAlertRepository
+import io.allbus.core.alerting.AlightNavigation
+import io.allbus.core.alerting.CommuteNavigation
+import io.allbus.core.alerting.CommuteTaskRepository
+import io.allbus.core.alerting.ServiceChangeSwitch
+import io.allbus.core.alerting.TripScheduleCoordinator
 import io.allbus.core.backend.BackendId
 import io.allbus.core.backend.PluginEngine
 import io.allbus.core.data.AndroidLocationProvider
@@ -21,6 +27,7 @@ import io.allbus.core.data.SearchRepository
 import io.allbus.core.data.TransitClient
 import io.allbus.core.data.TransitRowRepository
 import io.allbus.core.database.AllBusDatabase
+import io.allbus.core.datastore.NoticeReadRepository
 import io.allbus.core.plugin.PluginContentReader
 import io.allbus.core.runtime.BUNDLED_PLUGINS
 import io.allbus.core.runtime.DEFAULT_BACKEND_ID
@@ -47,12 +54,64 @@ val appModule = module {
     single { get<AllBusDatabase>().browseHistoryDao() }
     single { get<AllBusDatabase>().favoriteDao() }
     single { get<AllBusDatabase>().alertRuleDao() }
+    single { get<AllBusDatabase>().alightAlertDao() }
+    single { get<AllBusDatabase>().commuteTaskDao() }
     single { io.allbus.core.datastore.SettingsStore(androidContext()) }
+    // 公告已读状态(§3.4 N1):独立 DataStore 文件,不占数据库版本
+    single { NoticeReadRepository(androidContext()) }
 
     // 提醒规则的领域归属(工单 12);调度对账从 App 启动即生效
     single { AlertRuleRepository(get()) }
     single {
         AlertScheduleCoordinator(androidContext(), get()).also { it.start(appScope) }
+    }
+
+    // 下车提醒 / 定时通勤推送的领域归属与调度对账(工单 02)
+    single { AlightAlertRepository(get()) }
+    single { CommuteTaskRepository(get()) }
+    single {
+        TripScheduleCoordinator(androidContext(), get(), get()).also { it.start(appScope) }
+    }
+
+    // 「运营变动」全局开关(方案 §3.3):与通勤任务自身的「推送运营变动」同时满足才推送。
+    // 后台逻辑只认 ServiceChangeSwitch 这个接缝,存储落在这里对接。
+    single<ServiceChangeSwitch> {
+        ServiceChangeSwitch { get<io.allbus.core.datastore.SettingsStore>().operationalAlertsEnabledFlow() }
+    }
+
+    // 下车提醒通知点击 → 下车提醒页深链(allbus://alight?alertId=<id>)(工单 13,参照 AlertNavigation)
+    single<AlightNavigation> {
+        AlightNavigation { context, alert ->
+            val uri = Uri.Builder()
+                .scheme("allbus")
+                .authority("alight")
+                .appendQueryParameter("alertId", alert.id.toString())
+                .build()
+            val intent = Intent(Intent.ACTION_VIEW, uri).setClass(context, MainActivity::class.java)
+            PendingIntent.getActivity(
+                context,
+                alert.id.toInt(),
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
+    }
+    // 通勤推送通知点击 → 编辑页深链(allbus://commute?taskId=<id>)(工单 14,参照 AlertNavigation)
+    single<CommuteNavigation> {
+        CommuteNavigation { context, task ->
+            val uri = Uri.Builder()
+                .scheme("allbus")
+                .authority("commute")
+                .appendQueryParameter("taskId", task.id.toString())
+                .build()
+            val intent = Intent(Intent.ACTION_VIEW, uri).setClass(context, MainActivity::class.java)
+            PendingIntent.getActivity(
+                context,
+                task.id.toInt(),
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
     }
 
     // 提醒通知点击 → 站点详情深链(allbus://station?stopId=...&routeId=...&backendId=...&cityId=...)
