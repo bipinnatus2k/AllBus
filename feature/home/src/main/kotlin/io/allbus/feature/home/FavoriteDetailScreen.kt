@@ -24,8 +24,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -34,12 +32,16 @@ import androidx.lifecycle.viewModelScope
 import io.allbus.core.data.FavoriteEntry
 import io.allbus.core.data.FavoriteKind
 import io.allbus.core.data.FavoriteRepository
+import io.allbus.core.data.RouteRowState
 import io.allbus.core.data.RowRealtime
 import io.allbus.core.data.SiteId
 import io.allbus.core.data.TransitRowRepository
 import io.allbus.core.designsystem.theme.AllBusTheme
+import io.allbus.core.model.Arrival
+import io.allbus.core.model.Eta
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.StopId
+import io.allbus.core.model.StopOnRoute
 import java.time.LocalTime
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CoroutineScope
@@ -85,12 +87,11 @@ fun FavoriteDetailScreen(
 ) {
     val state by viewModel.editState.collectAsStateWithLifecycle()
     var alertTarget by remember { mutableStateOf<AlertTarget?>(null) }
-    val back = if (state.editing) viewModel::exitEdit else onNavigateUp
     BackHandler(enabled = state.editing, onBack = viewModel::exitEdit)
     HomeDetailScaffold(
         panel = HomePanel.FAVORITES,
         titleRes = R.string.home_favorite_title,
-        onNavigateUp = back,
+        onNavigateUp = if (state.editing) viewModel::exitEdit else onNavigateUp,
         modifier = modifier,
         actions = {
             if (state.editing) {
@@ -400,137 +401,150 @@ class FavoriteDetailViewModel(
 
 // region Preview
 
+/** 整屏预览:真屏同一 [HomeDetailScaffold] + 分段 + 行 + 编辑底栏(样本驱动)。 */
 @Composable
-private fun FavoritePreviewRow(
-    entry: FavoriteEntry,
-    editing: Boolean,
-    selected: Boolean,
-) {
-    val dragDesc = stringResource(R.string.home_favorite_drag_handle)
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
+private fun FavoriteDetailPreviewContent(state: FavoriteEditState) {
+    HomeDetailScaffold(
+        panel = HomePanel.FAVORITES,
+        titleRes = R.string.home_favorite_title,
+        onNavigateUp = {},
+        actions = {
+            if (state.editing) {
+                MochiIconButton(onClick = {}, modifier = Modifier.testTag("favorite/done")) {
+                    MochiIonicon(
+                        name = "checkmark",
+                        contentDescription = stringResource(R.string.home_favorite_done),
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            } else {
+                MochiIconButton(
+                    onClick = {},
+                    enabled = state.all.isNotEmpty(),
+                    modifier = Modifier.testTag("favorite/edit"),
+                ) {
+                    MochiIonicon(
+                        name = "create-outline",
+                        contentDescription = stringResource(R.string.home_favorite_edit),
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+        },
     ) {
-        if (editing) {
-            MochiCheckbox(
-                checked = selected,
-                onCheckedChange = {},
-                modifier = Modifier
-                    .padding(start = 16.dp)
-                    .size(24.dp),
-            )
+        item(key = "preview/segment") {
+            FavoriteSegmentControl(segment = state.segment, onSelect = {})
         }
-        Box(Modifier.weight(1f)) {
-            HomeRowListItem(
-                row = entry.staticRow(),
-                realtimeFlow = flowOf(RowRealtime.Ready()),
-                showClockButton = !editing,
-            )
+        if (state.visible.isEmpty()) {
+            item(key = "preview/empty") {
+                FavoriteEmptyState(segment = state.segment, onGoSearch = {})
+            }
+        } else {
+            items(state.visible, key = { it.rowKey() }, contentType = { it.type.raw }) { entry ->
+                FavoriteEntryRow(
+                    entry = entry,
+                    state = state,
+                    observeRowStatic = ::previewFavoriteRow,
+                    observeRowRealtime = ::previewFavoriteRealtime,
+                    onToggle = {},
+                    onDeleteOne = {},
+                    onNavigateRoute = { _, _, _ -> },
+                    onNavigateStop = { _, _ -> },
+                    onClickClock = {},
+                )
+            }
         }
-        if (editing) {
-            MochiIonicon(
-                name = "reorder-three-outline",
-                contentDescription = dragDesc,
-                modifier = Modifier
-                    .padding(end = 12.dp)
-                    .size(20.dp),
-                tint = MochiTheme.colorScheme.onSurfaceVariant,
-            )
+        if (state.editing) {
+            item(key = "preview/edit-bar") {
+                FavoriteEditBar(state = state, onToggleSelectAll = {}, onDeleteSelection = {})
+            }
         }
     }
 }
 
-/** 浏览态 Preview:分段 + 线路行(浅/深)。 */
-@Preview(showBackground = true)
-@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+/** 浏览态整屏:顶栏「我的关注」+ 编辑入口 + 线路分段 + 3 条关注线路。 */
+@Preview(showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(showBackground = true, widthDp = 393, heightDp = 852, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun FavoriteBrowsePreview() {
     AllBusTheme(isDynamicColor = false) {
         Box(Modifier.fillMaxSize().background(MochiTheme.colorScheme.background)) {
-            Column {
-                val labels = listOf(
-                    stringResource(R.string.home_favorite_segment_route),
-                    stringResource(R.string.home_favorite_segment_stop),
-                ).toImmutableList()
-                MochiSegmentedControl(
-                    selectedIndex = 0,
-                    onSelect = {},
-                    items = labels,
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                )
-                FavoritePreviewRow(
-                    entry = FavoriteEntry(type = FavoriteKind.ROUTE, refId = "B737", name = "B737 路"),
-                    editing = false,
-                    selected = false,
-                )
-            }
+            FavoriteDetailPreviewContent(FavoriteEditState(all = previewFavoriteEntries()))
         }
     }
 }
 
-/** 编辑态 Preview:勾选 + 手柄 + 底部全选/取消关注 (2)。 */
-@Preview(showBackground = true)
-@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+/** 编辑态整屏:勾选 + 手柄 + 底部全选/取消关注 (2)。 */
+@Preview(showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(showBackground = true, widthDp = 393, heightDp = 852, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun FavoriteEditPreview() {
     AllBusTheme(isDynamicColor = false) {
+        val entries = previewFavoriteEntries()
         Box(Modifier.fillMaxSize().background(MochiTheme.colorScheme.background)) {
-            Column(Modifier.fillMaxSize()) {
-                val labels = listOf(
-                    stringResource(R.string.home_favorite_segment_route),
-                    stringResource(R.string.home_favorite_segment_stop),
-                ).toImmutableList()
-                MochiSegmentedControl(
-                    selectedIndex = 0,
-                    onSelect = {},
-                    items = labels,
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                )
-                LazyColumn(Modifier.weight(1f)) {
-                    items(2) { index ->
-                        FavoritePreviewRow(
-                            entry = FavoriteEntry(type = FavoriteKind.ROUTE, refId = "r$index", name = "B737 路"),
-                            editing = true,
-                            selected = index == 0,
-                        )
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        MochiCheckbox(checked = false, onCheckedChange = {}, modifier = Modifier.size(24.dp))
-                        Text(
-                            stringResource(R.string.home_favorite_select_all),
-                            style = MochiTheme.textStyles.subhead,
-                            modifier = Modifier.padding(start = 8.dp),
-                        )
-                    }
-                    MochiButton(
-                        onClick = {},
-                        enabled = true,
-                        style = MochiButtonStyle.ProminentGlass,
-                    ) {
-                        Text(stringResource(R.string.home_favorite_unfollow_count, 2))
-                    }
-                }
-            }
+            FavoriteDetailPreviewContent(
+                FavoriteEditState(
+                    editing = true,
+                    selectedKeys = setOf(entries[0].rowKey(), entries[2].rowKey()),
+                    all = entries,
+                ),
+            )
         }
     }
 }
 
-/** 空态 Preview:线路分段无关注(States 文案)。 */
-@Preview(showBackground = true)
-@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+/** 空态整屏:线路分段无关注(States 文案)。 */
+@Preview(showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(showBackground = true, widthDp = 393, heightDp = 852, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun FavoriteEmptyPreview() {
     AllBusTheme(isDynamicColor = false) {
         Box(Modifier.fillMaxSize().background(MochiTheme.colorScheme.background)) {
-            FavoriteEmptyState(segment = FavoriteSegment.ROUTE, onGoSearch = {})
+            FavoriteDetailPreviewContent(FavoriteEditState())
         }
     }
 }
+
+private fun previewFavoriteEntries(): List<FavoriteEntry> = listOf(
+    FavoriteEntry(type = FavoriteKind.ROUTE, refId = "B737", name = "B737 路", refStopId = StopId("s-B737")),
+    FavoriteEntry(type = FavoriteKind.ROUTE, refId = "M245", name = "M245 路", refStopId = StopId("s-M245")),
+    FavoriteEntry(type = FavoriteKind.ROUTE, refId = "E19", name = "E19 路", refStopId = StopId("s-E19")),
+)
+
+private fun previewFavoriteRow(entry: FavoriteEntry): Flow<HomeRow> {
+    val (origin, destination) = when (entry.refId) {
+        "B737" -> "科技园总站" to "世界之窗"
+        "M245" -> "深大地铁站" to "高新园"
+        else -> "高新园" to "世界之窗"
+    }
+    return flowOf(
+        HomeRow.Route(
+            RouteRowState(
+                key = entry.rowKey(),
+                routeId = RouteId(entry.refId),
+                routeName = entry.name,
+                refStopId = entry.refStopId,
+                refStopName = origin,
+                headsign = destination,
+                stops = listOf(
+                    StopOnRoute(StopId("s-${entry.refId}-0"), origin, 0),
+                    StopOnRoute(StopId("s-${entry.refId}-1"), destination, 1),
+                ),
+                firstBus = LocalTime.of(6, 0),
+                lastBus = LocalTime.of(22, 30),
+            ),
+        ),
+    )
+}
+
+private fun previewFavoriteRealtime(entry: FavoriteEntry): Flow<RowRealtime> = flowOf(
+    RowRealtime.Ready(
+        arrival = when (entry.refId) {
+            "B737" -> Arrival(eta = Eta.In(3), stopsAway = 2)
+            "M245" -> Arrival(eta = Eta.In(12), stopsAway = 4)
+            else -> Arrival(eta = Eta.AtStop, stopsAway = 0)
+        },
+    ),
+)
 
 // endregion

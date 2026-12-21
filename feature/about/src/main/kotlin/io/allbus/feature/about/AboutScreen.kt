@@ -1,11 +1,13 @@
 package io.allbus.feature.about
 
+import android.content.res.Configuration
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -16,14 +18,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.mikepenz.aboutlibraries.Libs
 import com.mikepenz.aboutlibraries.entity.Library
 import com.mikepenz.aboutlibraries.util.withContext
 import io.allbus.core.component.image.AppIcon
-import io.allbus.core.component.layout.AppScaffold
 import io.allbus.core.component.text.CopiableText
 import io.allbus.core.component.util.PackageUtils
+import io.allbus.core.designsystem.theme.AllBusTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import ui.feice.mochi.basic.Text
@@ -33,6 +36,21 @@ import ui.feice.mochi.list.rows
 import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
 import ui.feice.mochi.theme.MochiTheme
+
+/** 关于页开源库清单行(预览/真屏共用,不直接持 aboutlibraries 实体)。 */
+private data class AboutLibraryItem(
+    val key: String,
+    val name: String,
+    val version: String?,
+    val license: String?,
+)
+
+private fun Library.toItem(): AboutLibraryItem = AboutLibraryItem(
+    key = uniqueId,
+    name = name,
+    version = artifactVersion,
+    license = licenses.firstOrNull()?.name,
+)
 
 /**
  * 关于屏:静态说明 + 开源库清单(aboutlibraries 生成的 res/raw/aboutlibraries.json,
@@ -55,6 +73,24 @@ fun AboutScreen(
             runCatching { Libs.Builder().withContext(context).build().libraries }.getOrDefault(emptyList())
         }
     }
+    AboutContent(
+        versionText = versionText,
+        libraries = libraries.map(Library::toItem),
+        iconPackageName = context.applicationContext.packageName,
+        modifier = modifier,
+        onNavigateUp = onNavigateUp,
+    )
+}
+
+/** 关于页无状态内容(真屏与整屏预览共用)。 */
+@Composable
+private fun AboutContent(
+    versionText: String,
+    libraries: List<AboutLibraryItem>,
+    iconPackageName: String,
+    modifier: Modifier = Modifier,
+    onNavigateUp: () -> Unit = {},
+) {
     // mochiListSection 非组合上下文,header/footer 字符串先在外面解析
     val openSourceTitle = stringResource(R.string.about_open_source)
     val licenseFooter = stringResource(R.string.about_license)
@@ -74,7 +110,7 @@ fun AboutScreen(
             ) {
                 AppIcon(
                     modifier = Modifier.size(136.dp),
-                    packageName = context.applicationContext.packageName,
+                    packageName = iconPackageName,
                     contentDescription = stringResource(R.string.about_app),
                 )
                 Text(
@@ -104,16 +140,39 @@ fun AboutScreen(
         ) {
             rows(
                 libraries,
-                key = { it.uniqueId },
+                key = { it.key },
                 contentType = { "library" },
             ) { library ->
                 MochiListRow(
                     title = library.name,
-                    value = library.artifactVersion,
-                    subtitle = library.licenses.firstOrNull()?.name,
+                    value = library.version,
+                    subtitle = library.license,
                     modifier = Modifier.testTag("about/library"),
                 )
             }
         }
     }
 }
+
+// region Preview
+
+/** 关于整屏:应用图标/名称/版本 + 开源库清单(浅/深)。 */
+@Preview(showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(showBackground = true, widthDp = 393, heightDp = 852, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun AboutScreenPreview() {
+    AllBusTheme(isDynamicColor = false) {
+        Box(Modifier.fillMaxSize().background(MochiTheme.colorScheme.background)) {
+            AboutContent(
+                versionText = "Version 2.0.0(12)",
+                libraries = listOf(
+                    AboutLibraryItem("mochi", "Mochi Compose", "0.3.0", "Apache-2.0"),
+                    AboutLibraryItem("coil", "Coil Compose", "2.7.0", "Apache-2.0"),
+                ),
+                iconPackageName = "io.allbus",
+            )
+        }
+    }
+}
+
+// endregion

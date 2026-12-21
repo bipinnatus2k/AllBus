@@ -2,15 +2,14 @@ package io.allbus.feature.home
 
 import android.content.res.Configuration
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -22,10 +21,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.allbus.core.data.RouteRowState
 import io.allbus.core.data.RowRealtime
 import io.allbus.core.designsystem.R as DesignsystemR
+import io.allbus.core.designsystem.semantic.RouteCard
 import io.allbus.core.designsystem.theme.AllBusTheme
 import io.allbus.core.model.Arrival
 import io.allbus.core.model.Eta
@@ -39,17 +40,14 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import ui.feice.mochi.basic.Text
-import ui.feice.mochi.effect.glass.LocalMochiBackdrop
-import ui.feice.mochi.effect.glass.MochiGlassSurface
-import ui.feice.mochi.shape.MochiRoundedRectangle
 import ui.feice.mochi.theme.MochiTheme
 
 private val cardClockFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
 /**
- * 首页「我关注的线路」卡(设计稿「首页/出行」+ H2/H3/Q-a/Q-b):
- * 线号徽章 + 方向(开往 xx) + 双指标实时(时间/站距并排) + 起终点区间 + 当前上车站 + 运营时间。
- * 卡面无常驻铃铛(Q-b);整卡可点进线路详情。
+ * 首页「我关注的线路」卡(设计稿 Compact Route Card + H2/H3/Q-a/Q-b):
+ * 线号徽章 + 开往方向 + 双指标实时(时间/站距并排) + 起终点区间 + 当前上车站与运营时间。
+ * 卡面无常驻铃铛(Q-b);整卡可点进线路详情。视觉骨架复用设计系统 [RouteCard]。
  */
 @Composable
 internal fun FavoriteRouteCard(
@@ -76,66 +74,35 @@ internal fun FavoriteRouteCard(
         null
     }
 
-    MochiGlassSurface(
-        material = MochiTheme.materials.bar,
-        backdrop = LocalMochiBackdrop.current,
-        cornerRadius = 24.dp,
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                RouteBadge(row.routeName)
-                if (direction != null) {
-                    Text(
-                        text = stringResource(R.string.home_row_to, direction),
-                        style = MochiTheme.textStyles.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-            FavoriteRouteRealtime(realtimeFlow = realtimeFlow, modifier = Modifier.testTag("home/card/realtime"))
-            if (origin != null && destination != null) {
-                Text(
-                    text = stringResource(R.string.home_card_route_range, origin, destination),
-                    style = MochiTheme.textStyles.subhead,
-                    color = MochiTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (boardingStop != null || serviceText != null) {
+    RouteCard(
+        routeName = row.routeName,
+        headsign = direction,
+        range = if (origin != null && destination != null) {
+            stringResource(R.string.home_card_route_range, origin, destination)
+        } else {
+            null
+        },
+        onClick = onClick,
+        modifier = modifier,
+        footer = if (boardingStop != null || serviceText != null) {
+            {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (boardingStop != null) {
-                        Text(
-                            text = stringResource(R.string.home_card_boarding_stop, boardingStop),
-                            style = MochiTheme.textStyles.footnote,
-                            color = MochiTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                    } else {
-                        Spacer(Modifier.weight(1f))
-                    }
+                    Text(
+                        text = boardingStop?.let { stringResource(R.string.home_card_boarding_stop, it) }.orEmpty(),
+                        style = MochiTheme.textStyles.bodySmall,
+                        color = MochiTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
                     if (serviceText != null) {
                         Text(
                             text = serviceText,
-                            style = MochiTheme.textStyles.footnote,
+                            style = MochiTheme.textStyles.bodySmall,
                             color = if (serviceOpen) {
                                 MochiTheme.colorScheme.primary
                             } else {
@@ -146,29 +113,18 @@ internal fun FavoriteRouteCard(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun RouteBadge(routeName: String) {
-    Box(
-        modifier = Modifier
-            .background(MochiTheme.colorScheme.primary.copy(alpha = 0.14f), MochiRoundedRectangle(8.dp))
-            .padding(horizontal = 8.dp, vertical = 2.dp),
+        } else {
+            null
+        },
     ) {
-        Text(
-            text = routeName,
-            style = MochiTheme.textStyles.footnote.copy(fontWeight = FontWeight.SemiBold),
-            color = MochiTheme.colorScheme.primary,
-            maxLines = 1,
-        )
+        FavoriteRouteRealtime(realtimeFlow = realtimeFlow, modifier = Modifier.testTag("home/card/realtime"))
     }
 }
 
 /**
  * 卡面实时槽(状态提升的收集位):实时流在槽作用域内收集,刷新只重组本槽。
- * Q-a:两值齐备拼成「3 分钟 还有 2 站」(无圆点),缺一显一,都缺回退「暂无实时」。
+ * Q-a:两值齐备拼成「3 分钟 还有 2 站」(无圆点),缺一显一,都缺回退「暂无实时」;
+ * Loading 阶段留出与到站行等高的空白,避免数据到达时卡片高度跳变。
  */
 @Composable
 private fun FavoriteRouteRealtime(
@@ -179,7 +135,7 @@ private fun FavoriteRouteRealtime(
         initialValue = (realtimeFlow as? StateFlow<RowRealtime>)?.value ?: RowRealtime.Loading,
     )
     when (val value = realtime) {
-        RowRealtime.Loading -> Unit
+        RowRealtime.Loading -> Spacer(Modifier.fillMaxWidth().height(34.dp))
         is RowRealtime.Ready -> RealtimeDualContent(arrival = value.arrival, modifier = modifier)
     }
 }
@@ -194,36 +150,24 @@ private fun RealtimeDualContent(arrival: Arrival?, modifier: Modifier = Modifier
     when {
         dual.eta != null && dual.stops != null -> Row(
             modifier = modifier,
-            verticalAlignment = Alignment.Bottom,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                text = dual.eta,
-                style = MochiTheme.textStyles.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                color = MochiTheme.colorScheme.primary,
-                maxLines = 1,
-                modifier = Modifier.testTag("home/card/eta"),
-            )
-            Spacer(Modifier.width(6.dp))
+            EtaHeadline(text = dual.eta, modifier = Modifier.testTag("home/card/eta"))
             Text(
                 text = dual.stops,
-                style = MochiTheme.textStyles.subhead,
+                style = MochiTheme.textStyles.footnote,
                 color = MochiTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 modifier = Modifier.testTag("home/card/stops"),
             )
         }
 
-        dual.eta != null -> Text(
-            text = dual.eta,
-            style = MochiTheme.textStyles.headlineSmall.copy(fontWeight = FontWeight.Bold),
-            color = MochiTheme.colorScheme.primary,
-            maxLines = 1,
-            modifier = modifier.testTag("home/card/eta"),
-        )
+        dual.eta != null -> EtaHeadline(text = dual.eta, modifier = modifier.testTag("home/card/eta"))
 
         dual.stops != null -> Text(
             text = dual.stops,
-            style = MochiTheme.textStyles.titleMedium,
+            style = MochiTheme.textStyles.subhead,
             color = MochiTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             modifier = modifier.testTag("home/card/stops"),
@@ -237,6 +181,21 @@ private fun RealtimeDualContent(arrival: Arrival?, modifier: Modifier = Modifier
             modifier = modifier.testTag("home/card/no-realtime"),
         )
     }
+}
+
+@Composable
+private fun EtaHeadline(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        style = MochiTheme.textStyles.headlineSmall.copy(
+            fontSize = 26.sp,
+            lineHeight = 34.sp,
+            fontWeight = FontWeight.Bold,
+        ),
+        color = MochiTheme.colorScheme.primary,
+        maxLines = 1,
+        modifier = modifier,
+    )
 }
 
 @Composable

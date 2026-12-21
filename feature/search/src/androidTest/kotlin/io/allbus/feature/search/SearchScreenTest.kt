@@ -69,8 +69,8 @@ class SearchScreenTest {
 
         compose.setContent {
             SearchScreen(
-                onNavigateRoute = { navigated = it },
-                onNavigateStop = {},
+                onNavigateRoute = { _, route -> navigated = route },
+                onNavigateStop = { _, _ -> },
                 viewModel = vm,
             )
         }

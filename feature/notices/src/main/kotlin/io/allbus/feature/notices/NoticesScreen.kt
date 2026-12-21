@@ -4,25 +4,20 @@ import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
@@ -32,8 +27,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.LoadState
+import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
-import io.allbus.core.component.layout.AppScaffold
 import io.allbus.core.designsystem.semantic.ErrorState
 import io.allbus.core.designsystem.semantic.errorText
 import io.allbus.core.designsystem.theme.AllBusTheme
@@ -50,24 +45,26 @@ import kotlinx.collections.immutable.toImmutableList
 import ui.feice.mochi.basic.MochiActivityIndicator
 import ui.feice.mochi.basic.MochiAlign
 import ui.feice.mochi.basic.MochiBarIconButton
+import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.MochiPopoverBox
 import ui.feice.mochi.basic.MochiSegmentedControl
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.icons.MochiIonicon
 import ui.feice.mochi.list.MochiListCard
 import ui.feice.mochi.list.MochiListRow
+import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
 import ui.feice.mochi.theme.MochiTheme
 
 /** 预览固定时钟(待生效判定可复现)。 */
 internal val PreviewNow: Instant = Instant.parse("2026-12-17T00:00:00Z")
 
 /**
- * 公告屏(设计稿「公告」+ 方案 §3.4):
- * 顶栏标题 + 右侧排序/操作菜单;筛选栏分段「全部/线路/站点」+ 未读数;
+ * 公告屏(v3 设计稿「公告」+ 方案 §3.4):
+ * 紧凑顶栏「公告」+ 操作菜单;筛选分段「全部/线路/站点」+ 未读数;
  * 列表按未读置顶/已读在下分组、组内 publishedAt 升/降序(纯函数 [buildNoticeRows])。
  *
- * Paging3 只负责游标分页;已读、筛选、排序、分组全部在本地已加载集合上进行,
- * 不在 PagingData 上做多次变换(同一 PagingData 只允许变换一次)。
+ * 分页直接由 Paging3 驱动:分页流经 [collectAsLazyPagingItems] 消费,本地已读/筛选/排序/分组
+ * 只作用于已加载集合;尾部哨兵进入组合时访问 Paging 末项,触发布局库自身的预取/追加。
  */
 @Composable
 fun NoticesScreen(
@@ -81,97 +78,17 @@ fun NoticesScreen(
     val unreadCount by viewModel.unreadCount.collectAsStateWithLifecycle()
     val scopeFilter by viewModel.scopeFilter.collectAsStateWithLifecycle()
     val sortOrder by viewModel.sortOrder.collectAsStateWithLifecycle()
-    val listState = rememberLazyListState()
-
-    val refreshState = items.loadState.refresh
-    val refreshError = (refreshState as? LoadState.Error)?.error
-    val transitError = (refreshError as? NoticeLoadException)?.error
-    val unsupported = transitError is TransitError.Unsupported
-    val appendState = items.loadState.append
-    val appendLoadError = (appendState as? LoadState.Error)?.error
-    val loadError = refreshError ?: appendLoadError?.takeIf { rows.isEmpty() }
-    val loadErrorMessage = if (loadError != null && !unsupported) {
-        errorText((loadError as? NoticeLoadException)?.error ?: TransitError.Network())
-    } else {
-        null
-    }
-    val appendErrorMessage = if (appendLoadError != null && rows.isNotEmpty()) {
-        errorText((appendLoadError as? NoticeLoadException)?.error ?: TransitError.Network())
-    } else {
-        null
-    }
-    val loading = !unsupported && rows.isEmpty() && loadErrorMessage == null &&
-        (refreshState is LoadState.Loading || appendState is LoadState.Loading)
-
-    // 可见列表接近底部(或当前筛选结果为空但仍有后续页)时访问 Paging 末尾项,触发现有分页预取/追加。
-    val currentRowCount by rememberUpdatedState(rows.size)
-    LaunchedEffect(listState, items) {
-        snapshotFlow {
-            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
-            val nearEnd = currentRowCount == 0 || lastVisible >= currentRowCount - 2
-            val itemCount = items.itemCount
-            val append = items.loadState.append
-            val canAppend = itemCount > 0 && append is LoadState.NotLoading && !append.endOfPaginationReached
-            nearEnd && canAppend
-        }.collect { shouldAppend ->
-            if (shouldAppend) {
-                val lastIndex = items.itemCount - 1
-                if (lastIndex >= 0) items[lastIndex]
-            }
-        }
-    }
-
     val uriHandler = LocalUriHandler.current
-    val openUrl: (String) -> Unit = remember(uriHandler) {
-        { url -> runCatching { uriHandler.openUri(url) } }
-    }
-
-    NoticesContent(
-        rows = rows,
-        unreadCount = unreadCount,
-        scopeFilter = scopeFilter,
-        sortOrder = sortOrder,
-        modifier = modifier,
-        unsupported = unsupported,
-        loading = loading,
-        errorMessage = loadErrorMessage,
-        appendLoading = appendState is LoadState.Loading && rows.isNotEmpty(),
-        appendError = appendErrorMessage,
-        listState = listState,
-        onScopeFilterChange = viewModel::setScopeFilter,
-        onSortOrderChange = viewModel::setSortOrder,
-        onMarkAllRead = viewModel::markAllRead,
-        onOpenUrl = openUrl,
-        onRetry = { items.retry() },
-        onNoticeClick = { notice ->
-            viewModel.markRead(notice.id)
-            onOpenNotice(notice)
-        },
-    )
-}
-
-@Composable
-internal fun NoticesContent(
-    rows: List<NoticeListRow>,
-    unreadCount: Int,
-    scopeFilter: NoticeScopeFilter,
-    sortOrder: NoticeSortOrder,
-    modifier: Modifier = Modifier,
-    unsupported: Boolean = false,
-    loading: Boolean = false,
-    errorMessage: String? = null,
-    appendLoading: Boolean = false,
-    appendError: String? = null,
-    listState: LazyListState = rememberLazyListState(),
-    onScopeFilterChange: (NoticeScopeFilter) -> Unit = {},
-    onSortOrderChange: (NoticeSortOrder) -> Unit = {},
-    onMarkAllRead: () -> Unit = {},
-    onOpenUrl: ((String) -> Unit)? = null,
-    onRetry: () -> Unit = {},
-    onNoticeClick: (Notice) -> Unit = {},
-) {
     var menuExpanded by rememberSaveable { mutableStateOf(false) }
-    AppScaffold(
+    val ui = noticesLoadUi(items, rows)
+    val callbacks = NoticesListCallbacks(
+        onRetry = { items.retry() },
+        onRead = viewModel::markRead,
+        onOpenNotice = onOpenNotice,
+        openUrl = { url -> runCatching { uriHandler.openUri(url) } },
+    )
+
+    MochiLazyCompactTitleScaffold(
         modifier = modifier,
         title = stringResource(R.string.notices_title),
         actions = {
@@ -179,34 +96,175 @@ internal fun NoticesContent(
                 expanded = menuExpanded,
                 onExpandedChange = { menuExpanded = it },
                 sortOrder = sortOrder,
-                onSortOrderChange = onSortOrderChange,
-                onMarkAllRead = onMarkAllRead,
+                onSortOrderChange = viewModel::setSortOrder,
+                onMarkAllRead = viewModel::markAllRead,
             )
         },
+        contentSpacing = 12.dp,
     ) {
-        Column(Modifier.fillMaxSize()) {
-            if (!unsupported) {
+        if (!ui.unsupported) {
+            item(key = "notice/filters", contentType = "filters") {
                 NoticeFilterBar(
                     selected = scopeFilter,
                     unreadCount = unreadCount,
-                    onSelect = onScopeFilterChange,
+                    onSelect = viewModel::setScopeFilter,
                 )
             }
-            NoticeListBody(
-                rows = rows,
-                unsupported = unsupported,
-                loading = loading,
-                errorMessage = errorMessage,
-                appendLoading = appendLoading,
-                appendError = appendError,
-                listState = listState,
-                onOpenUrl = onOpenUrl,
-                onRetry = onRetry,
-                onNoticeClick = onNoticeClick,
-            )
+        }
+        noticesBody(items, rows, ui, callbacks)
+        if (rows.isNotEmpty() && ui.appendLoading) {
+            item(key = "notice/append-loading", contentType = "append") {
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    MochiActivityIndicator()
+                }
+            }
+        }
+        if (ui.appendErrorMessage != null) {
+            item(key = "notice/append-error", contentType = "append") {
+                ErrorState(
+                    message = ui.appendErrorMessage,
+                    onRetry = callbacks.onRetry,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+        if (!ui.unsupported && items.itemCount > 0 && !ui.pagingDone) {
+            item(key = "notice/paging-sentinel", contentType = "sentinel") {
+                PagingLoadSentinel(items)
+            }
         }
     }
 }
+
+private data class NoticesLoadUi(
+    val unsupported: Boolean,
+    val loadErrorMessage: String?,
+    val appendErrorMessage: String?,
+    val loading: Boolean,
+    val confirmedEmpty: Boolean,
+    val appendLoading: Boolean,
+    val pagingDone: Boolean,
+)
+
+private class NoticesListCallbacks(
+    val onRetry: () -> Unit,
+    val onRead: (String) -> Unit,
+    val onOpenNotice: (Notice) -> Unit,
+    val openUrl: (String) -> Unit,
+)
+
+@Composable
+private fun noticesLoadUi(
+    items: LazyPagingItems<Notice>,
+    rows: List<NoticeListRow>,
+): NoticesLoadUi {
+    val refreshError = items.loadState.refresh as? LoadState.Error
+    val appendError = items.loadState.append as? LoadState.Error
+    val unsupported = (refreshError?.error as? NoticeLoadException)?.error is TransitError.Unsupported
+    val loadErrorMessage = refreshError?.takeIf { !unsupported }?.let { errorText(it.transitError()) }
+    val appendErrorMessage = appendError?.takeIf { rows.isNotEmpty() }?.let { errorText(it.transitError()) }
+    val refreshLoading = items.loadState.refresh is LoadState.Loading
+    val appendLoading = items.loadState.append is LoadState.Loading
+    val pagingDone = items.loadState.append.endOfPaginationReached && !refreshLoading
+    val waitingForPages = rows.isEmpty() && !unsupported && loadErrorMessage == null && !pagingDone
+    val loading = rows.isEmpty() && (refreshLoading || appendLoading || waitingForPages) && loadErrorMessage == null
+    val confirmedEmpty = rows.isEmpty() && !unsupported && !loading && loadErrorMessage == null && pagingDone
+    return NoticesLoadUi(
+        unsupported = unsupported,
+        loadErrorMessage = loadErrorMessage,
+        appendErrorMessage = appendErrorMessage,
+        loading = loading,
+        confirmedEmpty = confirmedEmpty,
+        appendLoading = appendLoading,
+        pagingDone = pagingDone,
+    )
+}
+
+private fun LazyListScope.noticesBody(
+    items: LazyPagingItems<Notice>,
+    rows: List<NoticeListRow>,
+    ui: NoticesLoadUi,
+    callbacks: NoticesListCallbacks,
+) {
+    when {
+        ui.unsupported -> item(key = "notice/unsupported", contentType = "state") {
+            MochiEmptyState(
+                title = stringResource(R.string.notices_unsupported),
+                modifier = Modifier.fillMaxWidth().testTag("notice/unsupported"),
+            )
+        }
+
+        ui.loadErrorMessage != null && rows.isEmpty() -> item(key = "notice/error", contentType = "state") {
+            ErrorState(
+                message = ui.loadErrorMessage,
+                onRetry = callbacks.onRetry,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        ui.loading -> item(key = "notice/loading", contentType = "state") {
+            Text(
+                text = stringResource(R.string.notices_loading),
+                style = MochiTheme.textStyles.bodyMedium,
+                color = MochiTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 16.dp).testTag("notice/loading"),
+            )
+        }
+
+        ui.confirmedEmpty -> item(key = "notice/empty", contentType = "state") {
+            MochiEmptyState(
+                title = stringResource(R.string.notices_empty),
+                modifier = Modifier.fillMaxWidth().testTag("notice/empty"),
+            )
+        }
+
+        else -> items(
+            items = rows,
+            key = { row ->
+                when (row) {
+                    is NoticeListRow.GroupHeader -> "notice/group-header/${row.group.name}"
+                    is NoticeListRow.NoticeItem -> "notice/item/${row.notice.id}"
+                }
+            },
+            contentType = { row ->
+                if (row is NoticeListRow.GroupHeader) "notice/header" else "notice/item"
+            },
+        ) { row ->
+            when (row) {
+                is NoticeListRow.GroupHeader -> NoticeGroupHeader(row)
+                is NoticeListRow.NoticeItem -> NoticeCard(
+                    notice = row.notice,
+                    isRead = row.isRead,
+                    type = row.type,
+                    onOpenUrl = callbacks.openUrl,
+                    onClick = {
+                        callbacks.onRead(row.notice.id)
+                        callbacks.onOpenNotice(row.notice)
+                    },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Paging 预取哨兵:进入组合(接近列表底部)时访问最后一个已加载项,
+ * 让 Paging3 按自己的 prefetchDistance 追加下一页,不再手写可见项扫描。
+ */
+@Composable
+private fun PagingLoadSentinel(items: LazyPagingItems<Notice>) {
+    val lastIndex = items.itemCount - 1
+    LaunchedEffect(lastIndex) {
+        if (lastIndex >= 0) items[lastIndex]
+    }
+    Box(Modifier.fillMaxWidth().height(1.dp))
+}
+
+private fun LoadState.Error.transitError(): TransitError =
+    (error as? NoticeLoadException)?.error ?: TransitError.Network()
 
 /** 顶栏右侧图标按钮 + 排序/操作菜单(最新在前/最早在前/一键已读)。 */
 @Composable
@@ -287,10 +345,7 @@ private fun NoticeFilterBar(
     onSelect: (NoticeScopeFilter) -> Unit,
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-            .testTag("notice/filters"),
+        modifier = Modifier.fillMaxWidth().testTag("notice/filters"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -310,90 +365,6 @@ private fun NoticeFilterBar(
 }
 
 @Composable
-private fun NoticeListBody(
-    rows: List<NoticeListRow>,
-    unsupported: Boolean,
-    loading: Boolean,
-    errorMessage: String?,
-    appendLoading: Boolean,
-    appendError: String?,
-    listState: LazyListState,
-    onOpenUrl: ((String) -> Unit)?,
-    onRetry: () -> Unit,
-    onNoticeClick: (Notice) -> Unit,
-) {
-    when {
-        unsupported -> Text(
-            stringResource(R.string.notices_unsupported),
-            style = MochiTheme.textStyles.bodyMedium,
-            color = MochiTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(16.dp).testTag("notice/unsupported"),
-        )
-
-        errorMessage != null -> ErrorState(
-            message = errorMessage,
-            onRetry = onRetry,
-            modifier = Modifier.fillMaxWidth(),
-        )
-
-        loading -> Text(
-            stringResource(R.string.notices_loading),
-            modifier = Modifier.padding(16.dp).testTag("notice/loading"),
-        )
-
-        rows.isEmpty() -> Text(
-            stringResource(R.string.notices_empty),
-            style = MochiTheme.textStyles.bodyMedium,
-            color = MochiTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(16.dp).testTag("notice/empty"),
-        )
-
-        else -> LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 16.dp),
-        ) {
-            items(
-                items = rows,
-                key = { row ->
-                    when (row) {
-                        is NoticeListRow.GroupHeader -> "notice/group-header/${row.group.name}"
-                        is NoticeListRow.NoticeItem -> "notice/item/${row.notice.id}"
-                    }
-                },
-                contentType = { row -> if (row is NoticeListRow.GroupHeader) "notice/header" else "notice/item" },
-            ) { row ->
-                when (row) {
-                    is NoticeListRow.GroupHeader -> NoticeGroupHeader(row)
-                    is NoticeListRow.NoticeItem -> NoticeCard(
-                        notice = row.notice,
-                        isRead = row.isRead,
-                        type = row.type,
-                        onOpenUrl = onOpenUrl,
-                        onClick = { onNoticeClick(row.notice) },
-                    )
-                }
-            }
-            if (appendLoading) {
-                item(key = "notice/append-loading") {
-                    Box(
-                        modifier = Modifier.fillMaxWidth().padding(16.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        MochiActivityIndicator()
-                    }
-                }
-            }
-            if (appendError != null) {
-                item(key = "notice/append-error") {
-                    ErrorState(message = appendError, onRetry = onRetry, modifier = Modifier.fillMaxWidth())
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun NoticeGroupHeader(header: NoticeListRow.GroupHeader) {
     val label = when (header.group) {
         NoticeGroupKind.UNREAD -> stringResource(R.string.notices_group_unread)
@@ -405,7 +376,7 @@ private fun NoticeGroupHeader(header: NoticeListRow.GroupHeader) {
         color = MochiTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 6.dp)
+            .padding(top = 4.dp)
             .testTag("notice/group/${header.group.name.lowercase()}"),
     )
 }
@@ -418,65 +389,82 @@ private fun NoticeScopeFilter.labelRes(): Int = when (this) {
 
 // region Preview
 
-/** 有未读(未读组置顶 + 已读组在下,含四类标签)。 */
-@Preview(showBackground = true)
-@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+/** 有未读整屏:未读组置顶 + 已读组在下,含四类标签(浅/深)。 */
+@Preview(showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(showBackground = true, widthDp = 393, heightDp = 852, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun NoticesWithUnreadPreview() {
     AllBusTheme(isDynamicColor = false) {
-        Box(Modifier.fillMaxSize().background(MochiTheme.colorScheme.background)) {
-            NoticesContent(
-                rows = buildNoticeRows(
-                    notices = previewNotices(),
-                    readIds = setOf("n-product", "n-system"),
-                    now = PreviewNow,
-                ),
-                unreadCount = 2,
-                scopeFilter = NoticeScopeFilter.ALL,
-                sortOrder = NoticeSortOrder.NEWEST_FIRST,
-                onOpenUrl = {},
-            )
-        }
+        NoticesPreview(
+            rows = buildNoticeRows(
+                notices = previewNotices(),
+                readIds = setOf("n-product", "n-system"),
+                now = PreviewNow,
+            ),
+            unreadCount = 2,
+        )
     }
 }
 
-/** 全已读:合并为单流、无组头、未读数 0。 */
-@Preview(showBackground = true)
-@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+/** 全已读整屏:合并为单流、无组头、未读数 0(浅/深)。 */
+@Preview(showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(showBackground = true, widthDp = 393, heightDp = 852, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun NoticesAllReadPreview() {
     val notices = previewNotices()
     AllBusTheme(isDynamicColor = false) {
-        Box(Modifier.fillMaxSize().background(MochiTheme.colorScheme.background)) {
-            NoticesContent(
-                rows = buildNoticeRows(
-                    notices = notices,
-                    readIds = notices.map(Notice::id).toSet(),
-                    now = PreviewNow,
-                ),
-                unreadCount = 0,
-                scopeFilter = NoticeScopeFilter.ALL,
-                sortOrder = NoticeSortOrder.NEWEST_FIRST,
-                onOpenUrl = {},
-            )
-        }
+        NoticesPreview(
+            rows = buildNoticeRows(notices, notices.map(Notice::id).toSet(), now = PreviewNow),
+            unreadCount = 0,
+        )
     }
 }
 
-/** 空态。 */
-@Preview(showBackground = true)
-@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
-private fun NoticesEmptyPreview() {
-    AllBusTheme(isDynamicColor = false) {
-        Box(Modifier.fillMaxSize().background(MochiTheme.colorScheme.background)) {
-            NoticesContent(
-                rows = emptyList(),
-                unreadCount = 0,
-                scopeFilter = NoticeScopeFilter.ALL,
-                sortOrder = NoticeSortOrder.NEWEST_FIRST,
-                onOpenUrl = {},
-            )
+private fun NoticesPreview(
+    rows: List<NoticeListRow>,
+    unreadCount: Int,
+) {
+    Box(Modifier.fillMaxSize().background(MochiTheme.colorScheme.background)) {
+        MochiLazyCompactTitleScaffold(
+            title = stringResource(R.string.notices_title),
+            actions = {
+                NoticeMenuButton(
+                    expanded = false,
+                    onExpandedChange = {},
+                    sortOrder = NoticeSortOrder.NEWEST_FIRST,
+                    onSortOrderChange = {},
+                    onMarkAllRead = {},
+                )
+            },
+            contentSpacing = 12.dp,
+        ) {
+            item(key = "preview/filters") {
+                NoticeFilterBar(
+                    selected = NoticeScopeFilter.ALL,
+                    unreadCount = unreadCount,
+                    onSelect = {},
+                )
+            }
+            items(
+                items = rows,
+                key = { row ->
+                    when (row) {
+                        is NoticeListRow.GroupHeader -> "preview/group/${row.group.name}"
+                        is NoticeListRow.NoticeItem -> "preview/item/${row.notice.id}"
+                    }
+                },
+            ) { row ->
+                when (row) {
+                    is NoticeListRow.GroupHeader -> NoticeGroupHeader(row)
+                    is NoticeListRow.NoticeItem -> NoticeCard(
+                        notice = row.notice,
+                        isRead = row.isRead,
+                        type = row.type,
+                        now = PreviewNow,
+                    )
+                }
+            }
         }
     }
 }

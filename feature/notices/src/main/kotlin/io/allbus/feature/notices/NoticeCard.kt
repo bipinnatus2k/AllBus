@@ -18,10 +18,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -44,10 +46,10 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import ui.feice.mochi.basic.MochiChip
 import ui.feice.mochi.basic.Text
-import ui.feice.mochi.effect.glass.LocalMochiBackdrop
-import ui.feice.mochi.effect.glass.MochiGlassSurface
 import ui.feice.mochi.icons.MochiIonicon
 import ui.feice.mochi.list.MochiListStatusChip
+import ui.feice.mochi.shape.MochiRoundedRectangle
+import ui.feice.mochi.theme.MochiDefaults
 import ui.feice.mochi.theme.MochiTheme
 
 private val noticeDateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd")
@@ -82,56 +84,48 @@ fun NoticeCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .clip(remember { MochiRoundedRectangle(16.dp) })
+            .background(MochiDefaults.groupedContainer())
             .testTag("notice/card/${notice.id}")
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
     ) {
-        MochiGlassSurface(
-            material = MochiTheme.materials.bar,
-            backdrop = LocalMochiBackdrop.current,
-            cornerRadius = 28.dp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("notice/${notice.id}"),
+        Column(
+            Modifier.fillMaxWidth().padding(14.dp).testTag("notice/${notice.id}"),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Column(
-                Modifier.fillMaxWidth().padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                NoticeCardHeader(notice = notice, type = resolvedType, isRead = isRead, dateText = headerDate)
+            NoticeCardHeader(notice = notice, type = resolvedType, isRead = isRead, dateText = headerDate)
+            Text(
+                (if (notice.pinned) "📌 " else "") + notice.title,
+                style = MochiTheme.textStyles.subhead.copy(fontWeight = FontWeight.SemiBold),
+                color = if (isRead) MochiTheme.colorScheme.onSurfaceVariant else MochiTheme.colorScheme.onSurface,
+            )
+            if (notice.body.isNotBlank()) {
                 Text(
-                    (if (notice.pinned) "📌 " else "") + notice.title,
-                    style = MochiTheme.textStyles.titleMedium,
-                    color = if (isRead) MochiTheme.colorScheme.onSurfaceVariant else MochiTheme.colorScheme.onSurface,
+                    notice.body,
+                    style = MochiTheme.textStyles.bodySmall,
+                    color = MochiTheme.colorScheme.onSurfaceVariant.copy(alpha = if (isRead) 0.72f else 1f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                if (notice.body.isNotBlank()) {
-                    Text(
-                        notice.body,
-                        style = MochiTheme.textStyles.bodyMedium,
-                        color = MochiTheme.colorScheme.onSurfaceVariant.copy(alpha = if (isRead) 0.72f else 1f),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                NoticeClassBadges(notice, flags)
-                if (flags.hasScope && scopeText != null) {
-                    Text(
-                        text = scopeText,
-                        style = MochiTheme.textStyles.labelMedium,
-                        color = MochiTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.testTag("notice/scope/${notice.id}"),
-                    )
-                }
-                NoticeMediaRows(notice, flags, openUrl)
-                NoticeTtsSection(notice, flags)
-                if (activeText != null) {
-                    Text(
-                        text = activeText,
-                        style = MochiTheme.textStyles.labelSmall,
-                        color = MochiTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.testTag("notice/period/${notice.id}"),
-                    )
-                }
+            }
+            NoticeClassBadges(notice, flags)
+            if (flags.hasScope && scopeText != null) {
+                Text(
+                    text = scopeText,
+                    style = MochiTheme.textStyles.labelMedium,
+                    color = MochiTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("notice/scope/${notice.id}"),
+                )
+            }
+            NoticeMediaRows(notice, flags, openUrl)
+            NoticeTtsSection(notice, flags)
+            if (activeText != null) {
+                Text(
+                    text = activeText,
+                    style = MochiTheme.textStyles.labelSmall,
+                    color = MochiTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("notice/period/${notice.id}"),
+                )
             }
         }
     }

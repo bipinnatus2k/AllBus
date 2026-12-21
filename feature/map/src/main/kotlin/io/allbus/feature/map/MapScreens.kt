@@ -1,6 +1,9 @@
+@file:Suppress("TooManyFunctions") // 三张地图屏 + 预览样本同文件集中表达
+
 package io.allbus.feature.map
 
 import android.content.Intent
+import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -36,6 +39,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.allbus.core.designsystem.semantic.ArrivalBadge
@@ -44,7 +48,11 @@ import io.allbus.core.designsystem.semantic.ErrorState
 import io.allbus.core.designsystem.semantic.StopRealtimeView
 import io.allbus.core.designsystem.semantic.errorText
 import io.allbus.core.designsystem.semantic.stopRealtimeViews
+import io.allbus.core.designsystem.theme.AllBusTheme
+import io.allbus.core.model.Arrival
+import io.allbus.core.model.BusOnRoute
 import io.allbus.core.model.DirectionId
+import io.allbus.core.model.Eta
 import io.allbus.core.model.GeoPoint
 import io.allbus.core.model.RouteArrivals
 import io.allbus.core.model.RouteDirection
@@ -53,6 +61,7 @@ import io.allbus.core.model.RouteRealtime
 import io.allbus.core.model.RouteSummary
 import io.allbus.core.model.StopId
 import io.allbus.core.model.StopOnRoute
+import io.allbus.core.model.VehicleId
 import io.allbus.core.model.VehicleStatus
 import io.allbus.core.model.distanceMetersTo
 import ui.feice.mochi.basic.MochiBarIconButton
@@ -644,3 +653,128 @@ private fun NearbyMapStationCard(item: NearbyMapStopItem, onNavigate: () -> Unit
         }
     }
 }
+
+// region Preview
+
+/** 线路地图整屏(地图开启):地图区为静态占位(WebView 不进 Preview)+ 真实顶栏/底部 sheet(浅/深)。 */
+@Preview(showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(showBackground = true, widthDp = 393, heightDp = 852, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun RouteMapScreenPreview() {
+    AllBusTheme(isDynamicColor = false) {
+        val summary = RouteSummary(
+            id = RouteId("B737"),
+            name = "B737",
+            longName = "科技园总站—世界之窗",
+        )
+        val direction = remember { previewMapDirection() }
+        val realtime = remember(summary.id, direction.id) {
+            RouteRealtime(
+                routeId = summary.id,
+                directionId = direction.id,
+                vehicles = listOf(
+                    BusOnRoute(
+                        vehicleId = VehicleId("v1"),
+                        label = "K1",
+                        atStopSeq = 2,
+                        status = VehicleStatus.AT_STOP,
+                        eta = Eta.In(3),
+                    ),
+                    BusOnRoute(
+                        vehicleId = VehicleId("v2"),
+                        label = "K2",
+                        atStopSeq = 4,
+                        status = VehicleStatus.MOVING,
+                        eta = Eta.In(9),
+                    ),
+                ),
+            )
+        }
+        MapScreenFrame(onNavigateUp = {}, topBarTestTag = "preview/route-map-topbar") {
+            Box(Modifier.fillMaxSize().background(MochiTheme.colorScheme.surfaceVariant))
+            RouteMapSheet(
+                route = summary,
+                direction = direction,
+                realtime = realtime,
+                selectedStopId = StopId("s4"),
+                selectedVehicleId = null,
+                onSelectStop = {},
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
+    }
+}
+
+/** 站点地图整屏(地图开启):地图区占位 + 真实顶栏/底部 sheet(浅/深)。 */
+@Preview(showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(showBackground = true, widthDp = 393, heightDp = 852, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun StationMapScreenPreview() {
+    AllBusTheme(isDynamicColor = false) {
+        val routes = remember {
+            listOf(
+                previewMapStationRoute("B737", "B737", "世界之窗", 3),
+                previewMapStationRoute("M245", "M245", "高新园", 6),
+                previewMapStationRoute("E19", "E19", "高新园北", 9),
+            )
+        }
+        MapScreenFrame(onNavigateUp = {}, topBarTestTag = "preview/station-map-topbar") {
+            Box(Modifier.fillMaxSize().background(MochiTheme.colorScheme.surfaceVariant))
+            StationMapSheet(
+                stopName = "科技园②站",
+                routes = routes,
+                onOpenRoute = {},
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
+    }
+}
+
+/** 独立地图页整屏:地图区占位 + 真实顶栏/站点卡(步行导航;浅/深)。 */
+@Preview(showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(showBackground = true, widthDp = 393, heightDp = 852, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun NearbyMapScreenPreview() {
+    AllBusTheme(isDynamicColor = false) {
+        MapScreenFrame(onNavigateUp = {}, topBarTestTag = "preview/nearby-map-topbar") {
+            Box(Modifier.fillMaxSize().background(MochiTheme.colorScheme.surfaceVariant))
+            NearbyMapStationCard(
+                item = NearbyMapStopItem(
+                    stopId = StopId("s1"),
+                    name = "科技园②站",
+                    position = GeoPoint(22.54, 113.95),
+                    distanceMeters = 350.0,
+                    routeNames = listOf("B737", "M245", "E19"),
+                ),
+                onNavigate = {},
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
+    }
+}
+
+private fun previewMapDirection(): RouteDirection = RouteDirection(
+    id = DirectionId("d1"),
+    name = "去程",
+    headsign = "世界之窗",
+    stops = listOf(
+        StopOnRoute(StopId("s1"), "科技园总站", 0),
+        StopOnRoute(StopId("s2"), "高新园地铁站", 1),
+        StopOnRoute(StopId("s3"), "深大地铁站", 2),
+        StopOnRoute(StopId("s4"), "科苑北站", 3),
+        StopOnRoute(StopId("s5"), "高新南环路", 4),
+    ),
+)
+
+private fun previewMapStationRoute(
+    routeId: String,
+    name: String,
+    headsign: String,
+    minutes: Int,
+): RouteArrivals = RouteArrivals(
+    route = RouteSummary(RouteId(routeId), name),
+    directionId = DirectionId("d-$routeId"),
+    arrivals = listOf(Arrival(eta = Eta.In(minutes), stopsAway = 2, headsign = headsign)),
+)
+
+// endregion

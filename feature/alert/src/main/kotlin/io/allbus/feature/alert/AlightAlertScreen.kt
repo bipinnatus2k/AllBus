@@ -81,15 +81,7 @@ fun AlightAlertScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val hint by viewModel.hint.collectAsStateWithLifecycle()
-    AppScaffold(
-        modifier = modifier,
-        title = stringResource(R.string.alight_title),
-        navigationIcon = {
-            MochiBarIconButton(onClick = onNavigateUp) {
-                MochiIonicon(name = "chevron-back", contentDescription = null)
-            }
-        },
-    ) {
+    AlightAlertScaffold(modifier = modifier, onNavigateUp = onNavigateUp) {
         when (val current = state) {
             AlightAlertUiState.Loading -> AlightCenteredText(stringResource(R.string.alight_loading))
             AlightAlertUiState.Empty -> AlightEmptyContent()
@@ -116,6 +108,26 @@ fun AlightAlertScreen(
                 onDelete = { viewModel.delete(current.alert.id) },
             )
         }
+    }
+}
+
+/** 下车提醒屏壳:顶栏「下车提醒」+ 返回(真屏与整屏预览共用)。 */
+@Composable
+private fun AlightAlertScaffold(
+    modifier: Modifier = Modifier,
+    onNavigateUp: () -> Unit = {},
+    content: @Composable () -> Unit,
+) {
+    AppScaffold(
+        modifier = modifier,
+        title = stringResource(R.string.alight_title),
+        navigationIcon = {
+            MochiBarIconButton(onClick = onNavigateUp) {
+                MochiIonicon(name = "chevron-back", contentDescription = null)
+            }
+        },
+    ) {
+        content()
     }
 }
 
@@ -672,38 +684,44 @@ private fun AlightStopPickerSheet(
 
 // region Preview
 
-@Preview(showBackground = true)
-@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Preview(showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(showBackground = true, widthDp = 393, heightDp = 852, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun AlightAlertCreatePreview() {
     AllBusTheme(isDynamicColor = false) {
         Box(Modifier.fillMaxSize().background(MochiTheme.colorScheme.background)) {
-            AlightCreateContent(state = previewAlightCreateState())
+            AlightAlertScaffold {
+                AlightCreateContent(state = previewAlightCreateState())
+            }
         }
     }
 }
 
-@Preview(showBackground = true)
-@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Preview(showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(showBackground = true, widthDp = 393, heightDp = 852, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun AlightAlertActivePreview() {
     AllBusTheme(isDynamicColor = false) {
         Box(Modifier.fillMaxSize().background(MochiTheme.colorScheme.background)) {
-            AlightTripContent(alert = previewAlightAlert(), hint = AlightHint.Both(3, 8))
+            AlightAlertScaffold {
+                AlightTripContent(alert = previewAlightAlert(), hint = AlightHint.Both(3, 8))
+            }
         }
     }
 }
 
-@Preview(showBackground = true)
-@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Preview(showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(showBackground = true, widthDp = 393, heightDp = 852, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun AlightAlertFinishedPreview() {
     AllBusTheme(isDynamicColor = false) {
         Box(Modifier.fillMaxSize().background(MochiTheme.colorScheme.background)) {
-            AlightTripContent(
-                alert = previewAlightAlert(status = AlightAlertStatus.FINISHED),
-                hint = AlightHint.Waiting,
-            )
+            AlightAlertScaffold {
+                AlightTripContent(
+                    alert = previewAlightAlert(status = AlightAlertStatus.FINISHED),
+                    hint = AlightHint.Waiting,
+                )
+            }
         }
     }
 }

@@ -183,8 +183,8 @@ private fun CommuteTasksEmpty(onCreateTask: () -> Unit) {
 
 // region Preview
 
-@Preview(showBackground = true)
-@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Preview(showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(showBackground = true, widthDp = 393, heightDp = 852, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun CommuteTasksPreview() {
     AllBusTheme(isDynamicColor = false) {
@@ -194,8 +194,8 @@ private fun CommuteTasksPreview() {
     }
 }
 
-@Preview(showBackground = true)
-@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Preview(showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(showBackground = true, widthDp = 393, heightDp = 852, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun CommuteTasksEmptyPreview() {
     AllBusTheme(isDynamicColor = false) {

@@ -4,10 +4,10 @@ import android.content.res.Configuration
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -35,17 +35,26 @@ import ui.feice.mochi.theme.MochiTheme
 
 private val StationBarItemWidth = 84.dp
 
-/** 站点详情「更多」溢出菜单项(本工单:钉选小组件;后续可扩展其它入口)。 */
+/** 站点详情「更多」溢出菜单项(钉选小组件 / 地图等)。 */
 data class StationDetailMoreItem(
     val label: String,
     val iconName: String,
     val onClick: () -> Unit,
 )
 
+/** 底栏可用态与额外菜单项(与回调分开，避免屏级函数参数膨胀)。 */
+@Immutable
+data class StationActionBarState(
+    val directionEnabled: Boolean = true,
+    val alertEnabled: Boolean = true,
+    val pinEnabled: Boolean = true,
+    val extraMoreItems: List<StationDetailMoreItem> = emptyList(),
+)
+
 /**
  * 站点详情底部操作栏(D5 键位):换向 / 提醒 / 更多。
- * 「更多」打开真实溢出菜单([MochiSheet] 列表项),收纳原顶栏的钉选小组件;
- * 换向/提醒在无可用数据时禁用。窗口 inset 由外层 AppScaffold 统一让出。
+ * 「更多」打开真实溢出菜单([MochiSheet] 列表项),收纳钉选小组件与地图入口;
+ * 换向/提醒在无可用数据时禁用。放在 [MochiToolbarScaffold] 的 toolbar 槽内使用。
  */
 @Composable
 fun StationDetailBottomBar(
@@ -53,50 +62,44 @@ fun StationDetailBottomBar(
     onOpenAlert: () -> Unit,
     onPinWidget: () -> Unit,
     modifier: Modifier = Modifier,
-    directionEnabled: Boolean = true,
-    alertEnabled: Boolean = true,
-    pinEnabled: Boolean = true,
-    extraMoreItems: List<StationDetailMoreItem> = emptyList(),
+    state: StationActionBarState = StationActionBarState(),
 ) {
     var moreExpanded by rememberSaveable { mutableStateOf(false) }
-    val pinLabel = stringResource(R.string.station_pin_widget)
     val moreLabel = stringResource(R.string.station_bar_more)
-    val menuActions = listOf(
+    val pinLabel = stringResource(R.string.station_pin_widget)
+    val moreActions = listOf(
         StationDetailMoreItem(label = pinLabel, iconName = "location", onClick = onPinWidget),
-    ) + extraMoreItems
+    ) + state.extraMoreItems
 
     MochiFloatingToolbar(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("station/bottom-toolbar"),
-        windowInsets = WindowInsets(0),
+        modifier = modifier.fillMaxWidth().testTag("station/bottom-toolbar"),
     ) {
         BottomBarItem(
             iconName = "swap-horizontal",
             label = stringResource(R.string.station_bar_direction),
             tag = "station/bar-direction",
-            enabled = directionEnabled,
+            enabled = state.directionEnabled,
             onClick = onSwitchDirection,
         )
         BottomBarItem(
             iconName = "notifications",
             label = stringResource(R.string.station_bar_alert),
             tag = "station/bar-alert",
-            enabled = alertEnabled,
+            enabled = state.alertEnabled,
             onClick = onOpenAlert,
         )
         BottomBarItem(
             iconName = "ellipsis-horizontal",
             label = moreLabel,
             tag = "station/bar-more",
-            enabled = pinEnabled || extraMoreItems.isNotEmpty(),
+            enabled = state.pinEnabled || state.extraMoreItems.isNotEmpty(),
             onClick = { moreExpanded = true },
         )
     }
     if (moreExpanded) {
         MoreMenuSheet(
             title = moreLabel,
-            actions = menuActions,
+            actions = moreActions,
             onDismiss = { moreExpanded = false },
         )
     }
@@ -116,7 +119,11 @@ private fun RowScope.BottomBarItem(
         enabled = enabled,
         width = StationBarItemWidth,
     ) {
-        BottomBarContent(iconName = iconName, label = label, modifier = Modifier.width(StationBarItemWidth))
+        BottomBarContent(
+            iconName = iconName,
+            label = label,
+            modifier = Modifier.width(StationBarItemWidth),
+        )
     }
 }
 

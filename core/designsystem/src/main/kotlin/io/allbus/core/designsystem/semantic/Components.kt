@@ -45,10 +45,12 @@ import io.allbus.core.model.StopOnRoute
 import io.allbus.core.model.TransitError
 import io.allbus.core.model.VehicleId
 import io.allbus.core.model.WheelchairAccessibility
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.delay
 import ui.feice.mochi.basic.MochiActivityIndicator
 import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.MochiSegmentedControl
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.theme.MochiTheme
@@ -190,7 +192,7 @@ private fun UpdatedCaption(fetchedAtMs: Long) {
     var nowMs by remember(fetchedAtMs) { mutableLongStateOf(fetchedAtMs) }
     LaunchedEffect(fetchedAtMs) {
         while (true) {
-            delay(1_000)
+            delay(1_000.milliseconds)
             nowMs = System.currentTimeMillis()
         }
     }
@@ -240,18 +242,17 @@ fun EmptyState(text: String, modifier: Modifier = Modifier) {
 
 @Composable
 fun ErrorState(message: String, onRetry: (() -> Unit)?, modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier.fillMaxWidth().padding(32.dp).testTag("state/error"),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(message, style = MochiTheme.textStyles.bodyLarge, color = MochiTheme.colorScheme.error)
-        if (onRetry != null) {
-            Spacer(Modifier.height(12.dp))
-            MochiButton(onClick = onRetry, modifier = Modifier.testTag("state/retry")) {
-                Text(stringResource(R.string.retry))
+    MochiEmptyState(
+        title = message,
+        modifier = modifier.testTag("state/error"),
+        action = {
+            if (onRetry != null) {
+                MochiButton(onClick = onRetry, modifier = Modifier.testTag("state/retry")) {
+                    Text(stringResource(R.string.retry))
+                }
             }
-        }
-    }
+        },
+    )
 }
 
 /** 错误类别 → 资源文案。 */

@@ -1,27 +1,26 @@
 package io.allbus.feature.routedetail
 
-import androidx.compose.foundation.layout.Arrangement
+import android.content.res.Configuration
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.allbus.core.component.layout.AppScaffold
@@ -33,22 +32,32 @@ import io.allbus.core.designsystem.semantic.StopTimeline
 import io.allbus.core.designsystem.semantic.errorText
 import io.allbus.core.designsystem.semantic.rememberShownMochiSheetState
 import io.allbus.core.designsystem.semantic.stopRealtimeViews
+import io.allbus.core.designsystem.theme.AllBusTheme
 import io.allbus.core.model.Arrival
+import io.allbus.core.model.BusOnRoute
 import io.allbus.core.model.Capability
 import io.allbus.core.model.DirectionId
+import io.allbus.core.model.Eta
 import io.allbus.core.model.Notice
 import io.allbus.core.model.Realtime
+import io.allbus.core.model.RouteArrivals
 import io.allbus.core.model.RouteDetail
 import io.allbus.core.model.RouteDirection
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.RouteRealtime
+import io.allbus.core.model.RouteSummary
 import io.allbus.core.model.StopArrivals
 import io.allbus.core.model.StopId
+import io.allbus.core.model.StopOnRoute
 import io.allbus.core.model.StopSummary
 import io.allbus.core.model.TransitOutcome
+import io.allbus.core.model.TripModification
+import io.allbus.core.model.VehicleId
+import io.allbus.core.model.VehicleStatus
 import io.allbus.core.model.dataOrNull
 import io.allbus.feature.alert.AlertConfigBottomDialogContent
 import java.time.Instant
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.launch
@@ -62,9 +71,25 @@ import ui.feice.mochi.basic.Text
 import ui.feice.mochi.basic.rememberMochiToastState
 import ui.feice.mochi.icons.MochiIconStyle
 import ui.feice.mochi.icons.MochiIonicon
+import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.theme.MochiTheme
 
 private val fetchedAtFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+
+/** 线路详情屏回调集合:屏级只传一个稳定对象,避免屏/内容函数参数膨胀。 */
+private class RouteDetailActions(
+    val onDirectionSelect: (DirectionId) -> Unit,
+    val onRefresh: () -> Unit,
+    val onSelectStop: (StopId) -> Unit,
+    val onToggleFavorite: () -> Unit,
+    val onStopClick: (StopId, RouteId) -> Unit,
+    val onPinToWidget: suspend (StopSummary, String?) -> Boolean,
+    val onSaveAlertRule: suspend (StopId, RouteId, Int, SiteId?) -> Unit,
+    val onNavigateToAlight: (RouteId, DirectionId, StopId, SiteId?) -> Unit,
+    val onNavigateToMap: (RouteId, DirectionId, SiteId?) -> Unit,
+    val mapEnabled: Boolean,
+    val site: SiteId?,
+)
 
 /**
  * 线路详情屏(smartbus-beijing 实时跟踪页布局还原):
@@ -87,87 +112,82 @@ fun RouteDetailScreen(
     onNavigateToMap: (RouteId, DirectionId, SiteId?) -> Unit = { _, _, _ -> },
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val arrivals by viewModel.arrivalsForSelected.collectAsStateWithLifecycle()
     // 退出(返回/顶栏/切 Tab)时落浏览历史:路线 + 当前方向 + 当前选中站,供历史行实时到站参照。
     DisposableEffect(viewModel) {
         onDispose { viewModel.recordHistoryOnExit() }
     }
-    val name = state.detail?.getOrNull()?.route?.name ?: stringResource(R.string.route_title)
-    val currentOnNavigateUp by rememberUpdatedState(onNavigateUp)
-    val favorite = state.favorite
-    // 屏内自持顶栏(宿主不包 Scaffold);原 ProvideTopBarConfig + 宿主统一顶栏已随架构调整移除。
     AppScaffold(
         modifier = modifier.fillMaxSize(),
-        title = name,
-        navigationIcon = {
-            MochiBarIconButton(onClick = currentOnNavigateUp) {
-                MochiIonicon(name = "arrow-back", contentDescription = null)
-            }
-        },
+        title = state.detail?.getOrNull()?.route?.name ?: stringResource(R.string.route_title),
+        navigationIcon = { MochiBackButton(onClick = onNavigateUp) },
         actions = {
             MochiBarIconButton(onClick = viewModel::toggleFavorite) {
                 MochiIonicon(
                     name = "heart",
-                    style = if (favorite) MochiIconStyle.Filled else MochiIconStyle.Outline,
+                    style = if (state.favorite) MochiIconStyle.Filled else MochiIconStyle.Outline,
                     contentDescription = stringResource(
-                        if (favorite) R.string.route_unfavorite else R.string.route_favorite,
+                        if (state.favorite) R.string.route_unfavorite else R.string.route_favorite,
                     ),
                 )
             }
         },
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize(),
-        ) {
-            when (val detail = state.detail) {
-                is TransitOutcome.Err -> ErrorState(
-                    message = errorText(detail.error),
-                    onRetry = viewModel::reloadDetail,
-                    modifier = Modifier.padding(16.dp),
-                )
-
-                is TransitOutcome.Ok -> RouteDetailContent(
+        when (val detail = state.detail) {
+            null -> Unit
+            is TransitOutcome.Err -> ErrorState(
+                message = errorText(detail.error),
+                onRetry = viewModel::reloadDetail,
+                modifier = Modifier.padding(16.dp),
+            )
+            is TransitOutcome.Ok -> {
+                val arrivals by viewModel.arrivalsForSelected.collectAsStateWithLifecycle()
+                RouteDetailContent(
                     detail = detail.value,
                     state = state,
                     arrivals = arrivals,
-                    onDirectionSelect = viewModel::switchDirection,
-                    onRefresh = viewModel::refresh,
-                    onSelectStop = viewModel::selectStop,
-                    onToggleFavorite = viewModel::toggleFavorite,
-                    onStopClick = onNavigateStop,
-                    onPinToWidget = onPinToWidget,
-                    onSaveAlertRule = onSaveAlertRule,
-                    onNavigateToAlight = onNavigateToAlight,
-                    mapEnabled = mapEnabled,
-                    onNavigateToMap = onNavigateToMap,
-                    site = viewModel.site,
+                    actions = RouteDetailActions(
+                        onDirectionSelect = viewModel::switchDirection,
+                        onRefresh = viewModel::refresh,
+                        onSelectStop = viewModel::selectStop,
+                        onToggleFavorite = viewModel::toggleFavorite,
+                        onStopClick = onNavigateStop,
+                        onPinToWidget = onPinToWidget,
+                        onSaveAlertRule = onSaveAlertRule,
+                        onNavigateToAlight = onNavigateToAlight,
+                        onNavigateToMap = onNavigateToMap,
+                        mapEnabled = mapEnabled,
+                        site = viewModel.site,
+                    ),
                 )
-
-                null -> Unit
             }
         }
     }
 }
 
-@Suppress("LongMethod") // 屏内容装配:元信息/公告/改道/焦点卡/时间轴/底栏在同一布局层级中
+/** 当前屏渲染所需的派生快照(方向/选中站/能力门控结果),由 [RouteDetailContent] 一次计算后下发。 */
+private class RouteDetailScene(
+    val detail: RouteDetail,
+    val direction: RouteDirection,
+    val selectedStop: StopOnRoute?,
+    val selectedStopId: StopId?,
+    val arrivals: Realtime<StopArrivals>?,
+    val realtime: Realtime<RouteRealtime>,
+    val scopedNotices: List<Notice>,
+    val favorite: Boolean,
+    val modifications: List<TripModification>,
+    val showFareInfo: Boolean,
+    val showFrequency: Boolean,
+    val showArrivalDetails: Boolean,
+    val stopNames: List<String>,
+)
+
 @Composable
 private fun RouteDetailContent(
     detail: RouteDetail,
     state: RouteDetailUiState,
     arrivals: Realtime<StopArrivals>?,
-    onDirectionSelect: (DirectionId) -> Unit,
-    onRefresh: () -> Unit,
-    onSelectStop: (StopId) -> Unit,
-    onToggleFavorite: () -> Unit,
-    onStopClick: (StopId, RouteId) -> Unit,
-    onPinToWidget: suspend (StopSummary, String?) -> Boolean,
-    onSaveAlertRule: suspend (StopId, RouteId, Int, SiteId?) -> Unit,
-    onNavigateToAlight: (RouteId, DirectionId, StopId, SiteId?) -> Unit,
+    actions: RouteDetailActions,
     modifier: Modifier = Modifier,
-    site: SiteId? = null,
-    mapEnabled: Boolean = false,
-    onNavigateToMap: (RouteId, DirectionId, SiteId?) -> Unit = { _, _, _ -> },
 ) {
     val toastState = rememberMochiToastState()
     val scope = rememberCoroutineScope()
@@ -184,113 +204,67 @@ private fun RouteDetailContent(
     val pinDoneText = stringResource(R.string.route_pin_done)
     val pinMissingText = stringResource(R.string.route_pin_missing)
     val alertSavedText = stringResource(R.string.route_alert_saved)
-    val stopNames = remember(direction) { direction.stops.map { it.name } }
-    // §19 能力门控:改道横幅只在后端声明 TRIP_MODIFICATIONS 后展示;
-    // route_detail 静态改道 + route_realtime 实时改道合并去重(仅实现其一的后端也能展示)。
     val modifications = remember(state.staticModifications, state.realtime, state.caps) {
-        if (Capability.TRIP_MODIFICATIONS !in state.caps) {
-            emptyList()
-        } else {
-            (state.staticModifications + state.realtime.dataOrNull?.modifications.orEmpty())
-                .distinctBy { it.id to it.tripIds }
-        }
+        routeModifications(state)
     }
-    // 票价/频率/到站增强同理按声明门控;字段缺失再隐藏(§19「字段缺失即隐藏」)
-    val showFareInfo = Capability.FARE_INFO in state.caps
-    val showFrequency = Capability.FREQUENCY_INFO in state.caps
-    val showArrivalDetails = Capability.ARRIVAL_DETAILS in state.caps
+    val scene = RouteDetailScene(
+        detail = detail,
+        direction = direction,
+        selectedStop = selectedStop,
+        selectedStopId = state.selectedStopId,
+        arrivals = arrivals,
+        realtime = state.realtime,
+        scopedNotices = state.scopedNotices,
+        favorite = state.favorite,
+        modifications = modifications,
+        showFareInfo = Capability.FARE_INFO in state.caps,
+        showFrequency = Capability.FREQUENCY_INFO in state.caps,
+        showArrivalDetails = Capability.ARRIVAL_DETAILS in state.caps,
+        stopNames = remember(direction) { direction.stops.map { it.name } },
+    )
+    val switchDirection: () -> Unit = {
+        detail.directions.firstOrNull { it.id != dir }?.let { actions.onDirectionSelect(it.id) }
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
-            val switchDirection: () -> Unit = {
-                detail.directions.firstOrNull { it.id != dir }?.let { onDirectionSelect(it.id) }
-            }
-            RouteMetaBar(
-                startName = direction.stops.first().name,
-                endName = direction.headsign ?: direction.stops.last().name,
-                firstBus = direction.firstBus,
-                lastBus = direction.lastBus,
-                fare = direction.fare,
-                fareInfo = if (showFareInfo) direction.fareInfo else null,
-                frequency = if (showFrequency) direction.frequency else null,
+            RouteDetailHeader(
+                scene = scene,
+                actions = actions,
                 onOpenSchedule = { showSchedule = true },
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
-            // 场景化运营提醒:只显示命中当前线路/方向的 scope 公告;无匹配时整块隐藏。
-            RouteScopedNotices(state.scopedNotices)
-            if (modifications.isNotEmpty()) {
-                DetourBanner(
-                    modifications = modifications,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-            }
-            if (selectedStop != null) {
-                FocusCard(
-                    stopName = selectedStop?.name.orEmpty(),
-                    arrivals = arrivalsForDirection(arrivals, dir),
-                    firstBus = direction.firstBus,
-                    favorite = state.favorite,
-                    onToggleFavorite = onToggleFavorite,
-                    onOpenStop = { selectedStop?.let { onStopClick(it.stopId, detail.route.id) } },
-                    showArrivalDetails = showArrivalDetails,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-            }
-            RouteTimelineView(
-                direction = direction,
-                realtime = state.realtime,
+            RouteDetailBottomSection(
+                scene = scene,
+                actions = actions,
                 verticalView = verticalView,
-                selectedStopId = state.selectedStopId,
-                onRetry = onRefresh,
-                onSelectStop = onSelectStop,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-            )
-            RouteDetailBottomBar(
-                isVerticalView = verticalView,
                 onOpenSchedule = { showSchedule = true },
                 onOpenAlert = { showAlert = true },
                 onToggleView = { verticalView = !verticalView },
                 onPinWidget = {
                     scope.launch {
                         val target = selectedStop ?: direction.stops.first()
-                        val summary = StopSummary(target.stopId, target.name, target.position, listOf(detail.route.id))
-                        val pinned = onPinToWidget(summary, detail.route.id.raw)
+                        val summary = StopSummary(
+                            target.stopId,
+                            target.name,
+                            target.position,
+                            listOf(detail.route.id),
+                        )
+                        val pinned = actions.onPinToWidget(summary, detail.route.id.raw)
                         toastState.show(if (pinned) pinDoneText else pinMissingText)
                     }
                 },
                 onSwitchDirection = switchDirection,
-                extraMoreItems = listOf(
-                    // 工单 13:溢出菜单追加「下车提醒」,带入当前线路/方向/选中站/站点归属
-                    RouteDetailMoreItem(
-                        label = stringResource(R.string.route_menu_alight),
-                        iconName = "notifications",
-                        onClick = {
-                            val target = selectedStop ?: direction.stops.first()
-                            onNavigateToAlight(detail.route.id, direction.id, target.stopId, site)
-                        },
-                    ),
-                    // 工单 19:「显示地图」开关开启时追加「地图」(ionicons `map`,已确认存在);关时整项不出现
-                ) + routeMapMoreItems(
-                    mapEnabled = mapEnabled,
-                    label = stringResource(R.string.route_menu_map),
-                    onClick = { onNavigateToMap(detail.route.id, direction.id, site) },
-                ),
             )
         }
-        // 刷新 FAB(仿 web 版 RefreshButton):悬于底栏上方右下角
+        // 刷新 FAB:悬于底栏上方右下角
         RefreshFab(
             refreshing = refreshing,
             fetchedAtMs = fetchedAtMs,
-            onRefresh = onRefresh,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 16.dp, bottom = 80.dp),
+            onRefresh = actions.onRefresh,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 80.dp),
         )
         MochiToastHost(state = toastState, modifier = Modifier.align(Alignment.BottomCenter))
     }
-
     if (showSchedule) {
         ScheduleSheet(
             routeName = detail.route.name,
@@ -304,15 +278,110 @@ private fun RouteDetailContent(
         AlertRuleSheet(
             routeName = detail.route.name,
             defaultStopName = selectedStop?.name ?: direction.stops.first().name,
-            stopNames = stopNames,
+            stopNames = scene.stopNames,
             onConfirmRule = { stopName, leadMinutes ->
                 val target = direction.stops.firstOrNull { it.name == stopName } ?: direction.stops.first()
-                onSaveAlertRule(target.stopId, detail.route.id, leadMinutes, site)
+                actions.onSaveAlertRule(target.stopId, detail.route.id, leadMinutes, actions.site)
                 toastState.show(alertSavedText)
             },
             onDismiss = { showAlert = false },
         )
     }
+}
+
+private fun routeModifications(state: RouteDetailUiState): List<TripModification> =
+    if (Capability.TRIP_MODIFICATIONS !in state.caps) {
+        emptyList()
+    } else {
+        (state.staticModifications + state.realtime.dataOrNull?.modifications.orEmpty())
+            .distinctBy { it.id to it.tripIds }
+    }
+
+@Composable
+private fun RouteDetailHeader(
+    scene: RouteDetailScene,
+    actions: RouteDetailActions,
+    onOpenSchedule: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        RouteMetaBar(
+            startName = scene.direction.stops.first().name,
+            endName = scene.direction.headsign ?: scene.direction.stops.last().name,
+            firstBus = scene.direction.firstBus,
+            lastBus = scene.direction.lastBus,
+            fare = scene.direction.fare,
+            fareInfo = if (scene.showFareInfo) scene.direction.fareInfo else null,
+            frequency = if (scene.showFrequency) scene.direction.frequency else null,
+            onOpenSchedule = onOpenSchedule,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+        // 场景化运营提醒:只显示命中当前线路/方向的 scope 公告;无匹配时整块隐藏。
+        RouteScopedNotices(scene.scopedNotices)
+        if (scene.modifications.isNotEmpty()) {
+            DetourBanner(
+                modifications = scene.modifications,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }
+        scene.selectedStop?.let { stop ->
+            FocusCard(
+                stopName = stop.name,
+                arrivals = arrivalsForDirection(scene.arrivals, scene.direction.id),
+                firstBus = scene.direction.firstBus,
+                favorite = scene.favorite,
+                onToggleFavorite = actions.onToggleFavorite,
+                onOpenStop = { actions.onStopClick(stop.stopId, scene.detail.route.id) },
+                showArrivalDetails = scene.showArrivalDetails,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.RouteDetailBottomSection(
+    scene: RouteDetailScene,
+    actions: RouteDetailActions,
+    verticalView: Boolean,
+    onOpenSchedule: () -> Unit,
+    onOpenAlert: () -> Unit,
+    onToggleView: () -> Unit,
+    onPinWidget: () -> Unit,
+    onSwitchDirection: () -> Unit,
+) {
+    RouteTimelineView(
+        direction = scene.direction,
+        realtime = scene.realtime,
+        verticalView = verticalView,
+        selectedStopId = scene.selectedStopId,
+        onRetry = actions.onRefresh,
+        onSelectStop = actions.onSelectStop,
+        modifier = Modifier.fillMaxWidth().weight(1f),
+    )
+    RouteDetailBottomBar(
+        isVerticalView = verticalView,
+        onOpenSchedule = onOpenSchedule,
+        onOpenAlert = onOpenAlert,
+        onToggleView = onToggleView,
+        onPinWidget = onPinWidget,
+        onSwitchDirection = onSwitchDirection,
+        extraMoreItems = listOf(
+            // 工单 13:溢出菜单追加「下车提醒」,带入当前线路/方向/选中站/站点归属
+            RouteDetailMoreItem(
+                label = stringResource(R.string.route_menu_alight),
+                iconName = "notifications",
+                onClick = {
+                    val direction = scene.direction
+                    val target = scene.selectedStop ?: direction.stops.first()
+                    actions.onNavigateToAlight(scene.detail.route.id, direction.id, target.stopId, actions.site)
+                },
+            ),
+        ) + routeMapMoreItems(
+            mapEnabled = actions.mapEnabled,
+            label = stringResource(R.string.route_menu_map),
+            onClick = { actions.onNavigateToMap(scene.detail.route.id, scene.direction.id, actions.site) },
+        ),
+    )
 }
 
 /** 场景化公告横幅:无匹配(空列表)时整块不渲染。 */
@@ -344,11 +413,13 @@ private fun AlertRuleSheet(
                 stopName = defaultStopName,
                 stops = stopNames,
                 onConfirm = { stopName, leadMinutes ->
-                    // 先落库再收起:弹层的 rememberCoroutineScope 会随组合移除被取消,
-                    // 先 dismiss 会让写入落空(与 HomeDetailScaffold 同一修法)
+                    // 先落库再收起:弹层的作用域会随组合移除被取消;finally 保证异常/取消也收起。
                     scope.launch {
-                        runCatching { onConfirmRule(stopName, leadMinutes) }
-                        onDismiss()
+                        try {
+                            onConfirmRule(stopName, leadMinutes)
+                        } finally {
+                            onDismiss()
+                        }
                     }
                 },
                 onDismiss = onDismiss,
@@ -364,7 +435,6 @@ private fun RefreshFab(
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // 原刷新中的图标旋转动画已随性能排查移除,仅保留文案状态切换。
     val text = if (refreshing) {
         stringResource(R.string.route_refreshing)
     } else {
@@ -373,8 +443,6 @@ private fun RefreshFab(
         } ?: "--:--"
         stringResource(R.string.route_refresh_updated, hhMm)
     }
-    // M3 Surface 胶囊 → MochiButton 玻璃样式(docs/liquid-glass-migration.md §四#12):
-    // 浮在内容上的玻璃按钮,backdrop 取 LocalMochiBackdrop.current(组件默认值);玻璃关时回退 Tonal 实色。
     MochiButton(
         onClick = onRefresh,
         style = MochiButtonStyle.Glass,
@@ -452,3 +520,133 @@ private fun arrivalsForDirection(realtime: Realtime<StopArrivals>?, directionId:
     val route = data.routes.firstOrNull { it.directionId == directionId } ?: data.routes.firstOrNull()
     return route?.arrivals?.take(2).orEmpty()
 }
+
+// region Preview
+
+/** 线路详情整屏(地图关闭):顶栏 + 信息卡 + 焦点卡 + 线路图 + 底栏 + 刷新钮(浅/深)。 */
+@Preview(showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(showBackground = true, widthDp = 393, heightDp = 852, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun RouteDetailPreview() {
+    AllBusTheme(isDynamicColor = false) {
+        val detail = remember { previewRouteDetail() }
+        val state = remember(detail) { previewRouteDetailState(detail) }
+        val arrivals = remember(detail) { previewRouteArrivals(detail) }
+        val actions = remember { previewRouteDetailActions() }
+        AppScaffold(
+            modifier = Modifier.fillMaxSize(),
+            title = detail.route.name,
+            navigationIcon = { MochiBackButton(onClick = {}) },
+            actions = {
+                MochiBarIconButton(onClick = {}) {
+                    MochiIonicon(
+                        name = "heart",
+                        style = MochiIconStyle.Filled,
+                        contentDescription = stringResource(R.string.route_unfavorite),
+                    )
+                }
+            },
+        ) {
+            RouteDetailContent(
+                detail = detail,
+                state = state,
+                arrivals = arrivals,
+                actions = actions,
+            )
+        }
+    }
+}
+
+private fun previewRouteDetail(): RouteDetail {
+    val direction = RouteDirection(
+        id = DirectionId("d1"),
+        name = "去程",
+        headsign = "世界之窗",
+        firstBus = LocalTime.of(6, 0),
+        lastBus = LocalTime.of(22, 30),
+        fare = "¥2",
+        stops = listOf(
+            StopOnRoute(StopId("s1"), "科技园总站", 0),
+            StopOnRoute(StopId("s2"), "高新园地铁站", 1),
+            StopOnRoute(StopId("s3"), "深大地铁站", 2),
+            StopOnRoute(StopId("s4"), "科苑北站", 3),
+            StopOnRoute(StopId("s5"), "高新南环路", 4),
+            StopOnRoute(StopId("s6"), "世界之窗", 5),
+        ),
+    )
+    return RouteDetail(
+        route = RouteSummary(
+            id = RouteId("B737"),
+            name = "B737 路",
+            longName = "科技园总站—世界之窗",
+        ),
+        directions = listOf(direction),
+    )
+}
+
+private fun previewRouteDetailState(detail: RouteDetail): RouteDetailUiState {
+    val direction = detail.directions.first()
+    return RouteDetailUiState(
+        detail = TransitOutcome.Ok(detail),
+        directionId = direction.id,
+        realtime = Realtime.Ready(
+            data = RouteRealtime(
+                routeId = detail.route.id,
+                directionId = direction.id,
+                vehicles = listOf(
+                    BusOnRoute(
+                        vehicleId = VehicleId("v1"),
+                        label = "K1",
+                        atStopSeq = 2,
+                        status = VehicleStatus.AT_STOP,
+                        eta = Eta.In(3),
+                    ),
+                    BusOnRoute(
+                        vehicleId = VehicleId("v2"),
+                        label = "K2",
+                        atStopSeq = 4,
+                        status = VehicleStatus.MOVING,
+                        eta = Eta.In(9),
+                    ),
+                ),
+            ),
+            fetchedAtMs = 1_700_000_000_000L,
+        ),
+        favorite = true,
+        selectedStopId = StopId("s4"),
+        caps = setOf(Capability.ARRIVAL_DETAILS),
+    )
+}
+
+private fun previewRouteArrivals(detail: RouteDetail): Realtime<StopArrivals> = Realtime.Ready(
+    data = StopArrivals(
+        stop = StopSummary(StopId("s4"), "科苑北站"),
+        routes = listOf(
+            RouteArrivals(
+                route = detail.route,
+                directionId = detail.directions.first().id,
+                arrivals = listOf(
+                    Arrival(eta = Eta.In(3), stopsAway = 2),
+                    Arrival(eta = Eta.In(9), stopsAway = 5),
+                ),
+            ),
+        ),
+    ),
+    fetchedAtMs = 1_700_000_000_000L,
+)
+
+private fun previewRouteDetailActions(): RouteDetailActions = RouteDetailActions(
+    onDirectionSelect = {},
+    onRefresh = {},
+    onSelectStop = {},
+    onToggleFavorite = {},
+    onStopClick = { _, _ -> },
+    onPinToWidget = { _, _ -> true },
+    onSaveAlertRule = { _, _, _, _ -> },
+    onNavigateToAlight = { _, _, _, _ -> },
+    onNavigateToMap = { _, _, _ -> },
+    mapEnabled = false,
+    site = null,
+)
+
+// endregion

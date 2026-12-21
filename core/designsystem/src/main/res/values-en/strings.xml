@@ -8,6 +8,12 @@
     </plurals>
     <string name="arrival_badge_no_info">—</string>
 
+    <plurals name="route_card_stops_away">
+        <item quantity="one">%1$d stop away</item>
+        <item quantity="other">%1$d stops away</item>
+    </plurals>
+    <string name="route_card_no_realtime">No live data</string>
+
     <string name="arrival_uncertainty_range">%1$d–%2$d min</string>
     <string name="arrival_delay_minutes">%1$d min late</string>
     <string name="arrival_early_minutes">%1$d min early</string>

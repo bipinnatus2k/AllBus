@@ -83,6 +83,54 @@ private data class SettingsSnapshot(
     val autoCities: Map<String, String> = emptyMap(),
 )
 
+private data class SettingsPrefsSnapshot(
+    val appearance: AppearancePrefs,
+    val notification: NotificationPrefs,
+    val dataPrivacy: DataPrivacyState,
+)
+
+private fun notificationPrefsFlow(store: SettingsStore): Flow<NotificationPrefs> {
+    val switches = combine(
+        store.arrivalAlertsEnabledFlow(),
+        store.operationalAlertsEnabledFlow(),
+        store.serviceAlertsEnabledFlow(),
+        store.alertLeadStopsFlow(),
+    ) { arrival, operational, service, leadStops ->
+        NotificationSwitches(arrival, operational, service, leadStops)
+    }
+    val rules = combine(
+        store.alertLeadMinutesFlow(),
+        store.quietHoursFlow(),
+        store.reminderSoundFlow(),
+    ) { leadMinutes, quietHours, sound ->
+        NotificationRules(leadMinutes, quietHours, sound)
+    }
+    return combine(switches, rules) { s, r ->
+        NotificationPrefs(
+            arrivalAlertsEnabled = s.arrival,
+            operationalAlertsEnabled = s.operational,
+            serviceAlertsEnabled = s.service,
+            alertLeadStops = s.leadStops,
+            alertLeadMinutes = r.leadMinutes,
+            quietHours = r.quietHours,
+            reminderSound = r.sound,
+        )
+    }
+}
+
+private data class NotificationSwitches(
+    val arrival: Boolean,
+    val operational: Boolean,
+    val service: Boolean,
+    val leadStops: Int,
+)
+
+private data class NotificationRules(
+    val leadMinutes: Int,
+    val quietHours: QuietHours,
+    val sound: String,
+)
+
 /**
  * 设置 + 后端管理 + 插件启停/配置 + 到站提醒规则(docs/architecture.md §10/§12)。
  *
@@ -108,54 +156,30 @@ class SettingsViewModel(
     val events: SharedFlow<SettingsEvent> = event
 
     /** 外观设置页状态(背景模式 / 主题色 / 氛围强度 / 显示地图 / 跟随昼夜)。 */
-    val appearancePrefs: StateFlow<AppearancePrefs> =
-        (
-            settingsStore?.let { store ->
-                combine(
-                    store.backgroundModeFlow(),
-                    store.themeColorFlow(),
-                    store.ambienceStrengthFlow(),
-                    store.showMapEnabledFlow(),
-                    store.followDayNightEnabledFlow(),
-                ) { bg, tc, amb, showMap, follow ->
-                    AppearancePrefs(
-                        backgroundMode = bg,
-                        themeColor = tc,
-                        ambienceStrength = amb,
-                        showMapEnabled = showMap,
-                        followDayNightEnabled = follow,
-                    )
-                }
-            } ?: flowOf(AppearancePrefs())
-            ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppearancePrefs())
+    val appearancePrefs: StateFlow<AppearancePrefs> = (
+        settingsStore?.let { store ->
+            combine(
+                store.backgroundModeFlow(),
+                store.themeColorFlow(),
+                store.ambienceStrengthFlow(),
+                store.showMapEnabledFlow(),
+                store.followDayNightEnabledFlow(),
+            ) { bg, tc, amb, showMap, follow ->
+                AppearancePrefs(
+                    backgroundMode = bg,
+                    themeColor = tc,
+                    ambienceStrength = amb,
+                    showMapEnabled = showMap,
+                    followDayNightEnabled = follow,
+                )
+            }
+        } ?: flowOf(AppearancePrefs())
+        ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppearancePrefs())
 
     /** 通知设置页状态(三开关 + 提前量 + 免打扰 + 提醒声音)。 */
-    val notificationPrefs: StateFlow<NotificationPrefs> =
-        (
-            settingsStore?.let { store ->
-                combine(
-                    store.arrivalAlertsEnabledFlow(),
-                    store.operationalAlertsEnabledFlow(),
-                    store.serviceAlertsEnabledFlow(),
-                    store.alertLeadStopsFlow(),
-                    store.alertLeadMinutesFlow(),
-                    store.quietHoursFlow(),
-                    store.reminderSoundFlow(),
-                ) { acc ->
-                    @Suppress("UNCHECKED_CAST")
-                    val a = acc.toList()
-                    NotificationPrefs(
-                        arrivalAlertsEnabled = a[0] as Boolean,
-                        operationalAlertsEnabled = a[1] as Boolean,
-                        serviceAlertsEnabled = a[2] as Boolean,
-                        alertLeadStops = a[3] as Int,
-                        alertLeadMinutes = a[4] as Int,
-                        quietHours = a[5] as QuietHours,
-                        reminderSound = a[6] as String,
-                    )
-                }
-            } ?: flowOf(NotificationPrefs())
-            ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), NotificationPrefs())
+    val notificationPrefs: StateFlow<NotificationPrefs> = (
+        settingsStore?.let(::notificationPrefsFlow) ?: flowOf(NotificationPrefs())
+        ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), NotificationPrefs())
 
     /** 数据与隐私状态(缓存大小由界面 IO 测量回填;仅 Wi-Fi 开关走本地 store 流或默认关闭)。 */
     val dataPrivacyState: StateFlow<DataPrivacyState> = combine(
@@ -179,28 +203,25 @@ class SettingsViewModel(
     val uiState: StateFlow<SettingsUiState> = combine(
         snapshot,
         alertRules.rules(),
-        appearancePrefs,
-        notificationPrefs,
-        dataPrivacyState,
         activeAlightAlert,
         firstEnabledCommuteTask,
-    ) { acc ->
-        @Suppress("UNCHECKED_CAST")
-        val a = acc.toList()
-        val s = a[0] as SettingsSnapshot
+        combine(appearancePrefs, notificationPrefs, dataPrivacyState) { appearance, notification, privacy ->
+            SettingsPrefsSnapshot(appearance, notification, privacy)
+        },
+    ) { backend, rules, alight, commute, prefs ->
         SettingsUiState(
-            backends = s.backends,
-            activeId = s.activeId,
-            alertRules = a[1] as List<AlertRule>,
-            pluginToggles = s.pluginToggles,
-            configs = s.configs,
-            cityDirectories = s.cityDirectories,
-            autoCities = s.autoCities,
-            appearance = a[2] as AppearancePrefs,
-            notification = a[3] as NotificationPrefs,
-            dataPrivacy = a[4] as DataPrivacyState,
-            alightAlert = a[5] as AlightAlert?,
-            commuteTask = a[6] as CommuteTask?,
+            backends = backend.backends,
+            activeId = backend.activeId,
+            alertRules = rules,
+            pluginToggles = backend.pluginToggles,
+            configs = backend.configs,
+            cityDirectories = backend.cityDirectories,
+            autoCities = backend.autoCities,
+            appearance = prefs.appearance,
+            notification = prefs.notification,
+            dataPrivacy = prefs.dataPrivacy,
+            alightAlert = alight,
+            commuteTask = commute,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
 

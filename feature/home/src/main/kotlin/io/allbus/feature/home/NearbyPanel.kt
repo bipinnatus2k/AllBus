@@ -16,8 +16,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -35,9 +37,9 @@ import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.icons.MochiIonicon
-import ui.feice.mochi.list.MochiListCard
 import ui.feice.mochi.navigation.MochiTabScaffoldDefaults
 import ui.feice.mochi.shape.MochiRoundedRectangle
+import ui.feice.mochi.theme.MochiDefaults
 import ui.feice.mochi.theme.MochiTheme
 
 /** 附近面板卡片间距(§五.2 间距刻度)。 */
@@ -258,11 +260,7 @@ private fun NearbyContent(
     }
 }
 
-/**
- * 附近面板标题区:大标题「附近」+ 半径副标题。
- * 副标题按实际过滤半径 [NEARBY_RADIUS_METERS] 格式化(Q-c,不写死设计稿 300 米);
- * 有定位文案用「%1$s …范围内」,无则用「当前区域 …范围内」。
- */
+/** 附近面板标题区:大标题「附近」+ 半径副标题(按实际过滤半径 [NEARBY_RADIUS_METERS] 格式化,Q-c)。 */
 @Composable
 internal fun NearbyPanelTitle(
     locationLabel: String?,
@@ -273,12 +271,12 @@ internal fun NearbyPanelTitle(
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
             text = stringResource(R.string.home_nearby_panel_title),
-            style = MochiTheme.textStyles.headlineMedium.copy(fontWeight = FontWeight.Bold),
+            style = MochiTheme.textStyles.titleLarge.copy(fontWeight = FontWeight.SemiBold),
             modifier = Modifier.testTag("home/nearby-title"),
         )
         Text(
             text = subtitle,
-            style = MochiTheme.textStyles.subhead,
+            style = MochiTheme.textStyles.bodySmall,
             color = MochiTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -327,56 +325,57 @@ internal fun NearbyPreviewStopCard(
 ) {
     val nextMinutes = nearbyNextMinutes(stop.routes)
     val nextText = nextMinutes?.let { stringResource(R.string.home_nearby_arrival_in_minutes, it) }
-    MochiListCard(modifier = modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onOpenStop)
-                .padding(horizontal = 16.dp, vertical = 12.dp)
-                .testTag("home/nearby-card-open-${stop.stopId.raw}"),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+    val shape = remember { MochiRoundedRectangle(20.dp) }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(MochiDefaults.groupedContainer())
+            .clickable(onClick = onOpenStop)
+            .padding(16.dp)
+            .testTag("home/nearby-card-open-${stop.stopId.raw}"),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            Text(
+                text = stop.name,
+                style = MochiTheme.textStyles.subhead.copy(fontWeight = FontWeight.SemiBold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            stop.distanceMeters?.let { distance ->
                 Text(
-                    text = stop.name,
-                    style = MochiTheme.textStyles.subhead.copy(fontWeight = FontWeight.SemiBold),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                stop.distanceMeters?.let { distance ->
-                    Text(
-                        text = stringResource(R.string.home_nearby_distance_suffix, formatDistance(distance)),
-                        style = MochiTheme.textStyles.footnote,
-                        color = MochiTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        modifier = Modifier.padding(start = 4.dp),
-                    )
-                }
-                Spacer(Modifier.weight(1f))
-                if (nextText != null) {
-                    Text(
-                        text = nextText,
-                        style = MochiTheme.textStyles.footnote.copy(fontWeight = FontWeight.SemiBold),
-                        color = MochiTheme.colorScheme.primary,
-                        maxLines = 1,
-                        modifier = Modifier.testTag("home/nearby-next"),
-                    )
-                }
-            }
-            when {
-                stop.loading -> RouteListItemPlaceholder()
-                stop.routes.isEmpty() -> Text(
-                    text = noRealtimeText(),
+                    text = stringResource(R.string.home_nearby_distance_suffix, formatDistance(distance)),
                     style = MochiTheme.textStyles.bodySmall,
                     color = MochiTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    modifier = Modifier.padding(start = 4.dp),
                 )
-
-                else -> NearbyRouteChips(routeNames = nearbyRouteNames(stop.routes))
             }
+            Spacer(Modifier.weight(1f))
+            if (nextText != null) {
+                Text(
+                    text = nextText,
+                    style = MochiTheme.textStyles.footnote.copy(fontWeight = FontWeight.SemiBold),
+                    color = MochiTheme.colorScheme.primary,
+                    maxLines = 1,
+                    modifier = Modifier.testTag("home/nearby-next"),
+                )
+            }
+        }
+        when {
+            stop.loading -> RouteListItemPlaceholder()
+            stop.routes.isEmpty() -> Text(
+                text = noRealtimeText(),
+                style = MochiTheme.textStyles.bodySmall,
+                color = MochiTheme.colorScheme.onSurfaceVariant,
+            )
+
+            else -> NearbyRouteChips(routeNames = nearbyRouteNames(stop.routes))
         }
     }
 }
@@ -400,7 +399,7 @@ internal fun NearbyRouteChips(routeNames: List<String>, modifier: Modifier = Mod
             ) {
                 Text(
                     text = name,
-                    style = MochiTheme.textStyles.footnote.copy(fontWeight = FontWeight.SemiBold),
+                    style = MochiTheme.textStyles.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = MochiTheme.colorScheme.primary,
                     maxLines = 1,
                 )

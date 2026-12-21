@@ -1,6 +1,11 @@
 package io.allbus.feature.home
 
+import android.content.res.Configuration
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -9,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -33,6 +39,7 @@ import io.allbus.core.data.nearbyStopRowKey
 import io.allbus.core.data.stopNearbyFanout
 import io.allbus.core.designsystem.semantic.StopBadgeSpec
 import io.allbus.core.designsystem.semantic.stopBadgeSpecs
+import io.allbus.core.designsystem.theme.AllBusTheme
 import io.allbus.core.model.GeoPoint
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.StopId
@@ -42,6 +49,7 @@ import io.allbus.core.model.distanceMetersTo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import ui.feice.mochi.theme.MochiTheme
 
 /** 附近候选(分页单元):站 + 距离 + 静态线路数,详情卡片头部直接用。
  * [site] 随候选走(工单 02/14):跳转与行池都用它,不再建第二个池。 */
@@ -245,3 +253,31 @@ class NearbyStopDetailViewModel(
         routeCount = routeCount,
     )
 }
+
+// region Preview
+
+/** 附近详情整屏:顶栏「附近」+ 附近站点卡(详情形态显示「在 xxx 站上车」底行;浅/深)。 */
+@Preview(showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(showBackground = true, widthDp = 393, heightDp = 852, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun NearbyStopDetailPreview() {
+    AllBusTheme(isDynamicColor = false) {
+        Box(Modifier.fillMaxSize().background(MochiTheme.colorScheme.background)) {
+            HomeDetailScaffold(panel = HomePanel.NEARBY, onNavigateUp = {}) {
+                items(previewNearbyStops(), key = { it.stopId.raw }) { stop ->
+                    NearbyStopCard(
+                        stopName = stop.name,
+                        meta = stopMeta(stop.distanceMeters, stop.routes.size),
+                        loading = false,
+                        routes = stop.routes,
+                        showClockButton = true,
+                        showBoardingFooter = true,
+                        modifier = Modifier.padding(vertical = 4.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+// endregion

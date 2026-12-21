@@ -472,8 +472,8 @@ private fun CommuteStopPickerSheet(
 
 // region Preview
 
-@Preview(showBackground = true)
-@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Preview(showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(showBackground = true, widthDp = 393, heightDp = 852, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun CommuteTaskEditPreview() {
     AllBusTheme(isDynamicColor = false) {

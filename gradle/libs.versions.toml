@@ -60,7 +60,7 @@ screenshotTest = "0.0.1-alpha16"
 transportationConsumer = "5.0.0"
 reorderable = "3.1.0"
 # 液态玻璃 UI 库(2026-11):mochi-compose 0.3.0,发布于 Maven Central(docs/liquid-glass-migration.md §1.1)
-mochi = "0.3.0"
+mochi = "0.5.0"
 [libraries]
 dev-permission-flow-compose = { module = "dev.shreyaspatil.permission-flow:permission-flow-compose", version.ref = "permissionFlowComposeVersion" }
 permission-flow-android = { module = "dev.shreyaspatil.permission-flow:permission-flow-android", version.ref = "permissionFlowComposeVersion" }

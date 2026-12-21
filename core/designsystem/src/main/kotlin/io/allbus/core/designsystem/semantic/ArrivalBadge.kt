@@ -14,7 +14,6 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import io.allbus.core.designsystem.R
@@ -63,6 +62,20 @@ fun Occupancy.res(): Int = when (this) {
 
 private val scheduledFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
+/** 按 [arrivalBadgeSpec] 语义生成到站文案(角标与紧凑线路卡共用)。 */
+@Composable
+fun arrivalBadgeText(eta: Eta, stopsAway: Int? = null): String {
+    val spec = arrivalBadgeSpec(eta, stopsAway)
+    return when (spec) {
+        is ArrivalBadgeSpec.Minutes -> stringResource(R.string.arrival_badge_minutes, spec.minutes)
+        ArrivalBadgeSpec.AtStop -> stringResource(R.string.arrival_badge_at_stop)
+        is ArrivalBadgeSpec.Scheduled -> spec.time.format(scheduledFormatter)
+        is ArrivalBadgeSpec.Text -> spec.raw
+        is ArrivalBadgeSpec.StopsAway -> pluralStringResource(R.plurals.arrival_badge_stops_away, spec.stops, spec.stops)
+        ArrivalBadgeSpec.Dash -> stringResource(R.string.arrival_badge_no_info)
+    }
+}
+
 /**
  * 到站角标:按 [arrivalBadgeSpec] 语义渲染。
  * In → 倒计时(琥珀高亮);AtStop → 「即将进站」高亮;Scheduled → 时刻;
@@ -78,14 +91,7 @@ fun ArrivalBadge(
     val scheme = MochiTheme.colorScheme
     val highlight: Boolean = spec is ArrivalBadgeSpec.Minutes || spec is ArrivalBadgeSpec.AtStop
     val fg: Color = if (highlight) scheme.onSecondaryContainer else scheme.onSurfaceVariant
-    val text = when (spec) {
-        is ArrivalBadgeSpec.Minutes -> stringResource(R.string.arrival_badge_minutes, spec.minutes)
-        ArrivalBadgeSpec.AtStop -> stringResource(R.string.arrival_badge_at_stop)
-        is ArrivalBadgeSpec.Scheduled -> spec.time.format(scheduledFormatter)
-        is ArrivalBadgeSpec.Text -> spec.raw
-        is ArrivalBadgeSpec.StopsAway -> pluralStringResource(R.plurals.arrival_badge_stops_away, spec.stops, spec.stops)
-        ArrivalBadgeSpec.Dash -> stringResource(R.string.arrival_badge_no_info)
-    }
+    val text = arrivalBadgeText(eta, stopsAway)
     val cd = stringResource(R.string.cd_arrival_badge)
     Text(
         text = text,
@@ -93,7 +99,6 @@ fun ArrivalBadge(
             .testTag("arrival/badge")
             .semantics { contentDescription = "$cd $text" },
         style = MochiTheme.textStyles.bodyMedium,
-//        fontWeight = FontWeight.SemiBold,
         color = fg,
     )
 }

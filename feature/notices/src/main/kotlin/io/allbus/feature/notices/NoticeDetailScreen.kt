@@ -14,8 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -32,12 +30,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.fastForEach
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.ImageLoader
 import coil.compose.AsyncImagePainter
 import coil.compose.rememberAsyncImagePainter
 import coil.imageLoader
-import io.allbus.core.component.layout.AppScaffold
 import io.allbus.core.designsystem.semantic.ErrorState
 import io.allbus.core.designsystem.semantic.errorText
 import io.allbus.core.designsystem.semantic.noticeCauseLabel
@@ -54,15 +52,15 @@ import io.allbus.core.model.TimeRange
 import java.time.Instant
 import java.time.ZoneId
 import ui.feice.mochi.basic.MochiActivityIndicator
-import ui.feice.mochi.basic.MochiBarIconButton
 import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.Text
-import ui.feice.mochi.effect.glass.LocalMochiBackdrop
-import ui.feice.mochi.effect.glass.MochiGlassSurface
 import ui.feice.mochi.icons.MochiIonicon
+import ui.feice.mochi.navigation.MochiBackButton
+import ui.feice.mochi.navigation.MochiCompactTitleScaffold
 import ui.feice.mochi.shape.MochiRoundedRectangle
+import ui.feice.mochi.theme.MochiDefaults
 import ui.feice.mochi.theme.MochiTheme
 
 /** 信息卡一行：字段 key（testTag 用）+ 本地化标签 + 值。 */
@@ -86,9 +84,6 @@ fun NoticeDetailScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val uriHandler = LocalUriHandler.current
-    val openUrl: (String) -> Unit = remember(uriHandler) {
-        { url -> runCatching { uriHandler.openUri(url) } }
-    }
     val notice = (state as? NoticeDetailUiState.Content)?.notice
     val speech = remember(notice) { notice?.let(::noticeSpeech) }
     val tts = rememberNoticeTts(speech)
@@ -97,7 +92,7 @@ fun NoticeDetailScreen(
         modifier = modifier,
         onNavigateUp = onNavigateUp,
         onRetry = viewModel::retry,
-        onOpenUrl = openUrl,
+        onOpenUrl = { url -> uriHandler.openUri(url) },
         ttsStatus = tts.status,
         onToggleTts = tts.toggle,
     )
@@ -116,17 +111,11 @@ internal fun NoticeDetailScaffold(
     now: Instant = Instant.now(),
     coverImageLoader: ImageLoader? = null,
 ) {
-    AppScaffold(
-        modifier = modifier.fillMaxSize(),
+    MochiCompactTitleScaffold(
+        modifier = modifier,
         title = stringResource(R.string.notice_detail_title),
-        navigationIcon = {
-            MochiBarIconButton(onClick = onNavigateUp) {
-                MochiIonicon(
-                    name = "arrow-back",
-                    contentDescription = stringResource(R.string.notice_detail_back),
-                )
-            }
-        },
+        navigationIcon = { MochiBackButton(onClick = onNavigateUp) },
+        contentSpacing = 12.dp,
     ) {
         NoticeDetailBody(
             state = state,
@@ -153,7 +142,7 @@ internal fun NoticeDetailBody(
 ) {
     when (state) {
         NoticeDetailUiState.Loading -> Box(
-            modifier = modifier.fillMaxSize(),
+            modifier = modifier.fillMaxWidth().padding(vertical = 32.dp),
             contentAlignment = Alignment.Center,
         ) {
             MochiActivityIndicator(modifier = Modifier.testTag("notice/detail/loading"))
@@ -162,13 +151,13 @@ internal fun NoticeDetailBody(
         is NoticeDetailUiState.Error -> ErrorState(
             message = errorText(state.error),
             onRetry = onRetry,
-            modifier = modifier.fillMaxWidth().padding(16.dp),
+            modifier = modifier.fillMaxWidth(),
         )
 
         NoticeDetailUiState.NotFound -> MochiEmptyState(
             title = stringResource(R.string.notice_detail_not_found),
             icon = { MochiIonicon(name = "document-text", modifier = Modifier.size(48.dp)) },
-            modifier = modifier.testTag("notice/detail/not-found"),
+            modifier = modifier.fillMaxWidth().testTag("notice/detail/not-found"),
         )
 
         is NoticeDetailUiState.Content -> NoticeDetailContent(
@@ -251,10 +240,7 @@ internal fun NoticeDetailContent(
     val speech = remember(notice) { noticeSpeech(notice) }
 
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         NoticeCoverImage(
@@ -264,19 +250,19 @@ internal fun NoticeDetailContent(
         )
         Text(
             text = notice.title,
-            style = MochiTheme.textStyles.headlineSmall.copy(fontWeight = FontWeight.Bold),
+            style = MochiTheme.textStyles.titleLarge.copy(fontWeight = FontWeight.SemiBold),
             color = MochiTheme.colorScheme.onSurface,
             modifier = Modifier.testTag("notice/detail/title"),
         )
         FlowRow(
             modifier = Modifier.fillMaxWidth().testTag("notice/detail/meta"),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.Center,
         ) {
             NoticeTypeChip(type = meta.type, modifier = Modifier.testTag("notice/detail/type"))
             Text(
                 text = metaDetails,
-                style = MochiTheme.textStyles.labelMedium,
+                style = MochiTheme.textStyles.bodySmall,
                 color = MochiTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("notice/detail/meta-details"),
             )
@@ -305,7 +291,6 @@ internal fun NoticeCoverImage(
     imageLoader: ImageLoader? = null,
 ) {
     val url = imageUrl?.takeIf { it.isNotBlank() } ?: return
-    val description = imageAlt?.takeIf { it.isNotBlank() } ?: stringResource(R.string.notice_detail_cover_alt)
     val loader = imageLoader ?: LocalContext.current.imageLoader
     val painter = rememberAsyncImagePainter(
         model = url,
@@ -313,19 +298,19 @@ internal fun NoticeCoverImage(
         contentScale = ContentScale.Crop,
     )
     if (painter.state is AsyncImagePainter.State.Error) return
-    val coverShape = MochiRoundedRectangle(28.dp)
+    val description = imageAlt?.takeIf { it.isNotBlank() } ?: stringResource(R.string.notice_detail_cover_alt)
     Box(
         modifier = modifier
             .fillMaxWidth()
             .aspectRatio(16f / 9f)
-            .clip(coverShape)
+            .clip(MochiRoundedRectangle(28.dp))
             .background(MochiTheme.colorScheme.surfaceContainer)
             .semantics { contentDescription = description }
             .testTag("notice/detail-cover"),
         contentAlignment = Alignment.Center,
     ) {
         Image(
-            painter = painter,
+            painter,
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
@@ -339,18 +324,17 @@ private fun NoticeInfoCard(
     modifier: Modifier = Modifier,
 ) {
     if (rows.isEmpty()) return
-    MochiGlassSurface(
-        material = MochiTheme.materials.bar,
-        backdrop = LocalMochiBackdrop.current,
-        cornerRadius = 28.dp,
-        modifier = modifier.fillMaxWidth().testTag("notice/detail/info"),
+    val shape = remember { MochiRoundedRectangle(16.dp) }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(MochiDefaults.groupedContainer())
+            .padding(16.dp)
+            .testTag("notice/detail/info"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            rows.forEach { row -> NoticeInfoRow(row) }
-        }
+        rows.fastForEach { row -> NoticeInfoRow(row) }
     }
 }
 
@@ -365,13 +349,13 @@ private fun NoticeInfoRow(
     ) {
         Text(
             text = row.label,
-            style = MochiTheme.textStyles.subhead,
+            style = MochiTheme.textStyles.footnote,
             color = MochiTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.widthIn(min = 48.dp),
+            modifier = Modifier.widthIn(min = 40.dp),
         )
         Text(
             text = row.value,
-            style = MochiTheme.textStyles.body,
+            style = MochiTheme.textStyles.footnote,
             color = MochiTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f),
         )
@@ -385,43 +369,46 @@ private fun NoticeBodyCard(
     modifier: Modifier = Modifier,
     onOpenUrl: ((String) -> Unit)? = null,
 ) {
+    val uriHandler = LocalUriHandler.current
     val hasBody = body.isNotBlank()
     val link = url?.takeIf { it.isNotBlank() }
     if (!hasBody && link == null) return
-    val uriHandler = LocalUriHandler.current
-    MochiGlassSurface(
-        material = MochiTheme.materials.bar,
-        backdrop = LocalMochiBackdrop.current,
-        cornerRadius = 28.dp,
-        modifier = modifier.fillMaxWidth().testTag("notice/detail/body-card"),
+    val shape = remember { MochiRoundedRectangle(16.dp) }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(MochiDefaults.groupedContainer())
+            .padding(16.dp)
+            .testTag("notice/detail/body-card"),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            if (hasBody) {
-                Text(
-                    text = body,
-                    style = MochiTheme.textStyles.body,
-                    color = MochiTheme.colorScheme.onSurface,
-                    modifier = Modifier.testTag("notice/detail/body"),
+        if (hasBody) {
+            Text(
+                text = body,
+                style = MochiTheme.textStyles.footnote,
+                color = MochiTheme.colorScheme.onSurface,
+                modifier = Modifier.testTag("notice/detail/body"),
+            )
+        }
+        if (link != null) {
+            MochiButton(
+                onClick = {
+                    if (onOpenUrl != null) {
+                        onOpenUrl(link)
+                    } else {
+                        runCatching { uriHandler.openUri(link) }
+                    }
+                },
+                style = MochiButtonStyle.Text,
+                modifier = Modifier.testTag("notice/detail/open-original"),
+            ) {
+                MochiIonicon(
+                    name = "open",
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
                 )
-            }
-            if (link != null) {
-                MochiButton(
-                    onClick = {
-                        if (onOpenUrl != null) onOpenUrl(link) else runCatching { uriHandler.openUri(link) }
-                    },
-                    style = MochiButtonStyle.Text,
-                    modifier = Modifier.testTag("notice/detail/open-original"),
-                ) {
-                    MochiIonicon(
-                        name = "open",
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Text(stringResource(R.string.notice_detail_open_original))
-                }
+                Text(stringResource(R.string.notice_detail_open_original))
             }
         }
     }
@@ -468,81 +455,73 @@ private fun NoticeTtsSection(
 
 // region Preview
 
-/** 完整公告：类型/日期/未读/原因/影响（effect + 受影响站点名）/时段/生效/正文/查看原文/语音播报。 */
-@Preview(showBackground = true)
-@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+/** 完整公告整屏：类型/日期/未读/原因/影响（effect + 受影响站点名）/时段/生效/正文/查看原文/语音播报。 */
+@Preview(showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(showBackground = true, widthDp = 393, heightDp = 852, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun NoticeDetailCompletePreview() {
     AllBusTheme(isDynamicColor = false) {
-        Box(Modifier.fillMaxSize().background(MochiTheme.colorScheme.background)) {
-            NoticeDetailScaffold(
-                state = NoticeDetailUiState.Content(
-                    notice = previewCompleteNotice(),
-                    isRead = false,
-                    stopNames = previewStopNames(),
-                ),
-                onOpenUrl = {},
-                ttsStatus = NoticeTtsStatus.Ready,
-                now = PreviewNow,
-            )
-        }
+        NoticeDetailScaffold(
+            state = NoticeDetailUiState.Content(
+                notice = previewCompleteNotice(),
+                isRead = false,
+                stopNames = previewStopNames(),
+            ),
+            onOpenUrl = {},
+            ttsStatus = NoticeTtsStatus.Ready,
+            now = PreviewNow,
+        )
     }
 }
 
-/** 缺字段公告：无原因/影响/时段/链接，只显示标题/元信息/生效行/正文/播报。 */
-@Preview(showBackground = true)
-@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+/** 缺字段公告整屏：无原因/影响/时段/链接，只显示标题/元信息/生效行/正文/播报。 */
+@Preview(showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(showBackground = true, widthDp = 393, heightDp = 852, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun NoticeDetailMinimalPreview() {
     AllBusTheme(isDynamicColor = false) {
-        Box(Modifier.fillMaxSize().background(MochiTheme.colorScheme.background)) {
-            NoticeDetailScaffold(
-                state = NoticeDetailUiState.Content(
-                    notice = previewMinimalNotice(),
-                    isRead = true,
-                ),
-                onOpenUrl = {},
-                ttsStatus = NoticeTtsStatus.Ready,
-                now = PreviewNow,
-            )
-        }
+        NoticeDetailScaffold(
+            state = NoticeDetailUiState.Content(
+                notice = previewMinimalNotice(),
+                isRead = true,
+            ),
+            onOpenUrl = {},
+            ttsStatus = NoticeTtsStatus.Ready,
+            now = PreviewNow,
+        )
     }
 }
 
-/** 待生效公告：类型标签「待生效」，元信息标出生效时刻，时段无结束显示「起」。 */
-@Preview(showBackground = true)
-@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+/** 待生效公告整屏：类型标签「待生效」，元信息标出生效时刻，时段无结束显示「起」。 */
+@Preview(showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(showBackground = true, widthDp = 393, heightDp = 852, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun NoticeDetailUpcomingPreview() {
     AllBusTheme(isDynamicColor = false) {
-        Box(Modifier.fillMaxSize().background(MochiTheme.colorScheme.background)) {
-            NoticeDetailScaffold(
-                state = NoticeDetailUiState.Content(
-                    notice = previewUpcomingNotice(),
-                    isRead = false,
-                ),
-                onOpenUrl = {},
-                ttsStatus = NoticeTtsStatus.Ready,
-                now = PreviewNow,
-            )
-        }
+        NoticeDetailScaffold(
+            state = NoticeDetailUiState.Content(
+                notice = previewUpcomingNotice(),
+                isRead = false,
+            ),
+            onOpenUrl = {},
+            ttsStatus = NoticeTtsStatus.Ready,
+            now = PreviewNow,
+        )
     }
 }
 
-/** 空态：公告不存在或已过期。 */
-@Preview(showBackground = true)
-@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+/** 空态整屏：公告不存在或已过期。 */
+@Preview(showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(showBackground = true, widthDp = 393, heightDp = 852, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun NoticeDetailNotFoundPreview() {
     AllBusTheme(isDynamicColor = false) {
-        Box(Modifier.fillMaxSize().background(MochiTheme.colorScheme.background)) {
-            NoticeDetailScaffold(
-                state = NoticeDetailUiState.NotFound,
-                onOpenUrl = {},
-                ttsStatus = NoticeTtsStatus.Ready,
-                now = PreviewNow,
-            )
-        }
+        NoticeDetailScaffold(
+            state = NoticeDetailUiState.NotFound,
+            onOpenUrl = {},
+            ttsStatus = NoticeTtsStatus.Ready,
+            now = PreviewNow,
+        )
     }
 }
 

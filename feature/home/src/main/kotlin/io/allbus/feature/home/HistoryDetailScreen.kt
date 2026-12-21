@@ -1,5 +1,10 @@
 package io.allbus.feature.home
 
+import android.content.res.Configuration
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -7,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -20,15 +26,25 @@ import androidx.paging.PagingState
 import androidx.paging.cachedIn
 import androidx.paging.compose.collectAsLazyPagingItems
 import io.allbus.core.data.HistoryEntry
+import io.allbus.core.data.HistoryKind
 import io.allbus.core.data.HistoryRepository
+import io.allbus.core.data.RouteRowState
 import io.allbus.core.data.RowRealtime
 import io.allbus.core.data.SiteId
+import io.allbus.core.data.StopArrivalRow
+import io.allbus.core.data.StopRowState
 import io.allbus.core.data.TransitRowRepository
+import io.allbus.core.designsystem.theme.AllBusTheme
+import io.allbus.core.model.Arrival
+import io.allbus.core.model.Eta
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.StopId
+import io.allbus.core.model.StopOnRoute
+import java.time.LocalTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
+import ui.feice.mochi.theme.MochiTheme
 
 /**
  * 浏览历史详情:线路+站点混排分页(与主页历史面板同源)。
@@ -141,3 +157,112 @@ class HistoryDetailViewModel(
     /** 行实时流(QUERY 无行):参照站到站或首条到站。 */
     fun observeRowRealtime(entry: HistoryEntry): Flow<RowRealtime>? = rows.historyRowRealtime(entry)
 }
+
+// region Preview
+
+/** 历史行程整屏:顶栏「历史行程」+ 线路/站点混排行(分页静态样本;浅/深)。 */
+@Preview(showBackground = true, widthDp = 393, heightDp = 852)
+@Preview(showBackground = true, widthDp = 393, heightDp = 852, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun HistoryDetailPreview() {
+    AllBusTheme(isDynamicColor = false) {
+        Box(Modifier.fillMaxSize().background(MochiTheme.colorScheme.background)) {
+            val entries = remember { previewHistoryEntries() }
+            HomeDetailScaffold(panel = HomePanel.HISTORY, onNavigateUp = {}) {
+                items(entries, key = { it.id }) { entry ->
+                    HomeRowListItem(
+                        row = remember(entry) { previewHistoryRow(entry) },
+                        realtimeFlow = remember(entry) { previewHistoryRealtime(entry) },
+                        showClockButton = true,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun previewHistoryEntries(): List<HistoryEntry> = listOf(
+    HistoryEntry(
+        id = 1,
+        kind = HistoryKind.ROUTE,
+        refId = "B737",
+        name = "B737 路",
+        refStopId = StopId("s-B737"),
+        browsedAt = 1_765_000_000_000L,
+    ),
+    HistoryEntry(
+        id = 2,
+        kind = HistoryKind.STOP,
+        refId = "s1",
+        name = "科技园②站",
+        browsedAt = 1_764_900_000_000L,
+    ),
+    HistoryEntry(
+        id = 3,
+        kind = HistoryKind.ROUTE,
+        refId = "M245",
+        name = "M245 路",
+        refStopId = StopId("s-M245"),
+        browsedAt = 1_764_800_000_000L,
+    ),
+)
+
+private fun previewHistoryRow(entry: HistoryEntry): HomeRow = when (entry.kind) {
+    HistoryKind.STOP -> HomeRow.Stop(
+        StopRowState(
+            key = entry.rowKey(),
+            stopId = StopId(entry.refId.orEmpty()),
+            stopName = entry.name,
+            loading = false,
+            routes = listOf(
+                StopArrivalRow(
+                    routeId = RouteId("B737"),
+                    routeName = "B737",
+                    arrivals = listOf(Arrival(eta = Eta.In(3), stopsAway = 2)),
+                ),
+            ),
+        ),
+    )
+
+    else -> {
+        val (origin, destination) = when (entry.refId) {
+            "B737" -> "科技园总站" to "世界之窗"
+            else -> "高新园" to "深大地铁站"
+        }
+        HomeRow.Route(
+            RouteRowState(
+                key = entry.rowKey(),
+                routeId = RouteId(entry.refId.orEmpty()),
+                routeName = entry.name,
+                refStopId = entry.refStopId,
+                refStopName = origin,
+                headsign = destination,
+                stops = listOf(
+                    StopOnRoute(StopId("s-${entry.refId}-0"), origin, 0),
+                    StopOnRoute(StopId("s-${entry.refId}-1"), destination, 1),
+                ),
+                firstBus = LocalTime.of(6, 0),
+                lastBus = LocalTime.of(22, 30),
+            ),
+        )
+    }
+}
+
+private fun previewHistoryRealtime(entry: HistoryEntry): Flow<RowRealtime> = flowOf(
+    if (entry.kind == HistoryKind.STOP) {
+        RowRealtime.Ready(
+            routeName = "B737",
+            arrival = Arrival(eta = Eta.In(3), stopsAway = 2),
+        )
+    } else {
+        RowRealtime.Ready(
+            arrival = if (entry.refId == "B737") {
+                Arrival(eta = Eta.In(3), stopsAway = 2)
+            } else {
+                Arrival(eta = Eta.In(12), stopsAway = 4)
+            },
+        )
+    },
+)
+
+// endregion

@@ -8,6 +8,12 @@
     </plurals>
     <string name="arrival_badge_no_info">—</string>
 
+    <!-- 紧凑线路卡 -->
+    <plurals name="route_card_stops_away">
+        <item quantity="other">还有 %1$d 站</item>
+    </plurals>
+    <string name="route_card_no_realtime">暂无实时</string>
+
     <!-- 到站可信度增强(有数据才渲染;缺省隐藏) -->
     <string name="arrival_uncertainty_range">%1$d–%2$d 分钟</string>
     <string name="arrival_delay_minutes">晚点 %1$d 分钟</string>

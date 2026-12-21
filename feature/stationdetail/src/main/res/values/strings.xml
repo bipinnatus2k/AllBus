@@ -6,6 +6,9 @@
     <string name="station_pin_widget">钉选到小组件</string>
     <string name="station_pinned">已钉选到小组件</string>
     <string name="station_no_widget">请先在桌面添加小组件</string>
+    <string name="station_line_count">%1$d 条线路</string>
+    <string name="station_next_departures">下一班</string>
+    <string name="station_no_schedule">暂无班次</string>
 
     <!-- 底部操作栏(D5 键位:换向 / 提醒 / 更多) -->
     <string name="station_bar_direction">换向</string>
