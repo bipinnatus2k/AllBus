@@ -19,7 +19,12 @@
     <string name="settings_city_subtitle">Current: %1$s</string>
     <string name="settings_city_stale">Current: %1$s (city list could not refresh; using cached copy)</string>
     <string name="settings_city_change">Change</string>
-    <string name="settings_city_search">Search cities</string>
+    <string name="settings_city_search">Search city or region</string>
+    <string name="settings_city_current_location">Current location</string>
+    <string name="settings_city_hot">Popular cities</string>
+    <string name="settings_city_more">More regions</string>
+    <string name="settings_city_search_results">Search results</string>
+    <string name="settings_city_no_result">No matching city</string>
     <string name="settings_city_no_center">No coordinates — cannot be auto-selected</string>
     <string name="settings_backend_disabled">Disabled</string>
     <string name="settings_plugins_title">Plugins</string>
@@ -45,10 +50,6 @@
     <string name="settings_alert_toggle">Enable alert for %1$s</string>
     <string name="settings_about">About</string>
     <!-- Ticket 04: new settings structure -->
-    <string name="settings_group_appearance">Appearance &amp; map</string>
-    <string name="settings_group_notification">Notifications</string>
-    <string name="settings_group_data">Data &amp; privacy</string>
-    <string name="settings_group_about">About</string>
     <string name="settings_group_advanced">Advanced</string>
     <string name="settings_appearance_row">Appearance</string>
     <string name="settings_map_row">Map</string>
@@ -85,22 +86,16 @@
     <string name="settings_appearance_color_purple">Theme colour purple</string>
     <string name="settings_appearance_color_pink">Theme colour pink</string>
     <string name="settings_appearance_ambience">Ambience strength</string>
-    <string name="settings_appearance_ambience_value">%1$d%%</string>
     <string name="settings_appearance_display">Display</string>
     <string name="settings_appearance_show_map">Show map</string>
     <string name="settings_appearance_follow_day_night">Follow day/night</string>
     <!-- Ticket 04: notification settings -->
     <string name="settings_notification_title">Notification settings</string>
-    <string name="settings_notification_types_header">Notification types</string>
     <string name="settings_notification_arrival">Arrival alerts</string>
-    <string name="settings_notification_arrival_hint">Live arrivals for followed routes and stops</string>
     <string name="settings_notification_operational">Service changes</string>
-    <string name="settings_notification_operational_hint">Operational notices for followed routes and stops</string>
     <string name="settings_notification_service">Service notifications</string>
-    <string name="settings_notification_service_hint">Product updates, privacy and policy messages</string>
-    <string name="settings_notification_rules_header">Notification rules</string>
     <string name="settings_notification_lead_title">Lead time</string>
-    <string name="settings_notification_lead_value">%1$d stops ahead</string>
+    <string name="settings_notification_lead_value">%1$d stops</string>
     <string name="settings_notification_quiet_title">Quiet hours</string>
     <string name="settings_notification_quiet_enabled">Enable quiet hours</string>
     <string name="settings_notification_quiet_start">Start time</string>
@@ -109,7 +104,6 @@
     <string name="settings_notification_quiet_cancel">Cancel</string>
     <string name="settings_notification_sound_title">Alert sound</string>
     <string name="settings_notification_sound_value">Default</string>
-    <string name="settings_notification_permission_header">Notification permission</string>
     <string name="settings_notification_permission_title">Notification permission</string>
     <string name="settings_notification_permission_granted">On</string>
     <string name="settings_notification_permission_denied">Off</string>

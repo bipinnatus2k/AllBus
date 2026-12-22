@@ -48,6 +48,7 @@ import ui.feice.mochi.basic.MochiIconButton
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.icons.MochiIonicon
 import ui.feice.mochi.navigation.mochiNavSharedElement
+import ui.feice.mochi.shape.MochiCapsule
 import ui.feice.mochi.shape.MochiRoundedRectangle
 import ui.feice.mochi.theme.MochiTheme
 
@@ -56,11 +57,15 @@ private const val WEATHER_FORECAST_DAYS = 7
 private val WeatherLightGradient = listOf(Color(0xFFB8DBFF), Color(0xFFE6FAF2))
 private val WeatherDarkGradient = listOf(Color(0xFF10243D), Color(0xFF0E2B26))
 
+/** 生活指数占位项:文案 + 图标名(均为 mochi ionicons 实有图标)。 */
+private data class WeatherIndex(val label: String, val icon: String)
+
 /**
  * 全屏天气页(v3 设计稿「天气 / 全屏展开」):
- * 天气渐变底 + 定位行 + 72sp 主温度/状况/最高最低 + 未来 7 天占位曲线区 + 7 日选择条
- * + 生活指数 2×3 卡片 + 底部收起按钮。无天气数据源,数值全部诚实降级为占位(R2)。
- * 温度文本与首页天气卡共享 [WEATHER_TEMP_SHARED_KEY] 完成一镜到底。
+ * 天气渐变底 + 定位行(pin/更新时间) + 当前天气(温度/状况/最高最低/AQI 胶囊 + 92dp 图标)
+ * + 未来 7 天占位曲线/每日图标条 + 生活指数 2×3 卡片(含图标) + 底部收起按钮。
+ * 无天气数据源,数值全部诚实降级为占位(R2)。温度与图标分别经
+ * [WEATHER_TEMP_SHARED_KEY]/[WEATHER_ICON_SHARED_KEY] 与首页天气卡做一镜到底。
  */
 @Composable
 fun WeatherScreen(
@@ -88,13 +93,15 @@ internal fun WeatherContent(
     val condition = stringResource(R.string.home_weather_condition_unavailable)
     val highLow = stringResource(R.string.home_weather_high_low, temperature, temperature)
     val dash = stringResource(R.string.home_weather_placeholder_dash)
-    val indexLabels = listOf(
-        stringResource(R.string.home_weather_index_dressing),
-        stringResource(R.string.home_weather_index_umbrella),
-        stringResource(R.string.home_weather_index_car_wash),
-        stringResource(R.string.home_weather_index_sport),
-        stringResource(R.string.home_weather_index_cold),
-        stringResource(R.string.home_weather_index_uv),
+    val updatedAt = stringResource(R.string.home_weather_updated_at)
+    val aqi = stringResource(R.string.home_weather_aqi_placeholder)
+    val indices = listOf(
+        WeatherIndex(stringResource(R.string.home_weather_index_dressing), "shirt"),
+        WeatherIndex(stringResource(R.string.home_weather_index_umbrella), "umbrella"),
+        WeatherIndex(stringResource(R.string.home_weather_index_car_wash), "car"),
+        WeatherIndex(stringResource(R.string.home_weather_index_sport), "barbell"),
+        WeatherIndex(stringResource(R.string.home_weather_index_cold), "heart"),
+        WeatherIndex(stringResource(R.string.home_weather_index_uv), "sunny"),
     )
     val contentColor = MochiTheme.colorScheme.onSurface
     val secondaryColor = MochiTheme.colorScheme.onSurfaceVariant
@@ -117,16 +124,17 @@ internal fun WeatherContent(
                 .padding(start = 24.dp, top = 16.dp, end = 24.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
-            Text(
-                text = location,
-                style = MochiTheme.textStyles.footnote.copy(fontWeight = FontWeight.Medium),
-                color = contentColor,
-                modifier = Modifier.testTag("weather/location"),
+            WeatherLocationRow(
+                location = location,
+                updatedAt = updatedAt,
+                contentColor = contentColor,
+                secondaryColor = secondaryColor,
             )
             WeatherHero(
                 temperature = temperature,
                 condition = condition,
                 highLow = highLow,
+                aqi = aqi,
                 contentColor = contentColor,
                 secondaryColor = secondaryColor,
             )
@@ -142,7 +150,7 @@ internal fun WeatherContent(
             )
             WeatherDivider()
             WeatherMetrics(
-                labels = indexLabels,
+                indices = indices,
                 value = dash,
                 cardColor = cardColor,
                 contentColor = contentColor,
@@ -161,7 +169,7 @@ internal fun WeatherContent(
                     .testTag("weather/close"),
             ) {
                 MochiIonicon(
-                    name = "chevron-down",
+                    name = "close",
                     contentDescription = stringResource(R.string.home_weather_close),
                     size = 18.dp,
                 )
@@ -170,43 +178,111 @@ internal fun WeatherContent(
     }
 }
 
+/** 定位行:pin 图标 + 定位文案 + 右侧更新时间占位。 */
+@Composable
+private fun WeatherLocationRow(
+    location: String,
+    updatedAt: String,
+    contentColor: Color,
+    secondaryColor: Color,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        MochiIonicon(
+            name = "location",
+            tint = MochiTheme.colorScheme.primary,
+            size = 16.dp,
+            contentDescription = null,
+        )
+        Text(
+            text = location,
+            style = MochiTheme.textStyles.footnote.copy(fontWeight = FontWeight.Medium),
+            color = contentColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).testTag("weather/location"),
+        )
+        Text(
+            text = updatedAt,
+            style = MochiTheme.textStyles.footnote,
+            color = secondaryColor,
+            maxLines = 1,
+            modifier = Modifier.testTag("weather/updated"),
+        )
+    }
+}
+
 @Composable
 private fun WeatherHero(
     temperature: String,
     condition: String,
     highLow: String,
+    aqi: String,
     contentColor: Color,
     secondaryColor: Color,
 ) {
-    Column(
+    Row(
         modifier = Modifier.fillMaxWidth().testTag("weather/current"),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(
-            text = temperature,
-            style = MochiTheme.textStyles.largeTitle.copy(
-                fontSize = 72.sp,
-                lineHeight = 76.sp,
-                fontWeight = FontWeight.Bold,
-            ),
-            color = contentColor,
-            maxLines = 1,
-            modifier = Modifier.mochiNavSharedElement(
-                key = WEATHER_TEMP_SHARED_KEY,
-                contentScale = ContentScale.Fit,
-            ),
-        )
-        Text(
-            text = condition,
-            style = MochiTheme.textStyles.navTitle,
-            color = contentColor,
-            maxLines = 1,
-        )
-        Text(
-            text = highLow,
-            style = MochiTheme.textStyles.footnote,
-            color = secondaryColor,
-            maxLines = 1,
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = temperature,
+                style = MochiTheme.textStyles.largeTitle.copy(
+                    fontSize = 72.sp,
+                    lineHeight = 76.sp,
+                    fontWeight = FontWeight.Bold,
+                ),
+                color = contentColor,
+                maxLines = 1,
+                modifier = Modifier.mochiNavSharedElement(
+                    key = WEATHER_TEMP_SHARED_KEY,
+                    contentScale = ContentScale.Fit,
+                ),
+            )
+            Text(
+                text = condition,
+                style = MochiTheme.textStyles.navTitle,
+                color = contentColor,
+                maxLines = 1,
+            )
+            Text(
+                text = highLow,
+                style = MochiTheme.textStyles.footnote,
+                color = secondaryColor,
+                maxLines = 1,
+            )
+            Box(
+                modifier = Modifier
+                    .padding(top = 2.dp)
+                    .background(MochiTheme.colorScheme.primary.copy(alpha = 0.12f), MochiCapsule)
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    text = aqi,
+                    style = MochiTheme.textStyles.labelSmall.copy(fontWeight = FontWeight.Medium),
+                    color = MochiTheme.colorScheme.primary,
+                    maxLines = 1,
+                )
+            }
+        }
+        MochiIonicon(
+            name = "partly-sunny",
+            tint = MochiTheme.colorScheme.primary,
+            modifier = Modifier
+                .size(92.dp)
+                .mochiNavSharedElement(
+                    key = WEATHER_ICON_SHARED_KEY,
+                    contentScale = ContentScale.Fit,
+                ),
+            contentDescription = null,
         )
     }
 }
@@ -333,15 +409,24 @@ private fun WeatherWeekDays(
     ) {
         days.forEachIndexed { index, label ->
             val selected = index == selectedDay
-            Box(
+            Column(
                 modifier = Modifier
                     .weight(1f)
-                    .height(36.dp)
+                    .height(58.dp)
                     .clip(pillShape)
                     .background(if (selected) selectedColor.copy(alpha = 0.12f) else Color.Transparent)
                     .clickable { selectedDay = index },
-                contentAlignment = Alignment.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
             ) {
+                // 无数据源:每日图标与温度一样只占位,不伪造天气类型。
+                MochiIonicon(
+                    name = "partly-sunny",
+                    size = 20.dp,
+                    tint = if (selected) selectedColor else secondaryColor,
+                    contentDescription = null,
+                )
+                Spacer(Modifier.height(2.dp))
                 Text(
                     text = label,
                     style = MochiTheme.textStyles.labelSmall.copy(
@@ -361,7 +446,7 @@ private fun DayOfWeek.weekdayIndex(): Int = (value - 1).coerceIn(0, 6)
 
 @Composable
 private fun WeatherMetrics(
-    labels: List<String>,
+    indices: List<WeatherIndex>,
     value: String,
     cardColor: Color,
     contentColor: Color,
@@ -372,24 +457,30 @@ private fun WeatherMetrics(
         modifier = Modifier.fillMaxWidth().testTag("weather/indices"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        labels.chunked(3).forEach { rowLabels ->
+        indices.chunked(3).forEach { rowItems ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                rowLabels.forEach { label ->
+                rowItems.forEach { item ->
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .height(64.dp)
+                            .height(82.dp)
                             .clip(shape)
                             .background(cardColor)
-                            .padding(start = 4.dp, top = 12.dp, end = 4.dp, bottom = 10.dp),
+                            .padding(start = 4.dp, top = 10.dp, end = 4.dp, bottom = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
+                        MochiIonicon(
+                            name = item.icon,
+                            size = 20.dp,
+                            tint = contentColor,
+                            contentDescription = null,
+                        )
                         Text(
-                            text = label,
+                            text = item.label,
                             style = MochiTheme.textStyles.labelSmall,
                             color = secondaryColor,
                             maxLines = 1,

@@ -15,9 +15,6 @@
     <string name="notices_sort_oldest">最早在前</string>
     <string name="notices_mark_all_read">一键已读</string>
 
-    <string name="notices_group_unread">未读</string>
-    <string name="notices_group_read">已读</string>
-
     <string name="notice_unread_badge">未读</string>
     <string name="notice_type_operational">运营公告</string>
     <string name="notice_type_upcoming">待生效</string>

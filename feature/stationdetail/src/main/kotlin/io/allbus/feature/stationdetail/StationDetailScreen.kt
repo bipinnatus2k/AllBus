@@ -2,6 +2,7 @@ package io.allbus.feature.stationdetail
 
 import android.content.res.Configuration
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +35,7 @@ import io.allbus.core.designsystem.semantic.ArrivalDetailChips
 import io.allbus.core.designsystem.semantic.EmptyState
 import io.allbus.core.designsystem.semantic.RealtimeStateView
 import io.allbus.core.designsystem.semantic.RouteArrivalRow
+import io.allbus.core.designsystem.semantic.RouteBadge
 import io.allbus.core.designsystem.semantic.RouteCard
 import io.allbus.core.designsystem.semantic.ScopedNoticeBanner
 import io.allbus.core.designsystem.semantic.rememberShownMochiSheetState
@@ -193,7 +196,11 @@ private fun StationSchedule(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        StationSummaryCard(stop = data.stop, routeCount = data.routes.distinctRouteCount())
+        StationSummaryCard(
+            stop = data.stop,
+            routeCount = data.routes.distinctRouteCount(),
+            routeNames = stationSummaryRouteNames(data.routes),
+        )
         if (notices.isNotEmpty()) {
             ScopedNoticeBanner(
                 notices = notices,
@@ -225,11 +232,12 @@ private fun StationSchedule(
 private fun List<RouteArrivals>.distinctRouteCount(): Int =
     map { it.route.id }.distinct().size
 
-/** 站点摘要卡(设计稿「Station Summary Card」):站名 20 半粗 + 右侧线路数 + 小字元信息。 */
+/** 站点摘要卡(设计稿「Station Summary Card」):站名 20 半粗 + 右侧线路数 + 线路徽章行 + 小字元信息。 */
 @Composable
 private fun StationSummaryCard(
     stop: StopSummary,
     routeCount: Int,
+    routeNames: List<String>,
     modifier: Modifier = Modifier,
 ) {
     val shape = MochiRoundedRectangle(20.dp)
@@ -263,6 +271,17 @@ private fun StationSummaryCard(
                 style = MochiTheme.textStyles.navTitle,
                 maxLines = 1,
             )
+        }
+        if (routeNames.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .testTag("station/summary-routes"),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                routeNames.forEach { name -> RouteBadge(name) }
+            }
         }
         if (meta != null) {
             Text(

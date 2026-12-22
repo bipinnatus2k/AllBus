@@ -102,6 +102,23 @@ internal fun routeMapStopSuffix(
 internal fun stationMapLineNames(routes: List<RouteArrivals>): List<String> =
     routes.map { it.route.name }.filter { it.isNotBlank() }.distinct()
 
+/** 站点地图可用方向(纯函数):按出现序去重,忽略无方向字段的线路。 */
+internal fun stationMapDirectionIds(routes: List<RouteArrivals>): List<DirectionId> =
+    routes.mapNotNull { it.directionId }.distinct()
+
+/** 站点地图按选中方向过滤到站列表(纯函数):未选方向或方向失配回退全量。 */
+internal fun visibleStationMapRoutes(routes: List<RouteArrivals>, selectedDirectionId: DirectionId?): List<RouteArrivals> {
+    if (selectedDirectionId == null) return routes
+    return routes.filter { it.directionId == selectedDirectionId }.ifEmpty { routes }
+}
+
+/** 站点地图换向(纯函数):按出现序循环选中下一方向;首次 null 落到首方向,无方向 → null。 */
+internal fun nextStationMapDirection(current: DirectionId?, available: List<DirectionId>): DirectionId? {
+    if (available.isEmpty()) return null
+    val index = current?.let(available::indexOf) ?: -1
+    return available[(index + 1) % available.size]
+}
+
 internal data class StationMapNextRow(val routeId: RouteId, val routeName: String, val arrival: io.allbus.core.model.Arrival)
 
 /**

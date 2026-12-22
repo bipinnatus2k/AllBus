@@ -102,22 +102,39 @@ class CommuteTaskViewModelSpec {
         val vm = editVm(taskDao, favDao, taskId = null)
         advanceUntilIdle()
 
-        // 默认值:08:00 工作日启用、收藏来源已拆分(WhileSubscribed 经订阅读当前值)
-        var state = awaitEditState(vm, predicate = { it.favoriteStops.isNotEmpty() })
+        // 默认值:08:00 工作日启用;空站点自动绑定首个收藏站点,收藏来源已拆分(WhileSubscribed 经订阅读当前值)
+        var state = awaitEditState(
+            vm,
+            predicate = { it.favoriteStops.isNotEmpty() && it.draft.stopId == "s1" },
+        )
         assertEquals(8, state.draft.hour)
         assertEquals(CommuteRepeat.WEEKDAYS, state.draft.repeat)
+        assertEquals("科技园②站", state.draft.stopName)
         assertEquals(listOf("s1"), state.favoriteStops.map { it.refId })
         assertEquals(listOf(CommuteRoute("r1", "B737")), state.favoriteRoutes)
-        // 校验未通过保存返回 false 且不落库
+        // 仅缺线路时校验仍未通过,保存返回 false 且不落库
         assertFalse(vm.save())
         assertTrue(taskDao.all().first().isEmpty())
 
-        val stop = state.favoriteStops.single()
         val route = state.favoriteRoutes.single()
-        vm.update { it.copy(stopId = stop.refId, stopName = stop.name, site = stop.site, routes = listOf(route)) }
+        vm.update { it.copy(routes = listOf(route)) }
         assertTrue(awaitEditState(vm, predicate = { it.draft.canSave }).draft.canSave)
         assertTrue(vm.save())
         assertEquals(1, taskDao.all().first().size)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `无收藏站点时保持校验不可保存`() = runTest(dispatcher) {
+        val taskDao = FakeCommuteTaskDao()
+        val vm = editVm(taskDao, FakeFavoriteDao(), taskId = null)
+        advanceUntilIdle()
+        val state = awaitEditState(vm, predicate = { it.loaded })
+        assertEquals(null, state.draft.stopId)
+        assertEquals(null, state.draft.stopName)
+        assertFalse(state.draft.canSave)
+        assertFalse(vm.save())
+        assertTrue(taskDao.all().first().isEmpty())
         vm.viewModelScope.cancel()
     }
 

@@ -19,7 +19,12 @@
     <string name="settings_city_subtitle">当前：%1$s</string>
     <string name="settings_city_stale">当前：%1$s（城市列表未能更新，用的是上次缓存）</string>
     <string name="settings_city_change">更改</string>
-    <string name="settings_city_search">搜索城市</string>
+    <string name="settings_city_search">搜索城市或地区</string>
+    <string name="settings_city_current_location">当前定位</string>
+    <string name="settings_city_hot">热门城市</string>
+    <string name="settings_city_more">更多地区</string>
+    <string name="settings_city_search_results">搜索结果</string>
+    <string name="settings_city_no_result">未找到匹配的城市</string>
     <string name="settings_city_no_center">无坐标，无法自动选择</string>
     <string name="settings_backend_disabled">已禁用</string>
     <string name="settings_plugins_title">插件</string>
@@ -45,10 +50,6 @@
     <string name="settings_alert_toggle">启用提醒 %1$s</string>
     <string name="settings_about">关于</string>
     <!-- 工单 04:设置页新结构 -->
-    <string name="settings_group_appearance">外观与地图</string>
-    <string name="settings_group_notification">通知</string>
-    <string name="settings_group_data">数据与隐私</string>
-    <string name="settings_group_about">关于</string>
     <string name="settings_group_advanced">高级</string>
     <string name="settings_appearance_row">外观设置</string>
     <string name="settings_map_row">地图</string>
@@ -85,22 +86,16 @@
     <string name="settings_appearance_color_purple">主题色 紫</string>
     <string name="settings_appearance_color_pink">主题色 粉</string>
     <string name="settings_appearance_ambience">氛围强度</string>
-    <string name="settings_appearance_ambience_value">%1$d%%</string>
     <string name="settings_appearance_display">显示</string>
     <string name="settings_appearance_show_map">显示地图</string>
     <string name="settings_appearance_follow_day_night">跟随昼夜变化</string>
     <!-- 工单 04:通知设置页 -->
     <string name="settings_notification_title">通知设置</string>
-    <string name="settings_notification_types_header">通知类型</string>
     <string name="settings_notification_arrival">到站提醒</string>
-    <string name="settings_notification_arrival_hint">关注线路/站点的实时到站</string>
     <string name="settings_notification_operational">运营变动</string>
-    <string name="settings_notification_operational_hint">已关注线路/站点的运营公告</string>
     <string name="settings_notification_service">服务通知</string>
-    <string name="settings_notification_service_hint">产品更新、隐私与协议类消息</string>
-    <string name="settings_notification_rules_header">通知规则</string>
     <string name="settings_notification_lead_title">提前提醒</string>
-    <string name="settings_notification_lead_value">提前 %1$d 站</string>
+    <string name="settings_notification_lead_value">%1$d 站</string>
     <string name="settings_notification_quiet_title">免打扰时段</string>
     <string name="settings_notification_quiet_enabled">开启免打扰</string>
     <string name="settings_notification_quiet_start">开始时间</string>
@@ -109,7 +104,6 @@
     <string name="settings_notification_quiet_cancel">取消</string>
     <string name="settings_notification_sound_title">提醒声音</string>
     <string name="settings_notification_sound_value">默认</string>
-    <string name="settings_notification_permission_header">通知权限</string>
     <string name="settings_notification_permission_title">通知权限</string>
     <string name="settings_notification_permission_granted">已开启</string>
     <string name="settings_notification_permission_denied">未开启</string>

@@ -109,14 +109,18 @@ fun commuteSummary(task: CommuteTask?): CommuteSummary? {
 
 // ── 缓存大小 ────────────────────────────────────────────────────────────────────
 
-/** 缓存目录大小格式化:字节 / KB / MB / GB,数值格式化规则与设置页预览截图一致。 */
+/** 缓存大小格式化:字节 / KB / MB / GB;MB 整数去 `.0`(128 MB),其余保留一位小数。 */
 fun formatCacheSize(bytes: Long): String = when {
     bytes < 0L -> "0 B"
     bytes < 1_000L -> "$bytes B"
     bytes < 1_000_000L -> "${(bytes / 1_000.0).roundToInt()} KB"
-    bytes < 1_000_000_000L -> String.format(Locale.ROOT, "%.1f MB", bytes / 1_000_000.0)
+    bytes < 1_000_000_000L -> "${formatOneDecimal(bytes / 1_000_000.0)} MB"
     else -> String.format(Locale.ROOT, "%.1f GB", bytes / 1_000_000_000.0)
 }
+
+/** 保留一位小数,整数去掉尾随 `.0`。 */
+private fun formatOneDecimal(value: Double): String =
+    String.format(Locale.ROOT, "%.1f", value).removeSuffix(".0")
 
 /** 递归统计目录大小;读不到的条目按 0 计,不抛异常(调用方需在 IO 线程执行)。 */
 fun directorySizeBytes(dir: File): Long {

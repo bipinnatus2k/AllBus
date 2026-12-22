@@ -87,7 +87,6 @@ fun HistoryDetailScreen(
             HomeRowListItem(
                 row = rowState.value,
                 realtimeFlow = remember(entry) { viewModel.observeRowRealtime(entry) } ?: flowOf(RowRealtime.Loading),
-                showClockButton = true,
                 onClickRoute = { onNavigateRoute(refId, entry.name, entry.site) },
                 onClickStop = { onNavigateStop(refId, entry.site) },
                 onClickClock = { alertTarget = it },
@@ -173,7 +172,6 @@ private fun HistoryDetailPreview() {
                     HomeRowListItem(
                         row = remember(entry) { previewHistoryRow(entry) },
                         realtimeFlow = remember(entry) { previewHistoryRealtime(entry) },
-                        showClockButton = true,
                     )
                 }
             }

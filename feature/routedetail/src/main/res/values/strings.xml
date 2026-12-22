@@ -9,6 +9,10 @@
     <string name="route_first_last">首末 %1$s-%2$s</string>
     <string name="route_fare">票价 %1$s</string>
     <string name="route_schedule">发车时刻表</string>
+    <string name="route_meta_service_open">运营中</string>
+    <string name="route_meta_service_closed">已收班</string>
+    <string name="route_meta_progress">%1$d / %2$d 站</string>
+    <string name="route_meta_total_stops">%1$d 站</string>
 
     <!-- 发车时刻表弹层(协议无 timetable,展示方向级可用字段) -->
     <string name="route_schedule_title">%1$s 发车时刻表</string>

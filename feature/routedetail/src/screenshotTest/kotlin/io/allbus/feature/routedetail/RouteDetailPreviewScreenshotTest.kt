@@ -129,12 +129,15 @@ private fun RouteDetailSamples() {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         RouteMetaBar(
+            routeName = "B737",
             startName = "老山公交场站",
             endName = "四惠枢纽站",
             firstBus = LocalTime.of(5, 0),
             lastBus = LocalTime.of(23, 0),
             fare = "2-6元",
             onOpenSchedule = {},
+            serviceOpen = true,
+            progress = RouteMetaProgress(reached = 11, total = 18),
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         )
         FocusCard(

@@ -21,9 +21,7 @@ import io.allbus.core.model.RouteId
 import io.allbus.core.model.StopId
 import io.allbus.core.model.StopOnRoute
 import java.time.LocalTime
-import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.flow.MutableStateFlow
-import ui.feice.mochi.basic.MochiSegmentedControl
 import ui.feice.mochi.theme.MochiTheme
 
 /**
@@ -59,21 +57,12 @@ private fun HomeTravelSample() {
         modifier = Modifier.padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        val labels = listOf(
-            stringResource(R.string.home_tab_travel),
-            stringResource(R.string.home_tab_nearby),
-        ).toImmutableList()
-        MochiSegmentedControl(
-            selectedIndex = 0,
-            onSelect = {},
-            items = labels,
-            modifier = Modifier.fillMaxWidth(),
-        )
         HomeHeader(
             locationLabel = "上海",
             now = LocalTime.of(8, 30),
             onOpenWeather = {},
         )
+        HomeTabSwitch(selectedIndex = 0, onSelect = {})
         HomeSectionHeader(
             title = stringResource(R.string.home_followed_lines_title),
             actionText = stringResource(R.string.home_followed_lines_detail),
@@ -124,8 +113,9 @@ private fun HomeNearbySample() {
         modifier = Modifier.padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // 附近面板(工单 07):标题 + 半径副标题(实际 2km)+「附近站点」区块 + 预览站点卡 ×3
+        // 附近面板(工单 07):标题 + 半径副标题(实际 2km)+ 分段 +「附近站点」区块 + 预览站点卡 ×3
         NearbyPanelTitle(locationLabel = "南山区科技园")
+        HomeTabSwitch(selectedIndex = 1, onSelect = {})
         HomeSectionHeader(
             title = stringResource(R.string.home_nearby_stops_title),
             actionText = stringResource(R.string.home_followed_lines_detail),
@@ -143,7 +133,7 @@ private fun HomeNearbySample() {
 private fun HomeWeatherPreview() {
     AllBusTheme(isDynamicColor = false) {
         Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
-            WeatherContent()
+            WeatherContent(locationLabel = "深圳 南山区科技园", onClose = {})
         }
     }
 }
@@ -154,7 +144,7 @@ private fun HomeWeatherPreview() {
 private fun HomeWeatherPreviewDark() {
     AllBusTheme(isDarkTheme = true, isDynamicColor = false) {
         Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
-            WeatherContent()
+            WeatherContent(locationLabel = "深圳 南山区科技园", onClose = {})
         }
     }
 }

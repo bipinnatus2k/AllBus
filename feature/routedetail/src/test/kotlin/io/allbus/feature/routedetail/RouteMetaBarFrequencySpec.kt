@@ -27,6 +27,7 @@ class RouteMetaBarFrequencySpec {
         compose.setContent {
             AllBusTheme(isDynamicColor = false) {
                 RouteMetaBar(
+                    routeName = "B737",
                     startName = "火车站",
                     endName = "科技园区",
                     firstBus = LocalTime.of(6, 0),

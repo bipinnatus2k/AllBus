@@ -67,7 +67,7 @@ private enum class ThresholdPicker { STOPS, MINUTES }
 /**
  * 下车提醒页(工单 13,照设计稿「下车提醒」):
  * 顶栏返回 + 标题 → 行程摘要卡(线路徽标 / 区间 / 剩余提示或状态) →
- * 开关组(下车提醒) → 提醒方式分段 → 按站数/按时间取值行 → 高级组(震动 / 锁屏)。
+ * 开关组(下车提醒) → 提醒方式分段 → 按站数/按时间取值行 → 震动/锁屏开关卡。
  *
  * 从线路详情进入时先走创建态(选跟踪车辆与下车站),点「开启」保存 ACTIVE 后切到行程态;
  * 从设置页/通知深链进入时直接展示已有行程(最新 ACTIVE,无则最近历史/空态指引)。
@@ -186,7 +186,7 @@ internal fun AlightEmptyContent(modifier: Modifier = Modifier) {
     }
 }
 
-/** 行程态:摘要卡 + 开关组 + 提醒方式 + 提醒取值组 + 高级组。 */
+/** 行程态:摘要卡 + 开关组 + 提醒方式 + 提醒取值组 + 震动/锁屏卡。 */
 @Composable
 @Suppress("LongMethod", "LongParameterList") // 屏内分组与设计稿一一对应;各控件回调集中传入(默认项供 Preview / 截图复用)
 internal fun AlightTripContent(
@@ -202,7 +202,6 @@ internal fun AlightTripContent(
     onDelete: () -> Unit = {},
 ) {
     var picker by rememberSaveable { mutableStateOf<ThresholdPicker?>(null) }
-    val advancedHeader = stringResource(R.string.alight_advanced_header)
     CompositionLocalProvider(LocalMochiListItemSpacing provides AlightItemSpacing) {
         LazyColumn(
             modifier = modifier.fillMaxSize().testTag("alight/trip"),
@@ -219,7 +218,7 @@ internal fun AlightTripContent(
                 )
             }
             mochiListSection(key = "enabled") {
-                item(key = "enabled-row") {
+                row(key = "enabled-row") {
                     MochiListRow(
                         title = stringResource(R.string.alight_switch_title),
                         modifier = Modifier.testTag("alight/switch-row"),
@@ -238,22 +237,22 @@ internal fun AlightTripContent(
             }
             // 取值行:非当前方式置灰(保留当前值),对应方式才生效;EITHER 两行都可改。
             mochiListSection(key = "thresholds") {
-                item(key = "stops-threshold") {
+                row(key = "stops-threshold") {
                     val stopsEnabled = alert.mode != AlightTriggerMode.TIME
                     MochiListRow(
                         title = stringResource(R.string.alight_threshold_stops_title),
-                        subtitle = stringResource(R.string.alight_threshold_stops_value, alert.stopThreshold),
+                        value = stringResource(R.string.alight_threshold_stops_value, alert.stopThreshold),
                         enabled = stopsEnabled,
                         onClick = { if (stopsEnabled) picker = ThresholdPicker.STOPS },
                         chevron = stopsEnabled,
                         modifier = Modifier.testTag("alight/threshold/stops"),
                     )
                 }
-                item(key = "minutes-threshold") {
+                row(key = "minutes-threshold") {
                     val minutesEnabled = alert.mode != AlightTriggerMode.STOPS
                     MochiListRow(
                         title = stringResource(R.string.alight_threshold_minutes_title),
-                        subtitle = stringResource(R.string.alight_threshold_minutes_value, alert.minuteThreshold),
+                        value = stringResource(R.string.alight_threshold_minutes_value, alert.minuteThreshold),
                         enabled = minutesEnabled,
                         onClick = { if (minutesEnabled) picker = ThresholdPicker.MINUTES },
                         chevron = minutesEnabled,
@@ -261,8 +260,8 @@ internal fun AlightTripContent(
                     )
                 }
             }
-            mochiListSection(key = "advanced", header = advancedHeader) {
-                item(key = "vibrate") {
+            mochiListSection(key = "advanced") {
+                row(key = "vibrate") {
                     AlightToggleRow(
                         title = stringResource(R.string.alight_vibrate),
                         checked = alert.vibrate,
@@ -270,7 +269,7 @@ internal fun AlightTripContent(
                         onCheckedChange = onVibrateChange,
                     )
                 }
-                item(key = "lock-screen") {
+                row(key = "lock-screen") {
                     AlightToggleRow(
                         title = stringResource(R.string.alight_lock_screen),
                         checked = alert.showOnLockScreen,
@@ -358,7 +357,7 @@ internal fun AlightSummaryCard(
             Text(
                 text = hintText,
                 style = MochiTheme.textStyles.bodyMedium,
-                color = MochiTheme.colorScheme.onSurfaceVariant,
+                color = MochiTheme.colorScheme.primary,
                 modifier = Modifier.testTag("alight/hint"),
             )
         }
@@ -390,16 +389,18 @@ private fun AlightModeSelector(
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
             text = stringResource(R.string.alight_mode_header),
-            style = MochiTheme.textStyles.subhead,
-            color = MochiTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(bottom = 8.dp, start = 4.dp),
+            style = MochiTheme.textStyles.navTitle,
+            color = MochiTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(bottom = 8.dp),
         )
-        MochiSegmentedControl(
-            selectedIndex = AlightTriggerModeOrder.indexOf(mode),
-            onSelect = { index -> AlightTriggerModeOrder.getOrNull(index)?.let(onModeChange) },
-            items = AlightTriggerModeOrder.map { stringResource(alightTriggerModeLabelRes(it)) }.toImmutableList(),
-            modifier = Modifier.fillMaxWidth().testTag("alight/mode"),
-        )
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            MochiSegmentedControl(
+                selectedIndex = AlightTriggerModeOrder.indexOf(mode),
+                onSelect = { index -> AlightTriggerModeOrder.getOrNull(index)?.let(onModeChange) },
+                items = AlightTriggerModeOrder.map { stringResource(alightTriggerModeLabelRes(it)) }.toImmutableList(),
+                modifier = Modifier.testTag("alight/mode"),
+            )
+        }
     }
 }
 
@@ -500,7 +501,7 @@ internal fun AlightCreateContent(
                 )
             }
             mochiListSection(key = "trip") {
-                item(key = "vehicle") {
+                row(key = "vehicle") {
                     val canPick = state.vehicles.isNotEmpty()
                     MochiListRow(
                         title = stringResource(R.string.alight_create_vehicle_title),
@@ -511,7 +512,7 @@ internal fun AlightCreateContent(
                         modifier = Modifier.testTag("alight/create/vehicle"),
                     )
                 }
-                item(key = "alight-stop") {
+                row(key = "alight-stop") {
                     val canPick = state.alightStops.isNotEmpty()
                     val subtitle = state.selectedAlightStop?.name ?: stringResource(
                         if (state.alightStops.isEmpty()) {

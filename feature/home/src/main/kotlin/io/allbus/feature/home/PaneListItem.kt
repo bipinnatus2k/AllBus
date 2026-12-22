@@ -12,17 +12,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.style.ExperimentalFoundationStyleApi
-import androidx.compose.foundation.style.border
-import androidx.compose.foundation.style.contentPadding
-import androidx.compose.foundation.style.hovered
-import androidx.compose.foundation.style.styleable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -34,8 +27,9 @@ import com.revenuecat.placeholder.placeholder
 import io.allbus.core.component.list.AppListItem
 import io.allbus.core.data.RowRealtime
 import io.allbus.core.data.StopArrivalRow
-import io.allbus.core.designsystem.R as DesignsystemR
 import io.allbus.core.designsystem.semantic.ArrivalBadge
+import io.allbus.core.designsystem.semantic.RouteArrivalRow
+import io.allbus.core.designsystem.semantic.RouteBadge
 import io.allbus.core.designsystem.semantic.StopBadgeSpec
 import io.allbus.core.designsystem.semantic.StopBadges
 import io.allbus.core.designsystem.theme.AllBusTheme
@@ -47,9 +41,8 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
-import ui.feice.mochi.basic.MochiChip
+import ui.feice.mochi.basic.MochiItem
 import ui.feice.mochi.basic.Text
-import ui.feice.mochi.icons.MochiIconStyle
 import ui.feice.mochi.icons.MochiIonicon
 import ui.feice.mochi.list.MochiListCard
 import ui.feice.mochi.theme.MochiTheme
@@ -57,106 +50,62 @@ import ui.feice.mochi.theme.MochiTheme
 private val clockFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
 /**
- * 线路行静态展示信息:主页预览与详情列表共用同一个 [RouteListItem],保证共享 bounds 过渡前后是同一行。
- * 与网络状态无关 —— 名称来自条目/详情,loading 表现(骨架/占位)由各列表决定,不在这里分支。
+ * 紧凑线路行静态信息(附近详情「附近线路」卡):路线徽章 + 到站 + 底行「在 xxx 上车」。
+ * loading 表现由列表决定,不在这里分支。
  */
 data class RouteRowStatic(
     val routeName: String,
-    val stopName: String? = null,
     val headsign: String? = null,
-    val hasClock: Boolean = false,
-    val routeStatus: String? = null,
-    val showClockButton: Boolean = true,
-    /** 底行小字(如附近详情「在 xxx 站上车」);null 不渲染。 */
+    /** 底行小字(如附近详情「在 xxx 上车」);null 不渲染。 */
     val footerText: String? = null,
 )
 
 /**
- * 线路行:[AppListItem] 槽位映射(逐行配对/图标对齐首行/尾缀箭头整行居中的契约在组件 KDoc):
- * 左列 线路名/记录站点/开往xx,右列 提醒/实时/首末班。静态信息直读;
- * 实时到站经 [realtime] 槽注入(状态提升,槽内读 State → 刷新只重组槽)。
- * 点击行进入线路详情;[onClickSetClock] 拉起上车提醒配置;行不可点时不画尾缀导航箭头。
+ * 紧凑线路行(附近详情):路线徽章 + 到站槽 + 底行「在 xxx 上车」。
+ * 点击行进入线路详情;长按经 [RowContextMenu] 呼出上下文菜单(设置到站提醒)。
  */
 @Composable
 fun RouteListItem(
     static: RouteRowStatic,
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
-    onClickSetClock: () -> Unit = {},
+    menuItems: List<MochiItem> = emptyList(),
     realtime: @Composable () -> Unit = {},
-    trailingContent: @Composable () -> Unit = {},
-) = AppListItem(
-    modifier = modifier,
-    onClick = onClick,
-    leadingContent = {
-        MochiIonicon(
-            name = "trail-sign",
-            size = 24.dp,
-            tint = MochiTheme.colorScheme.primary,
-        )
-    },
-    overlineContent = { Text(static.routeName, style = MochiTheme.textStyles.titleMedium) },
-    headlineContent = {
-        static.stopName?.let {
-            Text(
-                it,
-                style = MochiTheme.textStyles.bodySmall.copy(fontWeight = FontWeight.Bold),
-                color = MochiTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    },
-    supportingContent = {
-        Column {
-            static.headsign?.let {
-                Text(stringResource(R.string.home_row_to, it), style = MochiTheme.textStyles.labelMedium)
-            }
-            static.footerText?.takeIf { it.isNotBlank() }?.let {
+) = RowContextMenu(items = menuItems, modifier = modifier) {
+    val clickModifier = onClick?.let { Modifier.clickable(onClick = it) } ?: Modifier
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(clickModifier)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            RouteBadge(routeName = static.routeName)
+            static.headsign?.takeIf { it.isNotBlank() }?.let { headsign ->
                 Text(
-                    text = it,
-                    style = MochiTheme.textStyles.labelSmall,
-                    color = MochiTheme.colorScheme.primary,
-                    modifier = Modifier.testTag("home/nearby-boarding-footer"),
+                    text = stringResource(R.string.home_row_to, headsign),
+                    style = MochiTheme.textStyles.subhead.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
             }
         }
-    },
-    trailingContent = {
-        if (static.showClockButton) {
-            ClockChip(hasClock = static.hasClock, onClick = onClickSetClock)
-        }
-    },
-    secondTrailingContent = realtime,
-    thirdTrailingContent = {
-        static.routeStatus?.let {
-            Text(it, style = MochiTheme.textStyles.labelSmall, color = MochiTheme.colorScheme.onSurfaceVariant)
-        }
-    },
-    endContent = trailingContent,
-)
-
-@OptIn(ExperimentalFoundationStyleApi::class)
-@Composable
-internal fun ClockChip(hasClock: Boolean, onClick: () -> Unit) {
-    // 原型 .clock-chip(原型/AceBus.html:461-476):胶囊薄面,已设提醒变主色实心;
-    // 色板读 Mochi 槽位(AceBus 映射,Theme.kt),语义色不进玻璃染色(§四 #14)。
-    val cs = MochiTheme.colorScheme
-    val fill = if (hasClock) cs.primary else cs.surfaceContainerHigh
-    val ink = if (hasClock) cs.onPrimary else cs.onSurfaceVariant
-    MochiChip(
-        modifier = Modifier
-            .clickable(onClick = onClick),
-        leadingIcon = {
-            MochiIonicon(
-                name = "time",
-//                modifier = Modifier.size(12.dp),
-                style = if (hasClock) MochiIconStyle.Filled else MochiIconStyle.Outline,
-                tint = ink,
+        realtime()
+        static.footerText?.takeIf { it.isNotBlank() }?.let { footer ->
+            Text(
+                text = footer,
+                style = MochiTheme.textStyles.labelSmall,
+                color = MochiTheme.colorScheme.primary,
+                modifier = Modifier.testTag("home/nearby-boarding-footer"),
             )
-        },
-        label = stringResource(if (hasClock) R.string.home_row_clock_on else R.string.home_row_clock_set),
-        selected = hasClock,
-        onClick = onClick,
-    )
+        }
+    }
 }
 
 /**
@@ -269,13 +218,12 @@ fun StopCard(
 }
 
 /**
- * 附近站点卡(主页预览与附近详情共用同一渲染,过渡首帧内容一致):
- * 标题行 → 站点详情;卡内每条线路一行 [RouteListItem](per-route 实时槽)。
- * loading → 卡内骨架;空 routes → 「暂无实时」;主页传 [onNavigateRoute]/[onClickClock] 为 null(无提醒按钮)。
+ * 附近站点卡(附近详情):
+ * 标题行 → 站点详情;卡内每条线路一行紧凑 [RouteListItem](路线徽章 + 到站 + 底行)。
+ * loading → 卡内骨架;空 routes → 「暂无实时」。
  *
  * [showBoardingFooter](默认 false,仅附近详情传 true):卡内线路行底行显
- * 「在 xxx 站上车」(H4:原底行与卡头重复,去掉「旁边的」字样;资源
- * `home_nearby_boarding_stop`);主页预览不传,不显示底行。
+ * 「在 xxx 上车」(H4:原底行与卡头重复,去掉「旁边的」字样;站名以「站」结尾时不重复补「站」)。
  */
 @Composable
 fun NearbyStopCard(
@@ -283,7 +231,6 @@ fun NearbyStopCard(
     meta: String?,
     loading: Boolean,
     routes: List<StopArrivalRow>,
-    showClockButton: Boolean,
     modifier: Modifier = Modifier,
     badges: List<StopBadgeSpec> = emptyList(),
     showBoardingFooter: Boolean = false,
@@ -297,6 +244,8 @@ fun NearbyStopCard(
     onOpenStop = onOpenStop,
     modifier = modifier,
 ) {
+    val boardingText = if (showBoardingFooter) boardingStopText(stopName) else null
+    val setAlertLabel = stringResource(R.string.home_row_set_alert)
     when {
         loading -> RouteListItemPlaceholder()
         routes.isEmpty() -> Text(
@@ -307,25 +256,47 @@ fun NearbyStopCard(
         )
 
         else -> routes.forEach { route ->
+            val setAlert = onClickClock
+            val menuItems = if (setAlert != null) {
+                listOf(
+                    MochiItem(
+                        label = setAlertLabel,
+                        icon = { tint ->
+                            MochiIonicon(name = "notifications", contentDescription = null, tint = tint)
+                        },
+                        onClick = { setAlert(route) },
+                    ),
+                )
+            } else {
+                emptyList()
+            }
+            val firstArrival = route.arrivals.firstOrNull()
             RouteListItem(
                 static = RouteRowStatic(
                     routeName = route.routeName,
-                    stopName = stopName,
-                    hasClock = route.hasClock,
-                    showClockButton = showClockButton,
-                    footerText = if (showBoardingFooter) {
-                        stringResource(R.string.home_nearby_boarding_stop, stopName)
-                    } else {
-                        null
-                    },
+                    footerText = boardingText,
                 ),
                 onClick = onNavigateRoute?.let { navigate -> { navigate(route.routeId, route.routeName) } },
-                onClickSetClock = { onClickClock?.invoke(route) },
-                realtime = { RealtimeStatus(routeName = null, arrival = route.arrivals.firstOrNull()) },
+                menuItems = menuItems,
+                realtime = { RouteArrivalRow(eta = firstArrival?.eta, stopsAway = firstArrival?.stopsAway) },
             )
         }
     }
 }
+
+/** 站名以「站」结尾时不再补「站」,避免出现「科技园②站 站上车」。 */
+internal fun stopNameEndsWithStation(stopName: String): Boolean = stopName.trimEnd().endsWith("站")
+
+/** 附近详情底行上车文案:站名已含「站」用无空格模板,否则补「站」。 */
+@Composable
+internal fun boardingStopText(stopName: String): String = stringResource(
+    if (stopNameEndsWithStation(stopName)) {
+        R.string.home_nearby_boarding_stop_named
+    } else {
+        R.string.home_nearby_boarding_stop
+    },
+    stopName,
+)
 
 /** 无实时数据时的统一文案落点。 */
 @Composable
@@ -358,7 +329,7 @@ fun stopMeta(distanceMeters: Double?, routeCount: Int): String {
 
 // region Preview
 
-/** 线路行两态:实时到站角标 + 可设提醒 / 已设提醒无实时(运营状态走 operatingText)。 */
+/** 紧凑线路行:到站 + 底行「在 xxx 上车」(站名已含「站」不重复补字)。 */
 @Preview(showBackground = true)
 @Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
@@ -368,21 +339,20 @@ private fun RouteListItemPreview() {
             Column {
                 RouteListItem(
                     static = RouteRowStatic(
-                        routeName = "1路",
-                        stopName = "中心站",
-                        headsign = "科技园区",
-                        routeStatus = operatingText(LocalTime.of(6, 0), LocalTime.of(22, 30)),
+                        routeName = "B737",
+                        headsign = "世界之窗",
+                        footerText = boardingStopText("科技园②站"),
                     ),
                     onClick = {},
-                    realtime = { RealtimeStatus(routeName = null, arrival = Arrival(eta = Eta.In(3), stopsAway = 2)) },
+                    realtime = { RouteArrivalRow(eta = Eta.In(3), stopsAway = 2) },
                 )
                 RouteListItem(
                     static = RouteRowStatic(
-                        routeName = "9路",
-                        stopName = "人民广场",
-                        hasClock = true,
-                        showClockButton = false,
+                        routeName = "M245",
+                        footerText = boardingStopText("高新园"),
                     ),
+                    onClick = null,
+                    realtime = { RouteArrivalRow(eta = null, stopsAway = null) },
                 )
             }
         }
@@ -409,36 +379,33 @@ private fun NearbyStopCardPreview() {
         Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 NearbyStopCard(
-                    stopName = "中心站",
+                    stopName = "科技园②站",
                     meta = stopMeta(350.0, 3),
                     loading = true,
                     routes = emptyList(),
-                    showClockButton = false,
                 )
                 NearbyStopCard(
                     stopName = "人民广场",
                     meta = stopMeta(1200.0, 1),
                     loading = false,
                     routes = emptyList(),
-                    showClockButton = true,
                     badges = listOf(
-                        io.allbus.core.designsystem.semantic.StopBadgeSpec.Platform("A"),
-                        io.allbus.core.designsystem.semantic.StopBadgeSpec.Wheelchair(accessible = true),
+                        StopBadgeSpec.Platform("A"),
+                        StopBadgeSpec.Wheelchair(accessible = true),
                     ),
                 )
                 NearbyStopCard(
-                    stopName = "科技园站",
+                    stopName = "科技园②站",
                     meta = stopMeta(2400.0, 2),
                     loading = false,
                     routes = listOf(
                         StopArrivalRow(
-                            routeId = RouteId("1"),
-                            routeName = "1路",
+                            routeId = RouteId("B737"),
+                            routeName = "B737",
                             arrivals = listOf(Arrival(eta = Eta.In(3), stopsAway = 2)),
                         ),
-                        StopArrivalRow(routeId = RouteId("2"), routeName = "2路", arrivals = emptyList(), hasClock = true),
+                        StopArrivalRow(routeId = RouteId("M245"), routeName = "M245", arrivals = emptyList()),
                     ),
-                    showClockButton = true,
                     showBoardingFooter = true,
                     onOpenStop = {},
                     onNavigateRoute = { _, _ -> },

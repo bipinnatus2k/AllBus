@@ -1,8 +1,69 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="about_title">关于</string>
-    <string name="about_app">AllBus 聚合公交</string>
-    <string name="about_description">一个插件化的聚合交通实时信息客户端</string>
-    <string name="about_license">GPLv3 Copyright 2026 Bipinnatus2k</string>
+    <string name="about_app">城市公交</string>
+    <string name="about_icon_label">公交</string>
+    <string name="about_version_short">版本 %1$s</string>
+    <string name="about_tagline">实时公交 便捷出行</string>
+    <string name="about_footer">2026 城市公交</string>
+    <string name="about_current_version">当前版本</string>
+    <string name="about_version_value">%1$s (Build %2$d)</string>
+    <string name="about_feature_intro">功能介绍</string>
+    <string name="about_feature_intro_body">实时公交：查看线路与站点到站信息\n附近站点：快速浏览周边公交\n到站提醒：关注线路或站点并接收推送\n下车提醒：在到站前按站数或时间提醒\n定时通勤推送：按工作日等定时推送通勤线路</string>
+    <string name="about_privacy_policy">隐私政策</string>
+    <string name="about_user_agreement">用户协议</string>
+    <string name="about_third_party_sharing">第三方共享信息清单</string>
+    <string name="about_collected_personal_info">已收集个人信息清单</string>
+    <string name="about_third_party_sdk">第三方SDK列表目录</string>
+    <string name="about_contact_us">联系我们</string>
+    <string name="about_contact_email">support@bus.app</string>
     <string name="about_open_source">使用的开源库</string>
+    <string name="about_license">GPLv3 Copyright 2026 Bipinnatus2k</string>
+    <string name="about_updated">最后更新：2026 年 12 月</string>
+    <!-- 隐私政策 -->
+    <string name="about_privacy_intro">本政策说明城市公交如何收集、使用和保护你的信息。使用本应用即表示你已阅读并理解本政策。</string>
+    <string name="about_privacy_1_title">1. 信息收集</string>
+    <string name="about_privacy_1_body">我们仅收集必要的定位信息、搜索记录与设备标识符，用于提供线路查询、到站提醒和故障排查。</string>
+    <string name="about_privacy_2_title">2. 信息使用</string>
+    <string name="about_privacy_2_body">上述信息用于展示附近站点、优化推荐结果、发送你主动订阅的提醒，并改进服务稳定性。</string>
+    <string name="about_privacy_3_title">3. 信息共享</string>
+    <string name="about_privacy_3_body">我们不会出售你的个人信息。仅在法律法规要求或经你明确授权时，与必要服务方共享。</string>
+    <string name="about_privacy_4_title">4. 信息保护</string>
+    <string name="about_privacy_4_body">我们采用加密传输、权限隔离与最小化存储策略，并定期审视数据处理流程。</string>
+    <string name="about_privacy_5_title">5. 你的权利</string>
+    <string name="about_privacy_5_body">你可以在设置中清除本地数据、关闭定位与通知，或联系我们查询、更正和删除相关信息。</string>
+    <string name="about_privacy_6_title">6. 联系我们</string>
+    <string name="about_privacy_6_body">如需行使权利或提出问题，请通过应用内「关于 — 联系我们」反馈。</string>
+    <!-- 用户协议 -->
+    <string name="about_agreement_intro">欢迎使用城市公交。请在开始使用前仔细阅读并同意以下条款，你使用本应用即视为接受本协议。</string>
+    <string name="about_agreement_1_title">1. 服务说明</string>
+    <string name="about_agreement_1_body">本应用提供公交查询、换乘规划、到站提醒与相关出行信息，数据可能受运营方调整影响。</string>
+    <string name="about_agreement_2_title">2. 用户账号</string>
+    <string name="about_agreement_2_body">你应保证账号信息真实有效，并妥善保管登录凭证。因账号泄露造成的损失由用户自行承担。</string>
+    <string name="about_agreement_3_title">3. 使用规范</string>
+    <string name="about_agreement_3_body">请勿利用本应用从事违法、干扰系统运行或侵害他人权益的行为，否则我们有权限制相关服务。</string>
+    <string name="about_agreement_4_title">4. 知识产权</string>
+    <string name="about_agreement_4_body">应用界面、图标、文案与代码受知识产权保护。未经许可，不得复制、修改或用于商业用途。</string>
+    <string name="about_agreement_5_title">5. 免责声明</string>
+    <string name="about_agreement_5_body">实时数据可能因网络、设备或运营调整出现延迟。出行决策请以现场信息与运营方公告为准。</string>
+    <string name="about_agreement_6_title">6. 协议更新</string>
+    <string name="about_agreement_6_body">本协议可能随服务调整更新，更新后将在应用内公示。继续使用即表示你接受更新后的协议。</string>
+    <!-- 第三方共享信息清单 -->
+    <string name="about_sharing_intro">我们不会出售你的个人信息，当前版本也未与第三方共享可识别个人身份的信息。</string>
+    <string name="about_sharing_1_title">共享情况</string>
+    <string name="about_sharing_1_body">暂无第三方共享信息。</string>
+    <string name="about_sharing_2_title">变更说明</string>
+    <string name="about_sharing_2_body">如未来发生共享，我们将更新本清单并在应用内公示。</string>
+    <!-- 已收集个人信息清单 -->
+    <string name="about_collected_intro">以下为当前版本在本地使用或处理的信息项，具体用途与权利说明见隐私政策。</string>
+    <string name="about_collected_1_title">定位信息</string>
+    <string name="about_collected_1_body">仅在获得系统定位权限后使用粗略定位，用于附近站点排序与距离展示，不用于广告或画像。</string>
+    <string name="about_collected_2_title">搜索与浏览记录</string>
+    <string name="about_collected_2_body">搜索关键词与浏览过的线路/站点保存在本机，用于搜索历史与最近浏览。</string>
+    <string name="about_collected_3_title">关注与提醒配置</string>
+    <string name="about_collected_3_body">关注的线路/站点、下车提醒与定时通勤推送配置保存在本机，用于提供提醒与通知。</string>
+    <string name="about_collected_4_title">设置偏好</string>
+    <string name="about_collected_4_body">外观、通知与地区等设置保存在本机。</string>
+    <string name="about_collected_5_title">权限使用</string>
+    <string name="about_collected_5_body">定位、通知、震动等权限仅在对应功能使用时申请，可随时在系统设置中关闭。</string>
 </resources>

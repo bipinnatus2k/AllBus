@@ -106,6 +106,25 @@ class CommuteLogicSpec {
     }
 
     @Test
+    fun `草稿站点为空时自动绑定首个收藏站点`() {
+        val stops = listOf(
+            FavoriteEntry(type = FavoriteKind.STOP, refId = "s1", name = "科技园②站"),
+            FavoriteEntry(type = FavoriteKind.STOP, refId = "s2", name = "深大地铁站"),
+        )
+        val bound = CommuteTaskDraft.create().bindDefaultStop(stops)
+        assertEquals("s1", bound.stopId)
+        assertEquals("科技园②站", bound.stopName)
+        // 已有站点不被覆盖
+        val existing = bound.copy(stopId = "s2", stopName = "深大地铁站")
+        assertEquals(existing, existing.bindDefaultStop(stops))
+        // 无收藏站点保持空,由界面保留校验
+        val empty = CommuteTaskDraft.create().bindDefaultStop(emptyList())
+        assertEquals(null, empty.stopId)
+        assertEquals(null, empty.stopName)
+        assertFalse(empty.canSave)
+    }
+
+    @Test
     fun `重复标签资源齐全`() {
         assertEquals(R.string.commute_repeat_daily, commuteRepeatLabelRes(CommuteRepeat.DAILY))
         assertEquals(R.string.commute_repeat_weekdays, commuteRepeatLabelRes(CommuteRepeat.WEEKDAYS))

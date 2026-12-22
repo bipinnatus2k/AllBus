@@ -65,27 +65,41 @@ internal fun NearbyPanel(
     onNavigateNearbyStop: (SiteId, String) -> Unit,
     onNavigateStop: (String, SiteId?) -> Unit,
     modifier: Modifier = Modifier,
+    segmented: @Composable () -> Unit = {},
     onRetryNearby: () -> Unit = {},
 ) {
-    if (!locationGranted || nearbyPanelContent(
-            locationGranted = locationGranted,
-            mode = state.nearbyMode,
-            nearbyErrorKind = state.nearbyErrorKind,
-            nearbyCount = state.nearby.size,
-        ) == NearbyPanelContent.PERMISSION_DENIED
-    ) {
-        NearbyPermissionDenied(
-            onOpenSettings = onOpenSettings,
-            modifier = modifier.fillMaxSize(),
-        )
+    val content = nearbyPanelContent(
+        locationGranted = locationGranted,
+        mode = state.nearbyMode,
+        nearbyErrorKind = state.nearbyErrorKind,
+        nearbyCount = state.nearby.size,
+    )
+    if (content == NearbyPanelContent.PERMISSION_DENIED) {
+        Column(
+            modifier = modifier.fillMaxSize().padding(start = 16.dp, top = 8.dp, end = 16.dp),
+        ) {
+            NearbyPanelTitle(locationLabel = state.locationLabel)
+            segmented()
+            Box(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                NearbyPermissionDenied(
+                    onOpenSettings = onOpenSettings,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
         return
     }
     NearbyContent(
         state = state,
+        content = content,
         onOpenNearbyDetail = onOpenNearbyDetail,
         onNavigateNearbyStop = onNavigateNearbyStop,
         onNavigateStop = onNavigateStop,
         onRetryNearby = onRetryNearby,
+        segmented = segmented,
         modifier = modifier,
     )
 }
@@ -184,19 +198,15 @@ internal fun NearbyErrorState(
 @Composable
 private fun NearbyContent(
     state: HomeUiState,
+    content: NearbyPanelContent,
     onOpenNearbyDetail: () -> Unit,
     onNavigateNearbyStop: (SiteId, String) -> Unit,
     onNavigateStop: (String, SiteId?) -> Unit,
     onRetryNearby: () -> Unit,
+    segmented: @Composable () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val stops = state.nearby.take(HOME_PREVIEW_LIMIT)
-    val content = nearbyPanelContent(
-        locationGranted = true,
-        mode = state.nearbyMode,
-        nearbyErrorKind = state.nearbyErrorKind,
-        nearbyCount = state.nearby.size,
-    )
     LazyColumn(
         modifier = modifier.fillMaxSize().testTag("home/panel-nearby"),
         contentPadding = PaddingValues(
@@ -209,6 +219,9 @@ private fun NearbyContent(
     ) {
         item(key = "nearby/title") {
             NearbyPanelTitle(locationLabel = state.locationLabel)
+        }
+        item(key = "nearby/segment") {
+            segmented()
         }
         item(key = "nearby/section") {
             HomeSectionHeader(
@@ -460,6 +473,7 @@ private fun NearbyPanelPreview() {
                 onOpenNearbyDetail = {},
                 onNavigateNearbyStop = { _, _ -> },
                 onNavigateStop = { _, _ -> },
+                segmented = { HomeTabSwitch(selectedIndex = 1, onSelect = {}) },
             )
         }
     }

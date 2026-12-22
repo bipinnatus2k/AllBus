@@ -281,7 +281,6 @@ private fun HomeDetailScaffoldPreview() {
                 RouteRowItem(
                     row = previewDetailRouteState(index),
                     realtimeFlow = flowOf(RowRealtime.Ready(arrival = Arrival(eta = Eta.In(3), stopsAway = 2))),
-                    showClockButton = true,
                 )
             }
         }

@@ -9,6 +9,10 @@
     <string name="route_first_last">Hours %1$s-%2$s</string>
     <string name="route_fare">Fare %1$s</string>
     <string name="route_schedule">Timetable</string>
+    <string name="route_meta_service_open">In service</string>
+    <string name="route_meta_service_closed">Closed</string>
+    <string name="route_meta_progress">%1$d / %2$d stops</string>
+    <string name="route_meta_total_stops">%1$d stops</string>
 
     <!-- Timetable sheet (no protocol timetable; direction-level fields only) -->
     <string name="route_schedule_title">%1$s timetable</string>

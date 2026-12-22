@@ -7,7 +7,6 @@
     <string name="search_history">最近搜索</string>
     <!-- 设计稿「清除」映射清空全部搜索历史(与既有 clearSearchHistory 同一能力) -->
     <string name="search_clear">清除</string>
-    <string name="search_delete_all">全部删除</string>
     <string name="search_done">完成</string>
     <string name="search_expand">展开</string>
     <string name="search_collapse">收起</string>

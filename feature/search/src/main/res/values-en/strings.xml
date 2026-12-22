@@ -7,7 +7,6 @@
     <string name="search_history">Recent searches</string>
     <!-- Design "Clear" maps to clearing all search history -->
     <string name="search_clear">Clear</string>
-    <string name="search_delete_all">Delete all</string>
     <string name="search_done">Done</string>
     <string name="search_expand">Expand</string>
     <string name="search_collapse">Collapse</string>

@@ -40,6 +40,20 @@ fun favoritesToCommuteRoutes(entries: List<FavoriteEntry>): List<CommuteRoute> =
         .map { CommuteRoute(routeId = it.refId, name = it.name) }
 
 /**
+ * 草稿站点为空时绑定首个收藏站点(设计稿编辑页不再展示推送站点选择);
+ * 已有站点或无收藏站点时原样返回,由界面保留校验提示。
+ */
+fun CommuteTaskDraft.bindDefaultStop(favoriteStops: List<FavoriteEntry>): CommuteTaskDraft {
+    if (!stopId.isNullOrBlank() && !stopName.isNullOrBlank()) return this
+    if (stopId.isNullOrBlank()) {
+        val first = favoriteStops.firstOrNull() ?: return this
+        return copy(stopId = first.refId, stopName = first.name, site = first.site)
+    }
+    val matched = favoriteStops.firstOrNull { it.refId == stopId } ?: return this
+    return copy(stopName = matched.name, site = site ?: matched.site)
+}
+
+/**
  * 编辑页草稿(纯状态,可单测)。
  *
  * [base] 是原任务:编辑时保留 id 与 [CommuteTask.lastTriggeredAtMs],不重置已触发状态。

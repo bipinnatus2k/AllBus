@@ -94,6 +94,31 @@ sealed interface AppRoute {
     @SerialName("about")
     data object About : AppRoute
 
+    /** 隐私政策页(设计稿 166:1128)。 */
+    @Serializable
+    @SerialName("privacy_policy")
+    data object PrivacyPolicy : AppRoute
+
+    /** 用户协议页(设计稿 166:1199)。 */
+    @Serializable
+    @SerialName("user_agreement")
+    data object UserAgreement : AppRoute
+
+    /** 第三方共享信息清单页(如实:当前版本无第三方共享信息)。 */
+    @Serializable
+    @SerialName("third_party_sharing")
+    data object ThirdPartySharing : AppRoute
+
+    /** 已收集个人信息清单页。 */
+    @Serializable
+    @SerialName("collected_personal_info")
+    data object CollectedPersonalInfo : AppRoute
+
+    /** 第三方SDK列表目录页(承载 aboutlibraries 开源库清单)。 */
+    @Serializable
+    @SerialName("third_party_sdk")
+    data object ThirdPartySdk : AppRoute
+
     /** 设置主页(工单 04 定义,工单 05 起从「我的」页压栈进入)。 */
     @Serializable
     @SerialName("settings")

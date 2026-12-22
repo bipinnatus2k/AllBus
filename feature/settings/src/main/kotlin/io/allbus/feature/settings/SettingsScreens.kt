@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -44,11 +45,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.allbus.core.datastore.DEFAULT_REMINDER_SOUND
 import io.allbus.core.datastore.QuietHours
 import io.allbus.core.designsystem.semantic.rememberShownMochiSheetState
 import io.allbus.core.designsystem.theme.AllBusTheme
@@ -187,7 +188,7 @@ private fun BackgroundModeGrid(
     }
 }
 
-/** 背景模式卡(设计稿 173×68,r16):未选无描边,选中 2dp 主色描边;「关闭」带 36dp 预览块。 */
+/** 背景模式卡(设计稿 173×68,r16):左侧模式预览色块 + 右侧标签,选中 2dp 主色描边。 */
 @Composable
 private fun BackgroundModeCard(
     mode: BackgroundMode,
@@ -209,25 +210,40 @@ private fun BackgroundModeCard(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (mode == BackgroundMode.OFF) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(remember { MochiRoundedRectangle(10.dp) })
-                    .background(MochiTheme.colorScheme.surfaceContainerHighest),
-            )
-        }
+        BackgroundModePreview(mode)
         Text(
             text = label,
-            style = MochiTheme.textStyles.subhead.copy(
-                fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center,
-            ),
+            style = MochiTheme.textStyles.subhead.copy(fontWeight = FontWeight.SemiBold),
             color = MochiTheme.colorScheme.onSurface,
             maxLines = 1,
             modifier = Modifier.weight(1f),
         )
     }
+}
+
+/** 模式预览色块:自动=蓝→绿渐变、天气=蓝渐变、中性=灰、关闭=浅灰白描边。 */
+@Composable
+private fun BackgroundModePreview(mode: BackgroundMode) {
+    val shape = remember { MochiRoundedRectangle(10.dp) }
+    val fill = when (mode) {
+        BackgroundMode.AUTO -> Modifier.background(
+            Brush.linearGradient(listOf(Color(0xFFD6E6FF), Color(0xFFD8F4E4))),
+            shape,
+        )
+
+        BackgroundMode.WEATHER -> Modifier.background(
+            Brush.linearGradient(listOf(Color(0xFFD7E7FF), Color(0xFFBBD9FF))),
+            shape,
+        )
+
+        BackgroundMode.NEUTRAL -> Modifier.background(Color(0xFFE5E7EB), shape)
+
+        BackgroundMode.OFF ->
+            Modifier
+                .background(Color(0xFFF7F8FA), shape)
+                .border(1.dp, Color(0xFFDDE2EA), shape)
+    }
+    Box(Modifier.size(36.dp).clip(shape).then(fill))
 }
 
 @Composable
@@ -283,26 +299,13 @@ private fun AmbienceSlider(
 ) {
     // 拖动过程本地镜像保证跟手，松手才写库；外部值变化时重置镜像。
     var local by remember(strength) { mutableFloatStateOf(strength.toFloat()) }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = stringResource(R.string.settings_appearance_ambience_value, local.roundToInt()),
-                style = MochiTheme.textStyles.subhead.copy(textAlign = TextAlign.End),
-                color = MochiTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-            )
-        }
-        MochiSlider(
-            value = local,
-            onValueChange = { local = it },
-            onValueChangeFinished = { onValueChangeFinished(local.roundToInt()) },
-            modifier = Modifier.fillMaxWidth().testTag("settings/appearance/ambience-slider"),
-            valueRange = 0f..100f,
-        )
-    }
+    MochiSlider(
+        value = local,
+        onValueChange = { local = it },
+        onValueChangeFinished = { onValueChangeFinished(local.roundToInt()) },
+        modifier = Modifier.fillMaxWidth().testTag("settings/appearance/ambience-slider"),
+        valueRange = 0f..100f,
+    )
 }
 
 @Composable
@@ -384,6 +387,7 @@ fun NotificationSettingsScreen(
     }
     var showLeadPicker by remember { mutableStateOf(false) }
     var showQuietPicker by remember { mutableStateOf(false) }
+    var showSoundPicker by remember { mutableStateOf(false) }
 
     NotificationSettingsContent(
         prefs = prefs,
@@ -395,6 +399,7 @@ fun NotificationSettingsScreen(
         onServiceChange = { enabled -> scope.launch { viewModel.setServiceAlertsEnabled(enabled) } },
         onOpenLeadPicker = { showLeadPicker = true },
         onOpenQuietPicker = { showQuietPicker = true },
+        onOpenSoundPicker = { showSoundPicker = true },
         onRequestPermission = requestOrOpenSettings,
     )
 
@@ -418,6 +423,16 @@ fun NotificationSettingsScreen(
             onDismiss = { showQuietPicker = false },
         )
     }
+    if (showSoundPicker) {
+        SoundPickerSheet(
+            current = prefs.reminderSound,
+            onSelect = { sound ->
+                scope.launch { viewModel.setReminderSound(sound) }
+                showSoundPicker = false
+            },
+            onDismiss = { showSoundPicker = false },
+        )
+    }
 }
 
 /** 通知设置无状态内容(真屏与整屏预览共用)。 */
@@ -432,6 +447,7 @@ internal fun NotificationSettingsContent(
     onServiceChange: (Boolean) -> Unit = {},
     onOpenLeadPicker: () -> Unit = {},
     onOpenQuietPicker: () -> Unit = {},
+    onOpenSoundPicker: () -> Unit = {},
     onRequestPermission: () -> Unit = {},
 ) {
     MochiCompactTitleScaffold(
@@ -450,6 +466,7 @@ internal fun NotificationSettingsContent(
             prefs = prefs,
             onOpenLeadPicker = onOpenLeadPicker,
             onOpenQuietPicker = onOpenQuietPicker,
+            onOpenSoundPicker = onOpenSoundPicker,
         )
         NotificationPermissionSection(
             granted = permissionGranted,
@@ -465,24 +482,21 @@ private fun NotificationTypesSection(
     onOperationalChange: (Boolean) -> Unit,
     onServiceChange: (Boolean) -> Unit,
 ) {
-    MochiListSection(header = stringResource(R.string.settings_notification_types_header)) {
+    MochiListSection {
         NotificationToggleRow(
             title = stringResource(R.string.settings_notification_arrival),
-            subtitle = stringResource(R.string.settings_notification_arrival_hint),
             checked = prefs.arrivalAlertsEnabled,
             testTag = "settings/notification/arrival",
             onCheckedChange = onArrivalChange,
         )
         NotificationToggleRow(
             title = stringResource(R.string.settings_notification_operational),
-            subtitle = stringResource(R.string.settings_notification_operational_hint),
             checked = prefs.operationalAlertsEnabled,
             testTag = "settings/notification/operational",
             onCheckedChange = onOperationalChange,
         )
         NotificationToggleRow(
             title = stringResource(R.string.settings_notification_service),
-            subtitle = stringResource(R.string.settings_notification_service_hint),
             checked = prefs.serviceAlertsEnabled,
             testTag = "settings/notification/service",
             onCheckedChange = onServiceChange,
@@ -495,12 +509,13 @@ private fun NotificationRulesSection(
     prefs: NotificationPrefs,
     onOpenLeadPicker: () -> Unit,
     onOpenQuietPicker: () -> Unit,
+    onOpenSoundPicker: () -> Unit,
 ) {
-    MochiListSection(header = stringResource(R.string.settings_notification_rules_header)) {
+    MochiListSection {
         val leadEnabled = leadStopsRowEnabled(prefs.arrivalAlertsEnabled)
         MochiListRow(
             title = stringResource(R.string.settings_notification_lead_title),
-            subtitle = stringResource(R.string.settings_notification_lead_value, prefs.alertLeadStops),
+            value = stringResource(R.string.settings_notification_lead_value, prefs.alertLeadStops),
             enabled = leadEnabled,
             onClick = onOpenLeadPicker,
             chevron = leadEnabled,
@@ -508,15 +523,16 @@ private fun NotificationRulesSection(
         )
         MochiListRow(
             title = stringResource(R.string.settings_notification_quiet_title),
-            subtitle = formatQuietHoursRange(prefs.quietHours),
+            value = formatQuietHoursRange(prefs.quietHours),
             onClick = onOpenQuietPicker,
             chevron = true,
             modifier = Modifier.testTag("settings/notification/quiet"),
         )
         MochiListRow(
             title = stringResource(R.string.settings_notification_sound_title),
-            subtitle = stringResource(R.string.settings_notification_sound_value),
-            enabled = false,
+            value = reminderSoundLabel(prefs.reminderSound),
+            onClick = onOpenSoundPicker,
+            chevron = true,
             modifier = Modifier.testTag("settings/notification/sound"),
         )
     }
@@ -527,35 +543,33 @@ private fun NotificationPermissionSection(
     granted: Boolean,
     onRequest: () -> Unit,
 ) {
-    MochiListSection(header = stringResource(R.string.settings_notification_permission_header)) {
+    MochiListSection {
         MochiListRow(
             title = stringResource(R.string.settings_notification_permission_title),
-            subtitle = stringResource(
+            value = stringResource(
                 if (granted) {
                     R.string.settings_notification_permission_granted
                 } else {
                     R.string.settings_notification_permission_denied
                 },
             ),
-            onClick = if (granted) null else onRequest,
-            chevron = !granted,
+            onClick = onRequest,
+            chevron = true,
             modifier = Modifier.testTag("settings/notification/permission"),
         )
     }
 }
 
-/** 通知开关行:标题 + 小字说明 + 右侧开关。 */
+/** 通知开关行:标题 + 右侧开关(设计稿无副标题说明)。 */
 @Composable
 private fun NotificationToggleRow(
     title: String,
-    subtitle: String,
     checked: Boolean,
     testTag: String,
     onCheckedChange: (Boolean) -> Unit,
 ) {
     MochiListRow(
         title = title,
-        subtitle = subtitle,
         modifier = Modifier.testTag(testTag),
         trailing = {
             MochiSwitch(
@@ -566,6 +580,14 @@ private fun NotificationToggleRow(
         },
     )
 }
+
+@Composable
+private fun reminderSoundLabel(soundId: String): String =
+    if (soundId == DEFAULT_REMINDER_SOUND) {
+        stringResource(R.string.settings_notification_sound_value)
+    } else {
+        soundId
+    }
 
 private fun isNotificationPermissionGranted(context: Context): Boolean {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -586,6 +608,31 @@ private fun openNotificationSettings(context: Context) {
                 .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
+    }
+}
+
+/** 提醒声音选择弹层:当前设置层只存默认提示音,先给出默认项,后续扩展只需追加选项。 */
+@Composable
+private fun SoundPickerSheet(
+    current: String,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberShownMochiSheetState()
+    MochiSheet(state = sheetState, onDismiss = onDismiss) {
+        MochiSheetContent {
+            Text(
+                text = stringResource(R.string.settings_notification_sound_title),
+                style = MochiTheme.textStyles.titleMedium,
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+            MochiListRow(
+                title = stringResource(R.string.settings_notification_sound_value),
+                checked = current == DEFAULT_REMINDER_SOUND,
+                onClick = { onSelect(DEFAULT_REMINDER_SOUND) },
+                modifier = Modifier.testTag("settings/notification/sound-default"),
+            )
+        }
     }
 }
 
@@ -729,7 +776,7 @@ private fun AppearanceSettingsPreview() {
     }
 }
 
-/** 通知设置整屏:三全局开关 + 规则组(提前提醒/免打扰/提醒声音)+ 权限行(浅/深)。 */
+/** 通知设置整屏:三全局开关卡 + 规则卡(提前提醒/免打扰/提醒声音)+ 权限行(浅/深)。 */
 @Preview(showBackground = true, widthDp = 393, heightDp = 852)
 @Preview(showBackground = true, widthDp = 393, heightDp = 852, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable

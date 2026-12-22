@@ -17,28 +17,26 @@ import io.allbus.core.backend.BackendId
 import io.allbus.core.data.HistoryEntry
 import io.allbus.core.data.HistoryKind
 import io.allbus.core.data.SiteId
-import io.allbus.core.designsystem.R as DesignsystemR
 import io.allbus.core.designsystem.theme.AllBusTheme
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.RouteSummary
 import io.allbus.core.model.StopId
 import io.allbus.core.model.StopSummary
 import ui.feice.mochi.basic.Text
-import ui.feice.mochi.list.MochiListCard
 import ui.feice.mochi.list.MochiListSection
 import ui.feice.mochi.theme.MochiTheme
 
-/** 迁移后的结果行金标准:两行结果落一张 MochiListCard 分组卡(§四 #18 新形态)。 */
+/** 结果卡片金标准:线路 RouteCard + 站点线路 chips 卡(设计稿 166:102 无分组头混排流)。 */
 @Composable
 private fun SearchResultRows() {
-    Column {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SearchListItem(
             item = SearchResultItem.Route(
                 site = SiteId.of("mock")!!,
                 summary = RouteSummary(
-                    id = RouteId("mock-route"),
-                    name = "1路",
-                    longName = "火车站—科技园",
+                    id = RouteId("B737"),
+                    name = "B737",
+                    longName = "科技园总站—世界之窗",
                 ),
             ),
             onNavigateRoute = { _, _ -> },
@@ -47,7 +45,11 @@ private fun SearchResultRows() {
         SearchListItem(
             item = SearchResultItem.Stop(
                 site = SiteId.of("mock")!!,
-                summary = StopSummary(id = StopId("mock-stop"), name = "人民广场"),
+                summary = StopSummary(
+                    id = StopId("mock-stop"),
+                    name = "科技园②站",
+                    routeIds = listOf(RouteId("B737"), RouteId("M245"), RouteId("E19")),
+                ),
             ),
             onNavigateRoute = { _, _ -> },
             onNavigateStop = { _, _ -> },
@@ -87,18 +89,42 @@ private fun SearchHistoryChips() {
     }
 }
 
-/** 初始态金标准(工单 08):快捷筛选分段 + 最近浏览组(浅/深),与主源码 Preview 同形态。 */
+/** 初始态金标准:最近搜索(纯文字胶囊+清除)+ 快捷筛选标题与居中分段 + 最近浏览组(浅/深)。 */
 @Composable
 private fun SearchInitialContent() {
     Column(
         modifier = Modifier.padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        SearchHistoryHeader(
+            state = SearchHistoryHeaderState(editMode = false, expanded = false, showExpand = false),
+            actions = SearchHistoryHeaderActions(onClearAll = {}, onDone = {}, onToggleExpand = {}),
+        )
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            HistoryChip(
+                entry = HistoryEntry(kind = HistoryKind.ROUTE, refId = "B737", name = "B737"),
+                editMode = false,
+                onClick = {},
+                onLongClick = {},
+                onDelete = {},
+            )
+            HistoryChip(
+                entry = HistoryEntry(kind = HistoryKind.STOP, refId = "s1", name = "科技园②站"),
+                editMode = false,
+                onClick = {},
+                onLongClick = {},
+                onDelete = {},
+            )
+        }
         Text(
             text = stringResource(R.string.search_quick_filter),
             style = MochiTheme.textStyles.titleMedium,
         )
-        SearchFilterSegment(selected = SearchFilterKind.ALL, onSelect = {})
+        CenteredSearchFilterSegment(selected = SearchFilterKind.ALL, onSelect = {})
         val browsedSite = SiteId.of("mock")!!
         MochiListSection(header = stringResource(R.string.search_recent_browsed)) {
             RecentBrowseRow(
@@ -135,43 +161,43 @@ private fun SearchInitialContent() {
     }
 }
 
-/** 结果态金标准(工单 08):分段 + 计数 + 线路/站点两组(浅/深)。 */
+/** 结果态金标准:居中分段 + 计数 + 无分组头混排卡片流(浅/深)。 */
 @Composable
 private fun SearchResultsContent() {
     Column(
         modifier = Modifier.padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        SearchFilterSegment(selected = SearchFilterKind.ALL, onSelect = {})
+        CenteredSearchFilterSegment(selected = SearchFilterKind.ALL, onSelect = {})
         Text(
             text = stringResource(R.string.search_result_count, "6"),
             style = MochiTheme.textStyles.subhead,
             color = MochiTheme.colorScheme.onSurfaceVariant,
         )
-        MochiListSection(header = stringResource(DesignsystemR.string.search_kind_route)) {
-            SearchListItem(
-                item = SearchResultItem.Route(
-                    site = SiteId(BackendId("io.allbus.demo"), "034"),
-                    summary = RouteSummary(
-                        id = RouteId("mock-route"),
-                        name = "B737",
-                        longName = "科技园总站—世界之窗",
-                    ),
+        SearchListItem(
+            item = SearchResultItem.Route(
+                site = SiteId(BackendId("io.allbus.demo"), "034"),
+                summary = RouteSummary(
+                    id = RouteId("B737"),
+                    name = "B737",
+                    longName = "科技园总站—世界之窗",
                 ),
-                onNavigateRoute = { _, _ -> },
-                onNavigateStop = { _, _ -> },
-            )
-        }
-        MochiListSection(header = stringResource(DesignsystemR.string.search_kind_stop)) {
-            SearchListItem(
-                item = SearchResultItem.Stop(
-                    site = SiteId(BackendId("io.allbus.demo"), "010"),
-                    summary = StopSummary(id = StopId("mock-stop"), name = "科技园②站"),
+            ),
+            onNavigateRoute = { _, _ -> },
+            onNavigateStop = { _, _ -> },
+        )
+        SearchListItem(
+            item = SearchResultItem.Stop(
+                site = SiteId(BackendId("io.allbus.demo"), "010"),
+                summary = StopSummary(
+                    id = StopId("mock-stop"),
+                    name = "科技园②站",
+                    routeIds = listOf(RouteId("B737"), RouteId("M245"), RouteId("E19")),
                 ),
-                onNavigateRoute = { _, _ -> },
-                onNavigateStop = { _, _ -> },
-            )
-        }
+            ),
+            onNavigateRoute = { _, _ -> },
+            onNavigateStop = { _, _ -> },
+        )
     }
 }
 
@@ -179,7 +205,7 @@ private fun SearchResultsContent() {
  * 搜索屏 Preview 金标准(Compose Preview Screenshot Testing,host-side 渲染,无需设备)。
  * reference 由 updateDebugScreenshotTest 生成于 src/screenshotTestDebug/reference,
  * validateDebugScreenshotTest 比对;用法与更新原则见 docs/screenshot-testing.md。
- * 液态玻璃迁移后结果行在 MochiListCard 分组卡内;JVM 渲染下玻璃按 fallback 纯色呈现属预期(§七.1)。
+ * 结果卡为独立 RouteCard/站点卡,无分组头;JVM 渲染下玻璃按 fallback 纯色呈现属预期(§七.1)。
  */
 @PreviewTest
 @Preview(showBackground = true)
@@ -188,12 +214,10 @@ private fun SearchListItemsPreview() {
     AllBusTheme(isDynamicColor = false) {
         Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
             Column(
-                modifier = Modifier.padding(12.dp),
+                modifier = Modifier.fillMaxWidth().padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                MochiListCard(Modifier.fillMaxWidth()) {
-                    SearchResultRows()
-                }
+                SearchResultRows()
             }
         }
     }
@@ -206,12 +230,10 @@ private fun SearchListItemsPreviewDark() {
     AllBusTheme(isDarkTheme = true, isDynamicColor = false) {
         Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
             Column(
-                modifier = Modifier.padding(12.dp),
+                modifier = Modifier.fillMaxWidth().padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                MochiListCard(Modifier.fillMaxWidth()) {
-                    SearchResultRows()
-                }
+                SearchResultRows()
             }
         }
     }

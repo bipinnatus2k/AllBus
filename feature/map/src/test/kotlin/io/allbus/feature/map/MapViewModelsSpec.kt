@@ -112,6 +112,82 @@ class MapViewModelsSpec {
     }
 
     @Test
+    fun `route map switch direction resets selection and polls new direction`() = runTest(dispatcher) {
+        val polled = mutableListOf<DirectionId>()
+        val fake = FakeBackend(
+            fakeManifest(capabilities = setOf(Capability.ROUTE_DETAIL, Capability.ROUTE_REALTIME))
+                .copy(pollHintSeconds = mapOf(Capability.ROUTE_REALTIME to 60)),
+        )
+        fake.detailHandler = { TransitOutcome.Ok(routeDetail()) }
+        fake.realtimeHandler = { routeId, directionId ->
+            polled += directionId
+            TransitOutcome.Ok(RouteRealtime(routeId, directionId, emptyList()))
+        }
+        val vm = RouteMapViewModel(
+            transit = testClient(fake),
+            routeId = RouteId("1"),
+            directionId = DirectionId("0"),
+        )
+        try {
+            vm.state.test {
+                awaitUntil { it.directionId == DirectionId("0") && it.realtime is Realtime.Ready }
+                vm.onMarkerClick("stop:s2")
+                awaitUntil { it.selectedStopId == StopId("s2") }
+                vm.switchDirection()
+                val switched = awaitUntil { it.directionId == DirectionId("1") && it.realtime is Realtime.Ready }
+                assertEquals(DirectionId("1"), switched.directionId)
+                assertNull(switched.selectedStopId)
+                assertNull(switched.selectedVehicleId)
+                assertTrue(polled.contains(DirectionId("1")))
+                cancelAndIgnoreRemainingEvents()
+            }
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun `station map switch direction cycles selected direction`() = runTest(dispatcher) {
+        val fake = FakeBackend(
+            fakeManifest(capabilities = setOf(Capability.STOP_ARRIVALS))
+                .copy(pollHintSeconds = mapOf(Capability.STOP_ARRIVALS to 60)),
+        )
+        fake.arrivalsHandler = { stopId, _, _ ->
+            val data = stationArrivals(stopId)
+            TransitOutcome.Ok(
+                data.copy(
+                    routes = listOf(
+                        data.routes[0].copy(directionId = DirectionId("0")),
+                        data.routes[1].copy(directionId = DirectionId("1")),
+                    ),
+                ),
+            )
+        }
+        val vm = StationMapViewModel(
+            transit = testClient(fake),
+            stopId = StopId("s1"),
+            routeId = null,
+        )
+        try {
+            vm.state.test {
+                awaitUntil { it.arrivals is Realtime.Ready }
+                vm.switchDirection()
+                val first = awaitUntil { it.selectedDirectionId == DirectionId("0") }
+                assertEquals(DirectionId("0"), first.selectedDirectionId)
+                vm.switchDirection()
+                val second = awaitUntil { it.selectedDirectionId == DirectionId("1") }
+                assertEquals(DirectionId("1"), second.selectedDirectionId)
+                vm.switchDirection()
+                val wrapped = awaitUntil { it.selectedDirectionId == DirectionId("0") }
+                assertEquals(DirectionId("0"), wrapped.selectedDirectionId)
+                cancelAndIgnoreRemainingEvents()
+            }
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
+
+    @Test
     fun `station map exposes stop name lines and falls back to stop position`() = runTest(dispatcher) {
         val fake = FakeBackend(
             fakeManifest(capabilities = setOf(Capability.STOP_ARRIVALS))

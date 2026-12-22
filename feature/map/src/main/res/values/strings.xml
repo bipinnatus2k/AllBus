@@ -7,6 +7,7 @@
     <!-- 工单 19:地图三屏 -->
     <string name="map_cd_back">返回</string>
     <string name="map_route_title">线路地图</string>
+    <string name="map_title">地图</string>
     <string name="map_route_next_stop">下一站  %1$s</string>
     <string name="map_route_next_meta">%1$s，后续 %2$s 分钟</string>
     <string name="map_route_eta_minutes">%1$d 分钟</string>
@@ -21,6 +22,14 @@
     <string name="map_station_title">站点地图</string>
     <string name="map_station_next_title">下一班</string>
     <string name="map_station_no_arrivals">暂无到站信息</string>
+    <string name="map_station_next_eta_headsign">%1$s，开往 %2$s</string>
+    <string name="map_station_next_headsign">开往 %1$s</string>
+    <string name="map_station_next_no_realtime">暂无实时</string>
+    <string name="map_bar_direction">换向</string>
+    <string name="map_bar_alert">提醒</string>
+    <string name="map_bar_more">更多</string>
+    <string name="map_menu_refresh">刷新</string>
+    <string name="map_alert_saved">已设置提醒</string>
     <string name="map_nearby_title">附近地图</string>
     <string name="map_nearby_empty_no_location">暂无定位</string>
     <string name="map_nearby_empty_no_stops">附近暂无站点</string>

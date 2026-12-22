@@ -53,6 +53,17 @@ class StationDirectionSpec {
     }
 
     @Test
+    fun `站点摘要卡线路名去重保序并忽略空白`() {
+        val routes = listOf(
+            routeArrivals("r1", "B737", "0"),
+            routeArrivals("r2", "M245", "0"),
+            routeArrivals("r3", "B737", "1"),
+            routeArrivals("r4", " ", "0"),
+        )
+        assertEquals(listOf("B737", "M245"), stationSummaryRouteNames(routes))
+    }
+
+    @Test
     fun `无方向数据时方向集合为空`() {
         val routes = listOf(routeArrivals("r1", "1路", null))
         assertEquals(emptyList<DirectionId>(), stationDirectionIds(routes, RouteId("r1")))

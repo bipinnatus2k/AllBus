@@ -85,7 +85,8 @@ internal fun nearbyBadgeSpecs(candidate: NearbyCandidate): List<StopBadgeSpec> =
 /**
  * 附近站点详情:候选按距离升序分页,每站一卡(标题行→站点详情)。
  * 分页未就绪前先渲染主页预览种子(同 key 同布局,首帧无跳变);
- * 卡内每条线路与主页共用同一 [NearbyStopCard](带上车提醒),整卡经行池续上主页已热的数据。
+ * 卡内每条线路与主页共用同一 [NearbyStopCard](Q-b:无常驻提醒 chip,长按行菜单设置到站提醒),
+ * 整卡经行池续上主页已热的数据。
  */
 @Composable
 fun NearbyStopDetailScreen(
@@ -135,7 +136,6 @@ fun NearbyStopDetailScreen(
                 meta = stopMeta(candidate.distanceMeters, state?.routes?.size ?: candidate.routeCount),
                 loading = state?.loading ?: true,
                 routes = state?.routes.orEmpty(),
-                showClockButton = true,
                 badges = nearbyBadgeSpecs(candidate),
                 // H4:详情列表显示附近线路卡,底行「在 xxx 站上车」(见 PaneListItem)
                 showBoardingFooter = true,
@@ -270,9 +270,9 @@ private fun NearbyStopDetailPreview() {
                         meta = stopMeta(stop.distanceMeters, stop.routes.size),
                         loading = false,
                         routes = stop.routes,
-                        showClockButton = true,
                         showBoardingFooter = true,
                         modifier = Modifier.padding(vertical = 4.dp),
+                        onClickClock = {},
                     )
                 }
             }

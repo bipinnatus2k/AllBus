@@ -304,14 +304,18 @@ private fun RouteDetailHeader(
     onOpenSchedule: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
+        val direction = scene.direction
         RouteMetaBar(
-            startName = scene.direction.stops.first().name,
-            endName = scene.direction.headsign ?: scene.direction.stops.last().name,
-            firstBus = scene.direction.firstBus,
-            lastBus = scene.direction.lastBus,
-            fare = scene.direction.fare,
-            fareInfo = if (scene.showFareInfo) scene.direction.fareInfo else null,
-            frequency = if (scene.showFrequency) scene.direction.frequency else null,
+            routeName = scene.detail.route.name,
+            startName = direction.stops.first().name,
+            endName = direction.headsign ?: direction.stops.last().name,
+            firstBus = direction.firstBus,
+            lastBus = direction.lastBus,
+            fare = direction.fare,
+            fareInfo = if (scene.showFareInfo) direction.fareInfo else null,
+            frequency = if (scene.showFrequency) direction.frequency else null,
+            serviceOpen = routeServiceOpen(LocalTime.now(), direction.firstBus, direction.lastBus),
+            progress = routeMetaProgress(direction, scene.realtime),
             onOpenSchedule = onOpenSchedule,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         )
@@ -394,9 +398,9 @@ private fun RouteScopedNotices(notices: List<Notice>, modifier: Modifier = Modif
     )
 }
 
-/** 上车提醒弹层壳:MochiSheet + 站点/提前量配置内容,确认后交回调用方落库。 */
+/** 提醒弹层壳:MochiSheet + 站点/提前量配置内容,确认后交回调用方落库;地图屏复用。 */
 @Composable
-private fun AlertRuleSheet(
+fun AlertRuleSheet(
     routeName: String,
     defaultStopName: String,
     stopNames: List<String>,

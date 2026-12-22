@@ -59,9 +59,9 @@ import ui.feice.mochi.theme.MochiTheme
 internal val PreviewNow: Instant = Instant.parse("2026-12-17T00:00:00Z")
 
 /**
- * 公告屏(v3 设计稿「公告」+ 方案 §3.4):
+ * 公告屏(v3 设计稿 166:1235 + 方案 §3.4):
  * 紧凑顶栏「公告」+ 操作菜单;筛选分段「全部/线路/站点」+ 未读数;
- * 列表按未读置顶/已读在下分组、组内 publishedAt 升/降序(纯函数 [buildNoticeRows])。
+ * 列表按未读置顶/已读在下排序(纯函数 [buildNoticeRows]),不渲染可见组头,靠卡片底色与顺序区分。
  *
  * 分页直接由 Paging3 驱动:分页流经 [collectAsLazyPagingItems] 消费,本地已读/筛选/排序/分组
  * 只作用于已加载集合;尾部哨兵进入组合时访问 Paging 末项,触发布局库自身的预取/追加。
@@ -222,30 +222,21 @@ private fun LazyListScope.noticesBody(
         }
 
         else -> items(
-            items = rows,
-            key = { row ->
-                when (row) {
-                    is NoticeListRow.GroupHeader -> "notice/group-header/${row.group.name}"
-                    is NoticeListRow.NoticeItem -> "notice/item/${row.notice.id}"
-                }
-            },
-            contentType = { row ->
-                if (row is NoticeListRow.GroupHeader) "notice/header" else "notice/item"
-            },
+            // 设计稿无「未读/已读」组头:UI 过滤 GroupHeader,只渲染公告卡流(未读置顶顺序保留)
+            items = rows.filterIsInstance<NoticeListRow.NoticeItem>(),
+            key = { row -> "notice/item/${row.notice.id}" },
+            contentType = { "notice/item" },
         ) { row ->
-            when (row) {
-                is NoticeListRow.GroupHeader -> NoticeGroupHeader(row)
-                is NoticeListRow.NoticeItem -> NoticeCard(
-                    notice = row.notice,
-                    isRead = row.isRead,
-                    type = row.type,
-                    onOpenUrl = callbacks.openUrl,
-                    onClick = {
-                        callbacks.onRead(row.notice.id)
-                        callbacks.onOpenNotice(row.notice)
-                    },
-                )
-            }
+            NoticeCard(
+                notice = row.notice,
+                isRead = row.isRead,
+                type = row.type,
+                onOpenUrl = callbacks.openUrl,
+                onClick = {
+                    callbacks.onRead(row.notice.id)
+                    callbacks.onOpenNotice(row.notice)
+                },
+            )
         }
     }
 }
@@ -364,23 +355,6 @@ private fun NoticeFilterBar(
     }
 }
 
-@Composable
-private fun NoticeGroupHeader(header: NoticeListRow.GroupHeader) {
-    val label = when (header.group) {
-        NoticeGroupKind.UNREAD -> stringResource(R.string.notices_group_unread)
-        NoticeGroupKind.READ -> stringResource(R.string.notices_group_read)
-    }
-    Text(
-        text = label,
-        style = MochiTheme.textStyles.labelMedium,
-        color = MochiTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 4.dp)
-            .testTag("notice/group/${header.group.name.lowercase()}"),
-    )
-}
-
 private fun NoticeScopeFilter.labelRes(): Int = when (this) {
     NoticeScopeFilter.ALL -> R.string.notices_filter_all
     NoticeScopeFilter.ROUTE -> R.string.notices_filter_route
@@ -389,7 +363,7 @@ private fun NoticeScopeFilter.labelRes(): Int = when (this) {
 
 // region Preview
 
-/** 有未读整屏:未读组置顶 + 已读组在下,含四类标签(浅/深)。 */
+/** 有未读整屏:未读置顶 + 已读在下,无组头;运营暖底/待生效浅蓝底/已读白底(浅/深)。 */
 @Preview(showBackground = true, widthDp = 393, heightDp = 852)
 @Preview(showBackground = true, widthDp = 393, heightDp = 852, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
@@ -447,23 +421,15 @@ private fun NoticesPreview(
                 )
             }
             items(
-                items = rows,
-                key = { row ->
-                    when (row) {
-                        is NoticeListRow.GroupHeader -> "preview/group/${row.group.name}"
-                        is NoticeListRow.NoticeItem -> "preview/item/${row.notice.id}"
-                    }
-                },
+                items = rows.filterIsInstance<NoticeListRow.NoticeItem>(),
+                key = { row -> "preview/item/${row.notice.id}" },
             ) { row ->
-                when (row) {
-                    is NoticeListRow.GroupHeader -> NoticeGroupHeader(row)
-                    is NoticeListRow.NoticeItem -> NoticeCard(
-                        notice = row.notice,
-                        isRead = row.isRead,
-                        type = row.type,
-                        now = PreviewNow,
-                    )
-                }
+                NoticeCard(
+                    notice = row.notice,
+                    isRead = row.isRead,
+                    type = row.type,
+                    now = PreviewNow,
+                )
             }
         }
     }
@@ -479,6 +445,12 @@ private fun previewNotices(): List<Notice> = listOf(
         cause = NoticeCause.CONSTRUCTION,
         effect = NoticeEffect.STOP_MOVED,
         scopes = listOf(NoticeScope(routeIds = setOf(RouteId("B737")))),
+        activePeriods = listOf(
+            TimeRange(
+                start = Instant.parse("2026-12-05T01:00:00Z"),
+                end = Instant.parse("2026-12-06T03:00:00Z"),
+            ),
+        ),
     ),
     Notice(
         id = "n-upcoming",

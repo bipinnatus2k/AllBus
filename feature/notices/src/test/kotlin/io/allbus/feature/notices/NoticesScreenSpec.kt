@@ -35,7 +35,7 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * 公告屏界面回归:
  * - 筛选栏分段「全部/线路/站点」本地按作用域过滤 + 未读数;
- * - 未读置顶/已读在下分组、组头只在双组存在时出现;
+ * - 未读置顶/已读在下,不渲染可见「未读/已读」组头(设计稿 166:1235);
  * - 点击卡片 markRead 并触发 onOpenNotice;已读后角标消失、未读数归零;
  * - 不支持/空态/错误重试分支;
  * - 排序菜单内容回调(最新/最早/一键已读)。
@@ -119,7 +119,7 @@ class NoticesScreenSpec {
     }
 
     @Test
-    fun `未读与已读混合时显示组头_全已读合并单流`() {
+    fun `未读置顶且不渲染组头_全部已读后合并单流`() {
         val fake = backend()
         fake.noticesHandler = { _, _ ->
             TransitOutcome.Ok(
@@ -138,17 +138,19 @@ class NoticesScreenSpec {
         compose.waitUntil(5_000) {
             compose.onAllNodesWithTag("notice/card/unread").fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithTag("notice/group/unread").assertExists()
-        compose.onNodeWithTag("notice/group/read").assertExists()
+        compose.onNodeWithTag("notice/card/read").assertExists()
+        compose.onNodeWithTag("notice/group/unread").assertDoesNotExist()
+        compose.onNodeWithTag("notice/group/read").assertDoesNotExist()
         compose.onNodeWithTag("notice/unread/unread", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("notice/unread/read", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithTag("notice/unread-count").assertTextEquals("1 条未读")
 
-        // 把余下未读点掉后组头消失(全部已读合并为单流)
+        // 把余下未读点掉后全部已读合并为单流,仍未出现组头
         compose.onNodeWithTag("notice/card/unread").performClick()
         compose.waitUntil(5_000) {
-            compose.onAllNodesWithTag("notice/group/unread").fetchSemanticsNodes().isEmpty()
+            compose.onAllNodesWithTag("notice/unread/unread", useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
         }
+        compose.onNodeWithTag("notice/group/unread").assertDoesNotExist()
         compose.onNodeWithTag("notice/group/read").assertDoesNotExist()
         compose.onNodeWithTag("notice/unread-count").assertTextEquals("0 条未读")
     }

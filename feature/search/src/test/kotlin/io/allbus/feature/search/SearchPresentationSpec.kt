@@ -8,6 +8,7 @@ import io.allbus.core.model.StopLocationType
 import io.allbus.core.model.StopSummary
 import io.allbus.core.model.WheelchairAccessibility
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -55,5 +56,15 @@ class SearchPresentationSpec {
                 StopSummary(StopId("S2"), "市政府", platformCode = " ", stopCode = ""),
             ).isEmpty(),
         )
+    }
+
+    @Test
+    fun `线路结果headsign_取区间尾段_无分隔返回null`() {
+        assertEquals("世界之窗", searchRouteHeadsign("科技园总站—世界之窗"))
+        assertEquals("科技园", searchRouteHeadsign("1路 火车站—科技园"))
+        assertEquals("深大地铁站", searchRouteHeadsign("高新园→深大地铁站"))
+        assertNull(searchRouteHeadsign("1路 中心枢纽"))
+        assertNull(searchRouteHeadsign(null))
+        assertNull(searchRouteHeadsign("科技园—"))
     }
 }

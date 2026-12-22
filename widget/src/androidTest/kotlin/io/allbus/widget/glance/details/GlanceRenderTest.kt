@@ -7,6 +7,7 @@ import android.widget.TextView
 import androidx.glance.appwidget.compose
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import io.allbus.core.alerting.ArrivalCacheKey
 import io.allbus.core.database.AllBusDatabase
 import io.allbus.core.database.ArrivalCacheEntity
 import io.allbus.core.database.WidgetPinEntity
@@ -61,7 +62,7 @@ class GlanceRenderTest {
         // 经写方同一个键函数造数:此前手拼 "s1:" 恰为读方旧格式,掩盖了读写键永不相等的回归
         db.arrivalCacheDao().upsert(
             ArrivalCacheEntity(
-                stopKey = arrivalCacheKey(site = null, stopId = "s1", routeId = null),
+                stopKey = ArrivalCacheKey(site = null, stopId = "s1", routeId = null).toString(),
                 json = Json.encodeToString(WidgetCacheData.serializer(), data),
                 fetchedAt = data.fetchedAt,
             ),

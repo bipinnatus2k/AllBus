@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,7 +58,6 @@ import ui.feice.mochi.basic.Text
 import ui.feice.mochi.icons.MochiIonicon
 import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.navigation.MochiCompactTitleScaffold
-import ui.feice.mochi.shape.MochiRoundedRectangle
 import ui.feice.mochi.theme.MochiDefaults
 import ui.feice.mochi.theme.MochiTheme
 
@@ -85,7 +83,7 @@ fun NoticeDetailScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val uriHandler = LocalUriHandler.current
     val notice = (state as? NoticeDetailUiState.Content)?.notice
-    val speech = remember(notice) { notice?.let(::noticeSpeech) }
+    val speech = notice?.let(::noticeSpeech)
     val tts = rememberNoticeTts(speech)
     NoticeDetailScaffold(
         state = state,
@@ -187,12 +185,12 @@ internal fun NoticeDetailContent(
     now: Instant = Instant.now(),
     coverImageLoader: ImageLoader? = null,
 ) {
-    val zone = remember { ZoneId.systemDefault() }
-    val meta = remember(notice, isRead, now, zone) { noticeMetaInfo(notice, isRead, now, zone) }
-    val affectedIds = remember(notice) { affectedStopIds(notice) }
+    val zone = ZoneId.systemDefault()
+    val meta = noticeMetaInfo(notice, isRead, now, zone)
+    val affectedIds = affectedStopIds(notice)
     val causeLabel = noticeCauseLabel(notice.cause)
     val effectLabel = noticeEffectLabel(notice.effect)
-    val effective = remember(notice, now) { noticeEffective(notice.activePeriods, now) }
+    val effective = noticeEffective(notice.activePeriods, now)
     val effectiveValue = noticeEffectiveValue(
         effective = effective,
         zone = zone,
@@ -237,7 +235,7 @@ internal fun NoticeDetailContent(
         effectiveFormat = stringResource(R.string.notices_effective_at),
         zone = zone,
     )
-    val speech = remember(notice) { noticeSpeech(notice) }
+    val speech = noticeSpeech(notice)
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -259,7 +257,12 @@ internal fun NoticeDetailContent(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.Center,
         ) {
-            NoticeTypeChip(type = meta.type, modifier = Modifier.testTag("notice/detail/type"))
+            NoticeTypeLabel(
+                type = meta.type,
+                color = MochiTheme.colorScheme.onSurfaceVariant,
+                style = MochiTheme.textStyles.bodySmall,
+                modifier = Modifier.testTag("notice/detail/type"),
+            )
             Text(
                 text = metaDetails,
                 style = MochiTheme.textStyles.bodySmall,
@@ -303,7 +306,7 @@ internal fun NoticeCoverImage(
         modifier = modifier
             .fillMaxWidth()
             .aspectRatio(16f / 9f)
-            .clip(MochiRoundedRectangle(28.dp))
+            .clip(MochiTheme.shapes.extraLarge)
             .background(MochiTheme.colorScheme.surfaceContainer)
             .semantics { contentDescription = description }
             .testTag("notice/detail-cover"),
@@ -324,11 +327,10 @@ private fun NoticeInfoCard(
     modifier: Modifier = Modifier,
 ) {
     if (rows.isEmpty()) return
-    val shape = remember { MochiRoundedRectangle(16.dp) }
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
+            .clip(MochiTheme.shapes.large)
             .background(MochiDefaults.groupedContainer())
             .padding(16.dp)
             .testTag("notice/detail/info"),
@@ -373,11 +375,10 @@ private fun NoticeBodyCard(
     val hasBody = body.isNotBlank()
     val link = url?.takeIf { it.isNotBlank() }
     if (!hasBody && link == null) return
-    val shape = remember { MochiRoundedRectangle(16.dp) }
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
+            .clip(MochiTheme.shapes.large)
             .background(MochiDefaults.groupedContainer())
             .padding(16.dp)
             .testTag("notice/detail/body-card"),
@@ -432,14 +433,11 @@ private fun NoticeTtsSection(
         MochiButton(
             onClick = onToggle,
             enabled = status == NoticeTtsStatus.Ready || speaking,
-            style = MochiButtonStyle.Tonal,
-            modifier = Modifier.testTag("notice/detail/tts"),
+            style = MochiButtonStyle.Filled,
+            cornerRadius = 12.dp,
+            minHeight = 44.dp,
+            modifier = Modifier.fillMaxWidth().testTag("notice/detail/tts"),
         ) {
-            MochiIonicon(
-                name = if (speaking) "stop-circle" else "volume-high",
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-            )
             Text(stringResource(if (speaking) R.string.notice_detail_tts_stop else R.string.notice_tts_label))
         }
         if (unavailable) {

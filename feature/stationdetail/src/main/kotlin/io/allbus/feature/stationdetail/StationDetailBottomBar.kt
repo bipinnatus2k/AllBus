@@ -2,10 +2,13 @@ package io.allbus.feature.stationdetail
 
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -16,24 +19,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import io.allbus.core.designsystem.semantic.rememberShownMochiSheetState
 import io.allbus.core.designsystem.theme.AllBusTheme
+import ui.feice.mochi.basic.MochiBarGroup
 import ui.feice.mochi.basic.MochiBarGroupItem
-import ui.feice.mochi.basic.MochiFloatingToolbar
 import ui.feice.mochi.basic.MochiSheet
 import ui.feice.mochi.basic.MochiSheetContent
 import ui.feice.mochi.basic.MochiSheetHeader
-import ui.feice.mochi.basic.Text
 import ui.feice.mochi.icons.MochiIonicon
 import ui.feice.mochi.list.MochiListLeadingStyle
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSection
+import ui.feice.mochi.navigation.mochiNavOccluder
 import ui.feice.mochi.theme.MochiTheme
-
-private val StationBarItemWidth = 84.dp
 
 /** 站点详情「更多」溢出菜单项(钉选小组件 / 地图等)。 */
 data class StationDetailMoreItem(
@@ -52,9 +54,9 @@ data class StationActionBarState(
 )
 
 /**
- * 站点详情底部操作栏(D5 键位):换向 / 提醒 / 更多。
- * 「更多」打开真实溢出菜单([MochiSheet] 列表项),收纳钉选小组件与地图入口;
- * 换向/提醒在无可用数据时禁用。放在 [MochiToolbarScaffold] 的 toolbar 槽内使用。
+ * 站点详情底部操作栏(D5 键位,设计 166:260):右侧胶囊「换向 / 提醒 / 更多」,纯图标无文字标签。
+ * 「更多」打开溢出菜单([MochiSheet] 列表项),收纳钉选小组件与地图入口;
+ * 换向/提醒在无可用数据时禁用。放在 [MochiToolbarScaffold] 的 toolbar 槽内使用,自带导航栏避让。
  */
 @Composable
 fun StationDetailBottomBar(
@@ -66,38 +68,50 @@ fun StationDetailBottomBar(
 ) {
     var moreExpanded by rememberSaveable { mutableStateOf(false) }
     val moreLabel = stringResource(R.string.station_bar_more)
+    val directionLabel = stringResource(R.string.station_bar_direction)
+    val alertLabel = stringResource(R.string.station_bar_alert)
     val pinLabel = stringResource(R.string.station_pin_widget)
     val moreActions = listOf(
         StationDetailMoreItem(label = pinLabel, iconName = "location", onClick = onPinWidget),
     ) + state.extraMoreItems
+    val moreEnabled = state.pinEnabled || state.extraMoreItems.isNotEmpty()
 
-    MochiFloatingToolbar(
-        modifier = modifier.fillMaxWidth().testTag("station/bottom-toolbar"),
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .mochiNavOccluder()
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .testTag("station/bottom-toolbar"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.End,
     ) {
-        BottomBarItem(
-            iconName = "swap-horizontal",
-            label = stringResource(R.string.station_bar_direction),
-            tag = "station/bar-direction",
-            enabled = state.directionEnabled,
-            onClick = onSwitchDirection,
-        )
-        BottomBarItem(
-            iconName = "notifications",
-            label = stringResource(R.string.station_bar_alert),
-            tag = "station/bar-alert",
-            enabled = state.alertEnabled,
-            onClick = onOpenAlert,
-        )
-        BottomBarItem(
-            iconName = "ellipsis-horizontal",
-            label = moreLabel,
-            tag = "station/bar-more",
-            enabled = state.pinEnabled || state.extraMoreItems.isNotEmpty(),
-            onClick = { moreExpanded = true },
-        )
+        MochiBarGroup {
+            StationBarItem(
+                iconName = "swap-horizontal",
+                label = directionLabel,
+                tag = "station/bar-direction",
+                enabled = state.directionEnabled,
+                onClick = onSwitchDirection,
+            )
+            StationBarItem(
+                iconName = "notifications",
+                label = alertLabel,
+                tag = "station/bar-alert",
+                enabled = state.alertEnabled,
+                onClick = onOpenAlert,
+            )
+            StationBarItem(
+                iconName = "ellipsis-horizontal",
+                label = moreLabel,
+                tag = "station/bar-more",
+                enabled = moreEnabled,
+                onClick = { moreExpanded = true },
+            )
+        }
     }
     if (moreExpanded) {
-        MoreMenuSheet(
+        StationMoreMenuSheet(
             title = moreLabel,
             actions = moreActions,
             onDismiss = { moreExpanded = false },
@@ -106,7 +120,7 @@ fun StationDetailBottomBar(
 }
 
 @Composable
-private fun RowScope.BottomBarItem(
+private fun RowScope.StationBarItem(
     iconName: String,
     label: String,
     tag: String,
@@ -115,49 +129,23 @@ private fun RowScope.BottomBarItem(
 ) {
     MochiBarGroupItem(
         onClick = onClick,
-        modifier = Modifier.testTag(tag),
+        modifier = Modifier
+            .testTag(tag)
+            .semantics { contentDescription = label },
         enabled = enabled,
-        width = StationBarItemWidth,
-    ) {
-        BottomBarContent(
-            iconName = iconName,
-            label = label,
-            modifier = Modifier.width(StationBarItemWidth),
-        )
-    }
-}
-
-@Composable
-private fun BottomBarContent(
-    iconName: String,
-    label: String,
-    modifier: Modifier = Modifier,
-) {
-    val contentColor = MochiTheme.colorScheme.onSurfaceVariant
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(1.dp),
     ) {
         MochiIonicon(
             name = iconName,
-            contentDescription = label,
-            tint = contentColor,
-            size = 18.dp,
-        )
-        Text(
-            text = label,
-            style = MochiTheme.textStyles.footnote,
-            color = contentColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            contentDescription = null,
+            tint = MochiTheme.colorScheme.onSurface,
+            size = 20.dp,
         )
     }
 }
 
 /** 溢出菜单壳:MochiSheet 列表项,后续追加项只扩展 actions 列表。 */
 @Composable
-private fun MoreMenuSheet(
+private fun StationMoreMenuSheet(
     title: String,
     actions: List<StationDetailMoreItem>,
     onDismiss: () -> Unit,
@@ -190,7 +178,7 @@ private fun MoreMenuSheet(
     }
 }
 
-/** 站点详情底栏两态(浅色/深色):换向 / 提醒 / 更多。 */
+/** 站点详情底栏两态(浅色/深色):右侧胶囊换向 / 提醒 / 更多。 */
 @Preview(showBackground = true)
 @Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable

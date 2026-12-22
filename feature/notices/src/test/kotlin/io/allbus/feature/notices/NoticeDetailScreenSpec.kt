@@ -30,6 +30,7 @@ import io.allbus.core.model.TimeRange
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -92,6 +93,8 @@ class NoticeDetailScreenSpec {
         compose.onNodeWithTag("notice/detail/open-original").performScrollTo().performClick()
         assertEquals("https://example.org/notice/1", openedUrl)
         compose.onNodeWithTag("notice/detail/tts").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("notice/detail/type").assertTextContains("运营公告")
+        compose.onNodeWithText("语音播报").assertExists()
     }
 
     @Test
@@ -170,6 +173,29 @@ class NoticeDetailScreenSpec {
         compose.onNodeWithText("公告详情").assertIsDisplayed()
         compose.onNodeWithTag("notice/detail/not-found").assertIsDisplayed()
         compose.onNodeWithText("公告不存在或已过期").assertIsDisplayed()
+    }
+
+    @Test
+    fun `语音播报中显示停止播报并回调切换`() {
+        var toggled = false
+        compose.setContent {
+            AllBusTheme(isDynamicColor = false) {
+                NoticeDetailScaffold(
+                    state = NoticeDetailUiState.Content(
+                        notice = Notice(id = "n1", title = "公告", body = "正文"),
+                        isRead = false,
+                    ),
+                    ttsStatus = NoticeTtsStatus.Speaking,
+                    onToggleTts = { toggled = true },
+                    now = now,
+                )
+            }
+        }
+
+        compose.onNodeWithTag("notice/detail/tts").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("停止播报").assertExists()
+        compose.onNodeWithTag("notice/detail/tts").performClick()
+        assertTrue(toggled)
     }
 
     @Test

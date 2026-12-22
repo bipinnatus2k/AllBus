@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -76,12 +77,14 @@ import ui.feice.mochi.theme.MochiTheme
 const val HOME_WEATHER_SOURCE_KEY = "home-weather-card"
 
 const val WEATHER_TEMP_SHARED_KEY = "weather-temp"
+const val WEATHER_ICON_SHARED_KEY = "weather-icon"
 
 /**
  * 首页(v3 设计稿「首页 / 出行 · 附近」):
- * 顶部分段「出行 | 附近」用 [HorizontalPager] 承载双面板(无手写选中态与独立状态容器);
- * 出行面板 = 定位/问候/天气头部 + 关注线路卡;附近面板 = 「附近」标题 + 附近站点卡 + 定位/网络/空态。
- * 两个面板各自持有列表与标题，切页时 Pager 保留各页组合状态。
+ * 双面板用 [HorizontalPager] 承载(无手写选中态与独立状态容器);
+ * 出行面板 = 定位/问候/天气头部 + 分段「出行|附近」+ 关注线路卡;
+ * 附近面板 = 「附近」标题 + 分段 + 附近站点卡 + 定位/网络/空态。
+ * 分段进入每个面板内容流(位于头部/标题之后、区块标题之前),由 pagerState 驱动。
  */
 @OptIn(ExperimentalPermissionsApi::class)
 @Composable
@@ -115,16 +118,17 @@ fun HomeScreen(
     Column(
         modifier = modifier.fillMaxSize().statusBarsPadding(),
     ) {
-        HomeTabSwitch(
-            selectedIndex = pagerState.currentPage,
-            onSelect = { index ->
-                scope.launch { pagerState.animateScrollToPage(index) }
-            },
-        )
         HorizontalPager(
             state = pagerState,
             modifier = Modifier.fillMaxSize(),
         ) { page ->
+            // 分段在各面板内容流内(头部/标题之后、区块标题之前),由 pagerState 驱动。
+            val tabSwitch: @Composable () -> Unit = {
+                HomeTabSwitch(
+                    selectedIndex = pagerState.currentPage,
+                    onSelect = { index -> scope.launch { pagerState.animateScrollToPage(index) } },
+                )
+            }
             when (HomeTab.entries[page]) {
                 HomeTab.TRAVEL -> TravelPanel(
                     state = state,
@@ -135,6 +139,7 @@ fun HomeScreen(
                     onNavigateRoute = onNavigateRoute,
                     onGoSearch = onGoSearch,
                     now = LocalTime.now(),
+                    segmented = tabSwitch,
                     modifier = Modifier.testTag("home/panel-travel"),
                 )
 
@@ -146,6 +151,7 @@ fun HomeScreen(
                     onNavigateNearbyStop = onNavigateNearbyStop,
                     onNavigateStop = onNavigateStop,
                     onRetryNearby = { viewModel.refreshLocation() },
+                    segmented = tabSwitch,
                 )
             }
         }
@@ -162,7 +168,7 @@ private fun openAppSettings(context: Context) {
 
 /** 首页顶部「出行 / 附近」分段(整屏预览与真屏共用)。 */
 @Composable
-private fun HomeTabSwitch(
+internal fun HomeTabSwitch(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
@@ -172,7 +178,7 @@ private fun HomeTabSwitch(
         stringResource(R.string.home_tab_nearby),
     ).toImmutableList()
     Box(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier = modifier.fillMaxWidth().padding(vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
         MochiSegmentedControl(
@@ -195,6 +201,7 @@ private fun TravelPanel(
     onGoSearch: () -> Unit,
     now: LocalTime,
     modifier: Modifier = Modifier,
+    segmented: @Composable () -> Unit = {},
 ) {
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -212,6 +219,9 @@ private fun TravelPanel(
                 now = now,
                 onOpenWeather = onOpenWeather,
             )
+        }
+        item(key = "home/segment") {
+            segmented()
         }
         item(key = "home/followed-lines-title") {
             HomeSectionHeader(
@@ -300,14 +310,14 @@ internal fun HomeHeader(
     }
 }
 
-/** 天气入口:设计稿为无底卡的两行右对齐文本(28sp 粗体温度 + 12sp 状况)。 */
+/** 天气入口:设计稿为右对齐温度/状况文本,左侧 18dp 天气图标参与共享元素飞入全屏页。 */
 @Composable
 internal fun WeatherCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val shape = remember { MochiRoundedRectangle(20.dp) }
-    Column(
+    Row(
         modifier = modifier
             .mochiNavSource(
                 key = HOME_WEATHER_SOURCE_KEY,
@@ -318,29 +328,44 @@ internal fun WeatherCard(
             .clickable(onClick = onClick)
             .padding(start = 12.dp, top = 4.dp, bottom = 4.dp)
             .testTag("home/weather-card"),
-        horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(
-            text = stringResource(R.string.home_weather_temp_placeholder),
-            style = MochiTheme.textStyles.titleLarge.copy(
-                fontSize = 28.sp,
-                lineHeight = 32.sp,
-                fontWeight = FontWeight.Bold,
-            ),
-            color = MochiTheme.colorScheme.onSurface,
-            maxLines = 1,
-            modifier = Modifier.mochiNavSharedElement(
-                key = WEATHER_TEMP_SHARED_KEY,
-                contentScale = ContentScale.Fit,
-            ),
+        MochiIonicon(
+            name = "partly-sunny",
+            tint = MochiTheme.colorScheme.primary,
+            modifier = Modifier
+                .size(18.dp)
+                .mochiNavSharedElement(
+                    key = WEATHER_ICON_SHARED_KEY,
+                    contentScale = ContentScale.Fit,
+                ),
         )
-        Text(
-            text = stringResource(R.string.home_weather_condition_unavailable),
-            style = MochiTheme.textStyles.bodySmall,
-            color = MochiTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-        )
+        Column(
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.home_weather_temp_placeholder),
+                style = MochiTheme.textStyles.titleLarge.copy(
+                    fontSize = 28.sp,
+                    lineHeight = 32.sp,
+                    fontWeight = FontWeight.Bold,
+                ),
+                color = MochiTheme.colorScheme.onSurface,
+                maxLines = 1,
+                modifier = Modifier.mochiNavSharedElement(
+                    key = WEATHER_TEMP_SHARED_KEY,
+                    contentScale = ContentScale.Fit,
+                ),
+            )
+            Text(
+                text = stringResource(R.string.home_weather_condition_unavailable),
+                style = MochiTheme.textStyles.bodySmall,
+                color = MochiTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -407,52 +432,52 @@ internal fun FollowedLinesEmptyState(
 
 // region Preview
 
-/** 首页 / 出行整屏:顶部分段 + 定位问候天气 + 关注线路卡(浅/深)。 */
+/** 首页 / 出行整屏:定位问候天气 + 面板内分段 + 关注线路卡(浅/深)。 */
 @Preview(showBackground = true, widthDp = 393, heightDp = 852)
 @Preview(showBackground = true, widthDp = 393, heightDp = 852, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun HomeTravelPreview() {
     AllBusTheme(isDynamicColor = false) {
-        Box(Modifier.fillMaxSize().background(MochiTheme.colorScheme.background)) {
-            Column(Modifier.fillMaxSize().statusBarsPadding()) {
-                HomeTabSwitch(selectedIndex = 0, onSelect = {})
-                TravelPanel(
-                    state = previewHomeState(),
-                    observeRowStatic = ::previewHomeObserveStatic,
-                    observeRowRealtime = ::previewHomeObserveRealtime,
-                    onOpenFavorites = {},
-                    onOpenWeather = {},
-                    onNavigateRoute = { _, _, _ -> },
-                    onGoSearch = {},
-                    now = LocalTime.of(8, 30),
-                )
-            }
+        Box(
+            Modifier.fillMaxSize().background(MochiTheme.colorScheme.background).statusBarsPadding(),
+        ) {
+            TravelPanel(
+                state = previewHomeState(),
+                observeRowStatic = ::previewHomeObserveStatic,
+                observeRowRealtime = ::previewHomeObserveRealtime,
+                onOpenFavorites = {},
+                onOpenWeather = {},
+                onNavigateRoute = { _, _, _ -> },
+                onGoSearch = {},
+                now = LocalTime.of(8, 30),
+                segmented = { HomeTabSwitch(selectedIndex = 0, onSelect = {}) },
+            )
         }
     }
 }
 
-/** 首页 / 附近整屏:顶部分段「附近」选中 + 附近标题/站点卡(浅/深)。 */
+/** 首页 / 附近整屏:附近标题/副标题 + 分段「附近」选中 + 附近站点卡(浅/深)。 */
 @Preview(showBackground = true, widthDp = 393, heightDp = 852)
 @Preview(showBackground = true, widthDp = 393, heightDp = 852, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun HomeNearbyPreview() {
     AllBusTheme(isDynamicColor = false) {
-        Box(Modifier.fillMaxSize().background(MochiTheme.colorScheme.background)) {
-            Column(Modifier.fillMaxSize().statusBarsPadding()) {
-                HomeTabSwitch(selectedIndex = 1, onSelect = {})
-                NearbyPanel(
-                    state = HomeUiState(
-                        nearbyMode = NearbyMode.LOCATION,
-                        locationLabel = "深圳 南山区科技园",
-                        nearby = previewNearbyStops(),
-                    ),
-                    locationGranted = true,
-                    onOpenSettings = {},
-                    onOpenNearbyDetail = {},
-                    onNavigateNearbyStop = { _, _ -> },
-                    onNavigateStop = { _, _ -> },
-                )
-            }
+        Box(
+            Modifier.fillMaxSize().background(MochiTheme.colorScheme.background).statusBarsPadding(),
+        ) {
+            NearbyPanel(
+                state = HomeUiState(
+                    nearbyMode = NearbyMode.LOCATION,
+                    locationLabel = "深圳 南山区科技园",
+                    nearby = previewNearbyStops(),
+                ),
+                locationGranted = true,
+                onOpenSettings = {},
+                onOpenNearbyDetail = {},
+                onNavigateNearbyStop = { _, _ -> },
+                onNavigateStop = { _, _ -> },
+                segmented = { HomeTabSwitch(selectedIndex = 1, onSelect = {}) },
+            )
         }
     }
 }
@@ -463,20 +488,20 @@ private fun HomeNearbyPreview() {
 @Composable
 private fun HomeFavoritesEmptyPreview() {
     AllBusTheme(isDynamicColor = false) {
-        Box(Modifier.fillMaxSize().background(MochiTheme.colorScheme.background)) {
-            Column(Modifier.fillMaxSize().statusBarsPadding()) {
-                HomeTabSwitch(selectedIndex = 0, onSelect = {})
-                TravelPanel(
-                    state = HomeUiState(locationLabel = "深圳 南山区科技园"),
-                    observeRowStatic = ::previewHomeObserveStatic,
-                    observeRowRealtime = ::previewHomeObserveRealtime,
-                    onOpenFavorites = {},
-                    onOpenWeather = {},
-                    onNavigateRoute = { _, _, _ -> },
-                    onGoSearch = {},
-                    now = LocalTime.of(8, 30),
-                )
-            }
+        Box(
+            Modifier.fillMaxSize().background(MochiTheme.colorScheme.background).statusBarsPadding(),
+        ) {
+            TravelPanel(
+                state = HomeUiState(locationLabel = "深圳 南山区科技园"),
+                observeRowStatic = ::previewHomeObserveStatic,
+                observeRowRealtime = ::previewHomeObserveRealtime,
+                onOpenFavorites = {},
+                onOpenWeather = {},
+                onNavigateRoute = { _, _, _ -> },
+                onGoSearch = {},
+                now = LocalTime.of(8, 30),
+                segmented = { HomeTabSwitch(selectedIndex = 0, onSelect = {}) },
+            )
         }
     }
 }

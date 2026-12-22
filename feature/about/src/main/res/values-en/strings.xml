@@ -1,9 +1,69 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="about_title">About</string>
-    <string name="about_app">AllBus Transit</string>
-    <string name="about_description">Real-time transit info with dynamic JS plugin backends (QuickJS sandbox).</string>
-    <string name="about_architecture">Architecture: Clean Architecture · clean seams (TransitBackend/PluginEngine) · host-owned polling · Koin DI · TDD.</string>
-    <string name="about_license">GPLv3 · upstream author Bohdan Kolvakh / AllBus rewrite</string>
+    <string name="about_app">City Bus</string>
+    <string name="about_icon_label">Bus</string>
+    <string name="about_version_short">Version %1$s</string>
+    <string name="about_tagline">Real-time buses, easier trips</string>
+    <string name="about_footer">2026 City Bus</string>
+    <string name="about_current_version">Current version</string>
+    <string name="about_version_value">%1$s (Build %2$d)</string>
+    <string name="about_feature_intro">Feature overview</string>
+    <string name="about_feature_intro_body">Live transit: arrivals for routes and stops\nNearby stops: quickly browse nearby buses\nArrival alerts: follow routes or stops and get push alerts\nGet-off alert: remind by stops or minutes before arrival\nScheduled commute push: send commute routes on selected days</string>
+    <string name="about_privacy_policy">Privacy Policy</string>
+    <string name="about_user_agreement">User Agreement</string>
+    <string name="about_third_party_sharing">Third-party sharing list</string>
+    <string name="about_collected_personal_info">Collected personal information</string>
+    <string name="about_third_party_sdk">Third-party SDK directory</string>
+    <string name="about_contact_us">Contact us</string>
+    <string name="about_contact_email">support@bus.app</string>
     <string name="about_open_source">Open source libraries</string>
+    <string name="about_license">GPLv3 Copyright 2026 Bipinnatus2k</string>
+    <string name="about_updated">Last updated: December 2026</string>
+    <!-- Privacy policy -->
+    <string name="about_privacy_intro">This policy explains how City Bus collects, uses, and protects your information. By using this app, you confirm that you have read and understood this policy.</string>
+    <string name="about_privacy_1_title">1. Information collection</string>
+    <string name="about_privacy_1_body">We only collect the location information, search history, and device identifiers necessary to provide route search, arrival reminders, and troubleshooting.</string>
+    <string name="about_privacy_2_title">2. How we use information</string>
+    <string name="about_privacy_2_body">The above information is used to show nearby stops, improve recommendations, deliver reminders you subscribe to, and improve service reliability.</string>
+    <string name="about_privacy_3_title">3. Information sharing</string>
+    <string name="about_privacy_3_body">We do not sell your personal information. We only share it with necessary service providers when required by law or with your explicit authorization.</string>
+    <string name="about_privacy_4_title">4. Information protection</string>
+    <string name="about_privacy_4_body">We use encrypted transmission, permission isolation, and data minimization, and regularly review our data processing practices.</string>
+    <string name="about_privacy_5_title">5. Your rights</string>
+    <string name="about_privacy_5_body">You can clear local data in Settings, turn off location and notifications, or contact us to access, correct, or delete relevant information.</string>
+    <string name="about_privacy_6_title">6. Contact us</string>
+    <string name="about_privacy_6_body">To exercise these rights or ask questions, please use About - Contact us in the app.</string>
+    <!-- User agreement -->
+    <string name="about_agreement_intro">Welcome to City Bus. Please read and agree to the following terms before using the app; using the app means you accept this agreement.</string>
+    <string name="about_agreement_1_title">1. Service description</string>
+    <string name="about_agreement_1_body">This app provides bus search, transfer planning, arrival reminders, and related travel information. Data may be affected by operator changes.</string>
+    <string name="about_agreement_2_title">2. User account</string>
+    <string name="about_agreement_2_body">You should ensure that your account information is true and valid and keep your credentials safe. Losses caused by credential disclosure are your responsibility.</string>
+    <string name="about_agreement_3_title">3. Usage rules</string>
+    <string name="about_agreement_3_body">Do not use this app for illegal activities, to interfere with system operation, or to infringe on the rights of others; otherwise we may restrict the relevant services.</string>
+    <string name="about_agreement_4_title">4. Intellectual property</string>
+    <string name="about_agreement_4_body">The app interface, icons, text, and code are protected by intellectual property laws. You may not copy, modify, or use them commercially without permission.</string>
+    <string name="about_agreement_5_title">5. Disclaimer</string>
+    <string name="about_agreement_5_body">Real-time data may be delayed due to network, device, or operator changes. Please rely on on-site information and operator notices when making travel decisions.</string>
+    <string name="about_agreement_6_title">6. Agreement updates</string>
+    <string name="about_agreement_6_body">This agreement may be updated as the service changes, and updates will be posted in the app. Continued use means you accept the updated agreement.</string>
+    <!-- Third-party sharing list -->
+    <string name="about_sharing_intro">We do not sell your personal information, and this version does not share personally identifiable information with third parties.</string>
+    <string name="about_sharing_1_title">Sharing status</string>
+    <string name="about_sharing_1_body">No third-party data sharing.</string>
+    <string name="about_sharing_2_title">Changes</string>
+    <string name="about_sharing_2_body">If sharing is introduced in the future, we will update this list and post a notice in the app.</string>
+    <!-- Collected personal information list -->
+    <string name="about_collected_intro">The following information is used or processed locally in the current version. See the Privacy Policy for purposes and your rights.</string>
+    <string name="about_collected_1_title">Location</string>
+    <string name="about_collected_1_body">Coarse location is used only after system location permission is granted, for nearby stop sorting and distance display. It is not used for ads or profiling.</string>
+    <string name="about_collected_2_title">Search and browsing history</string>
+    <string name="about_collected_2_body">Search keywords and viewed routes/stops are stored on this device for search history and recent browsing.</string>
+    <string name="about_collected_3_title">Favorites and alert settings</string>
+    <string name="about_collected_3_body">Followed routes/stops, get-off alerts, and scheduled commute push settings are stored on this device to provide reminders and notifications.</string>
+    <string name="about_collected_4_title">Preferences</string>
+    <string name="about_collected_4_body">Appearance, notification, and region settings are stored on this device.</string>
+    <string name="about_collected_5_title">Permissions</string>
+    <string name="about_collected_5_body">Location, notification, vibration, and other permissions are requested only when the related feature is used, and can be turned off in system settings at any time.</string>
 </resources>

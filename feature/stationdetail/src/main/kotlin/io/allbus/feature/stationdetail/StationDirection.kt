@@ -4,6 +4,10 @@ import io.allbus.core.model.DirectionId
 import io.allbus.core.model.RouteArrivals
 import io.allbus.core.model.RouteId
 
+/** 站点摘要卡线路徽章名:按出现序去重、忽略空白。 */
+internal fun stationSummaryRouteNames(routes: List<RouteArrivals>): List<String> =
+    routes.map { it.route.name }.filter { it.isNotBlank() }.distinct()
+
 /** 站点详情「提醒」目标:当前上下文线路(或当前到站列表首条线路)与展示名。 */
 internal data class StationAlertTarget(
     val routeId: RouteId,

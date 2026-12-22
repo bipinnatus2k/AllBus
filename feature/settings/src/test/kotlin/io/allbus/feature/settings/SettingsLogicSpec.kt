@@ -148,7 +148,8 @@ class SettingsLogicSpec {
         assertEquals("0 B", formatCacheSize(0))
         assertEquals("512 B", formatCacheSize(512))
         assertEquals("1 KB", formatCacheSize(1_000))
-        assertEquals("128.0 MB", formatCacheSize(128_000_000))
+        assertEquals("128 MB", formatCacheSize(128_000_000))
+        assertEquals("128.5 MB", formatCacheSize(128_500_000))
         assertEquals("1.5 GB", formatCacheSize(1_500_000_000))
         assertEquals("0 B", formatCacheSize(-1))
     }

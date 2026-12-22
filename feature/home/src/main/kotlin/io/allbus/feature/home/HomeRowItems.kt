@@ -1,3 +1,5 @@
+@file:Suppress("TooManyFunctions")
+
 package io.allbus.feature.home
 
 import android.content.res.Configuration
@@ -35,6 +37,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import ui.feice.mochi.basic.MochiContextMenu
+import ui.feice.mochi.basic.MochiItem
 import ui.feice.mochi.icons.MochiIonicon
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.theme.MochiTheme
@@ -168,32 +172,48 @@ data class AlertTarget(
  * 行主体换 [MochiListRow](docs/liquid-glass-migration.md §四 #9:不传 overline 的行包装换 Mochi 行体系,
  * 线路名/参照站/开往方向/首末班全部保留);静态信息直读([RouteRowState] 已与实时无关),
  * [realtimeFlow] 仍交由 [RealtimeSlot] 在槽作用域内收集 —— 刷新只重组徽标,不重排整行。
- * [showClockButton] 由列表决定:主页预览 false,详情列表 true。
+ * Q-b:不再渲染常驻提醒 chip,长按行经 [MochiContextMenu] 呼出「设置到站提醒」。
  */
 @Composable
 fun RouteRowItem(
     row: RouteRowState,
     realtimeFlow: Flow<RowRealtime>,
-    showClockButton: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit = {},
-    onClickSetClock: () -> Unit = {},
+    onClickClock: (AlertTarget) -> Unit = {},
+    extraMenuItems: List<MochiItem> = emptyList(),
 ) {
     val subtitle = listOfNotNull(
         row.refStopName,
         row.headsign?.let { stringResource(R.string.home_row_to, it) },
     ).joinToString(separator = " · ")
-    MochiListRow(
-        title = row.routeName,
-        modifier = modifier,
-        onClick = onClick,
-        subtitle = subtitle.ifEmpty { null },
-        // 首末班(tabular-nums 字阶在主题里);有副标题/实时时随标题基线缩小落在行内
-        value = operatingText(row.firstBus, row.lastBus),
-        leading = { MochiIonicon(name = "bus") },
-        trailing = { if (showClockButton) ClockChip(hasClock = row.hasClock, onClick = onClickSetClock) },
-        status = { RealtimeSlot(realtimeFlow) },
-    )
+    val alertTarget = row.alertTarget()
+    val setAlertLabel = stringResource(R.string.home_row_set_alert)
+    val menuItems = buildList {
+        alertTarget?.let { target ->
+            add(
+                MochiItem(
+                    label = setAlertLabel,
+                    icon = { tint ->
+                        MochiIonicon(name = "notifications", contentDescription = null, tint = tint)
+                    },
+                    onClick = { onClickClock(target) },
+                ),
+            )
+        }
+        addAll(extraMenuItems)
+    }
+    RowContextMenu(items = menuItems, modifier = modifier) {
+        MochiListRow(
+            title = row.routeName,
+            onClick = onClick,
+            subtitle = subtitle.ifEmpty { null },
+            // 首末班(tabular-nums 字阶在主题里);有副标题/实时时随标题基线缩小落在行内
+            value = operatingText(row.firstBus, row.lastBus),
+            leading = { MochiIonicon(name = "bus") },
+            status = { RealtimeSlot(realtimeFlow) },
+        )
+    }
 }
 
 /** 站点行 → 统一行 UI(实时尾槽:首条线路名 + 首条到站,槽内收集)。 */
@@ -203,14 +223,30 @@ fun StopRowItem(
     realtimeFlow: Flow<RowRealtime>,
     modifier: Modifier = Modifier,
     onClick: () -> Unit = {},
-) = MochiListRow(
-    title = row.stopName,
-    modifier = modifier,
-    onClick = onClick,
-    subtitle = stringResource(DesignsystemR.string.search_kind_stop),
-    leading = { MochiIonicon(name = "location") },
-    status = { RealtimeSlot(realtimeFlow) },
-)
+    extraMenuItems: List<MochiItem> = emptyList(),
+) = RowContextMenu(items = extraMenuItems, modifier = modifier) {
+    MochiListRow(
+        title = row.stopName,
+        onClick = onClick,
+        subtitle = stringResource(DesignsystemR.string.search_kind_stop),
+        leading = { MochiIonicon(name = "location") },
+        status = { RealtimeSlot(realtimeFlow) },
+    )
+}
+
+/** 长按上下文菜单壳:无菜单项时退化为普通容器,避免空菜单拦截手势。 */
+@Composable
+internal fun RowContextMenu(
+    items: List<MochiItem>,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    if (items.isEmpty()) {
+        Box(modifier) { content() }
+    } else {
+        MochiContextMenu(items = items, modifier = modifier, content = content)
+    }
+}
 
 /** 线路行 → 提醒弹层目标:默认参照站,无参照站回退方向首站;详情未加载时无目标。 */
 fun RouteRowState.alertTarget(): AlertTarget? {
@@ -244,25 +280,25 @@ fun StopRowState.alertTarget(route: StopArrivalRow): AlertTarget {
  * 统一的共享行:主页预览与详情列表都经它渲染。
  * [row] 为静态信息(首帧由条目静态信息打底);[realtimeFlow] 不在列表作用域收集 ——
  * 由 [RealtimeSlot] 实时槽在槽作用域内收集,实时刷新只重组徽标,不重排整行。
- * [showClockButton] 由各列表决定:主页预览 false,详情列表 true(列表级 loading 表现同理)。
+ * [extraMenuItems] 追加到长按上下文菜单尾部(如收藏页「取消关注」)。
  */
 @Composable
 fun HomeRowListItem(
     row: HomeRow,
     realtimeFlow: Flow<RowRealtime>,
-    showClockButton: Boolean,
     modifier: Modifier = Modifier,
     onClickRoute: () -> Unit = {},
     onClickStop: () -> Unit = {},
     onClickClock: (AlertTarget) -> Unit = {},
+    extraMenuItems: List<MochiItem> = emptyList(),
 ) = when (row) {
     is HomeRow.Route -> RouteRowItem(
         row = row.state,
         realtimeFlow = realtimeFlow,
-        showClockButton = showClockButton,
         modifier = modifier,
         onClick = onClickRoute,
-        onClickSetClock = { row.state.alertTarget()?.let(onClickClock) },
+        onClickClock = onClickClock,
+        extraMenuItems = extraMenuItems,
     )
 
     is HomeRow.Stop -> StopRowItem(
@@ -270,12 +306,13 @@ fun HomeRowListItem(
         realtimeFlow = realtimeFlow,
         modifier = modifier,
         onClick = onClickStop,
+        extraMenuItems = extraMenuItems,
     )
 }
 
 // region Preview
 
-/** 统一行:线路行(详情列表样式,提醒按钮 + 实时槽)/ 站点行(首条线路实时)。 */
+/** 统一行:线路行(长按菜单 + 实时槽)/ 站点行(首条线路实时)。 */
 @Preview(showBackground = true)
 @Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
@@ -298,7 +335,6 @@ private fun HomeRowItemsPreview() {
                     realtimeFlow = MutableStateFlow(
                         RowRealtime.Ready(arrival = Arrival(eta = Eta.In(3), stopsAway = 2)),
                     ),
-                    showClockButton = true,
                 )
                 StopRowItem(
                     row = StopRowState(

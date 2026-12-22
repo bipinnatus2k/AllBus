@@ -128,6 +128,39 @@ class MapScreensLogicSpec {
     }
 
     @Test
+    fun `station map directions cycle and visible routes fallback`() {
+        val dir0 = DirectionId("0")
+        val dir1 = DirectionId("1")
+        val routes = listOf(
+            RouteArrivals(
+                route = RouteSummary(RouteId("1"), "B737"),
+                directionId = dir0,
+                arrivals = listOf(Arrival(eta = Eta.In(3), headsign = "世界之窗")),
+            ),
+            RouteArrivals(
+                route = RouteSummary(RouteId("2"), "M245"),
+                directionId = dir1,
+                arrivals = listOf(Arrival(eta = Eta.In(6), headsign = "高新园")),
+            ),
+            RouteArrivals(
+                route = RouteSummary(RouteId("3"), "E19"),
+                directionId = null,
+                arrivals = emptyList(),
+            ),
+        )
+        assertEquals(listOf(dir0, dir1), stationMapDirectionIds(routes))
+        assertEquals(routes, visibleStationMapRoutes(routes, selectedDirectionId = null))
+        assertEquals(listOf(routes[1]), visibleStationMapRoutes(routes, selectedDirectionId = dir1))
+        assertEquals(routes, visibleStationMapRoutes(routes, selectedDirectionId = DirectionId("missing")))
+        assertEquals(dir0, nextStationMapDirection(null, listOf(dir0, dir1)))
+        assertEquals(dir1, nextStationMapDirection(dir0, listOf(dir0, dir1)))
+        assertEquals(dir0, nextStationMapDirection(dir1, listOf(dir0, dir1)))
+        assertNull(nextStationMapDirection(dir0, emptyList()))
+        val rows = stationMapNextRows(routes)
+        assertEquals("世界之窗", rows[0].arrival.headsign)
+    }
+
+    @Test
     fun `distance formatting`() {
         assertEquals("0", formatDistance(0.0))
         assertEquals("125", formatDistance(125.9))

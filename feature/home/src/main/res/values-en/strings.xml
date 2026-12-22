@@ -11,6 +11,8 @@
     <string name="home_weather_title">Weather</string>
     <string name="home_weather_temp_placeholder">--°</string>
     <string name="home_weather_condition_unavailable">N/A</string>
+    <string name="home_weather_updated_at">Updated at --:--</string>
+    <string name="home_weather_aqi_placeholder">Good air, AQI --</string>
     <string name="home_weather_forecast_7d">Next 7 days</string>
     <string name="home_weather_high_low">High %1$s   Low %2$s</string>
     <string name="home_weather_legend_high">High</string>
@@ -65,6 +67,7 @@
     <string name="home_nearby_network_error_message">Check your connection and try again</string>
     <string name="home_nearby_network_error_action">Reload</string>
     <string name="home_nearby_boarding_stop">Board at %1$s</string>
+    <string name="home_nearby_boarding_stop_named">Board at %1$s</string>
 
     <!-- Panel detail screens and legacy panel titles (history entry lives on Profile) -->
     <string name="home_tab_history">History</string>
@@ -87,6 +90,7 @@
     <string name="home_row_to">To %1$s</string>
     <string name="home_row_clock_on">Alert on</string>
     <string name="home_row_clock_set">Arrival alert</string>
+    <string name="home_row_set_alert">Set arrival alert</string>
     <string name="home_row_no_realtime">No live data</string>
     <string name="home_row_first_last">First %1$s · Last %2$s</string>
 
@@ -109,6 +113,8 @@
     <string name="home_favorite_empty_stop_message">Follow your usual stops and live arrivals will appear on Home</string>
     <string name="home_favorite_empty_stop_action">Search stops</string>
     <string name="home_favorite_select_all">Select all</string>
+    <string name="home_favorite_unselect_all">Deselect all</string>
+    <string name="home_favorite_stop_kind">Stop</string>
     <string name="home_favorite_unfollow_count">Unfollow (%1$d)</string>
     <string name="home_favorite_unfollow_one">Unfollow</string>
     <string name="home_favorite_selected">%1$d selected</string>

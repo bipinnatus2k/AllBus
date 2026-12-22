@@ -8,6 +8,7 @@ import io.allbus.core.data.SiteId
 import io.allbus.core.data.StopRef
 import io.allbus.core.data.TransitClient
 import io.allbus.core.data.stopNearbyFanout
+import io.allbus.core.data.toResolution
 import io.allbus.core.model.DirectionId
 import io.allbus.core.model.GeoPoint
 import io.allbus.core.model.Realtime
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -53,36 +55,45 @@ class RouteMapViewModel(
     val site: SiteId? = null,
 ) : ViewModel() {
 
-    private val initialDirectionId: DirectionId? = directionId
+    private val directionFlow = MutableStateFlow(directionId)
     private val detailFlow = MutableStateFlow<TransitOutcome<RouteDetail>?>(null)
-    private val realtimeFlow: Flow<Realtime<io.allbus.core.model.RouteRealtime>> = detailFlow
-        .map { outcome ->
-            val detail = (outcome as? TransitOutcome.Ok)?.value
-            detail?.let { resolved ->
-                resolveRouteMapDirection(resolved.directions, initialDirectionId)?.id
+
+    // 实时结果与所属方向成对下发:换向瞬间旧方向的 Ready 不会被配到新方向上。
+    private val realtimeFlow: Flow<Pair<DirectionId?, Realtime<io.allbus.core.model.RouteRealtime>>> =
+        combine(detailFlow, directionFlow) { outcome, dir ->
+            (outcome as? TransitOutcome.Ok)?.value?.let { resolved ->
+                resolveRouteMapDirection(resolved.directions, dir)?.id
             }
         }
-        .flatMapLatest { resolvedId ->
-            if (resolvedId == null) {
-                flowOf(Realtime.Loading)
-            } else {
-                site?.let { transit.observeRouteRealtime(RouteRef(it, routeId), resolvedId) }
-                    ?: transit.observeRouteRealtime(routeId, resolvedId)
+            .flatMapLatest { resolvedId ->
+                if (resolvedId == null) {
+                    flowOf(null to Realtime.Loading)
+                } else {
+                    val source = site?.let { transit.observeRouteRealtime(RouteRef(it, routeId), resolvedId) }
+                        ?: transit.observeRouteRealtime(routeId, resolvedId)
+                    source.map { resolvedId to it }.onStart { emit(resolvedId to Realtime.Loading) }
+                }
             }
-        }
     private val selectedStop = MutableStateFlow<StopId?>(null)
     private val selectedVehicle = MutableStateFlow<String?>(null)
 
-    val state = combine(detailFlow, realtimeFlow, selectedStop, selectedVehicle) { detail, realtime, stop, vehicle ->
+    val state = combine(
+        detailFlow,
+        directionFlow,
+        realtimeFlow,
+        selectedStop,
+        selectedVehicle,
+    ) { detail, dir, realtimePair, stop, vehicle ->
         val detailValue = (detail as? TransitOutcome.Ok)?.value
         val direction = detailValue?.let { resolved ->
-            resolveRouteMapDirection(resolved.directions, initialDirectionId)
+            resolveRouteMapDirection(resolved.directions, dir)
         }
+        val (realtimeDirection, realtime) = realtimePair
         RouteMapUiState(
             detail = detail,
             directionId = direction?.id,
             direction = direction,
-            realtime = realtime,
+            realtime = if (realtimeDirection == direction?.id) realtime else Realtime.Loading,
             selectedStopId = stop,
             selectedVehicleId = vehicle,
         )
@@ -96,6 +107,16 @@ class RouteMapViewModel(
         viewModelScope.launch {
             detailFlow.value = site?.let { transit.route(RouteRef(it, routeId)) } ?: transit.route(routeId)
         }
+    }
+
+    /** 底栏「换向」:在可用方向间切到另一方向,并清空旧方向下的站点/车辆选中。 */
+    fun switchDirection() {
+        val detail = (detailFlow.value as? TransitOutcome.Ok)?.value ?: return
+        val current = resolveRouteMapDirection(detail.directions, directionFlow.value)?.id
+        val next = detail.directions.firstOrNull { it.id != current } ?: return
+        directionFlow.value = next.id
+        selectedStop.value = null
+        selectedVehicle.value = null
     }
 
     fun selectStop(stopId: StopId) {
@@ -117,11 +138,15 @@ class RouteMapViewModel(
     }
 }
 
-/** 站点地图 UI 状态:到站与场景坐标(优先 stationDetail 的 station.position,其次 stop.position)。 */
+/**
+ * 站点地图 UI 状态:到站与场景坐标(优先 stationDetail 的 station.position,其次 stop.position);
+ * [selectedDirectionId] 为底栏「换向」本地循环后的当前方向,未切换时为 null。
+ */
 data class StationMapUiState(
     val arrivals: Realtime<StopArrivals> = Realtime.Loading,
     val scenePosition: GeoPoint? = null,
     val nearbyPositions: List<GeoPoint> = emptyList(),
+    val selectedDirectionId: DirectionId? = null,
 )
 
 /**
@@ -140,17 +165,19 @@ class StationMapViewModel(
 
     private val routeIdRef: RouteId? = routeId
     private val stationPosition = MutableStateFlow<GeoPoint?>(null)
+    private val selectedDirection = MutableStateFlow<DirectionId?>(null)
 
     private val arrivalsFlow: Flow<Realtime<StopArrivals>> =
         site?.let { transit.observeStopArrivals(StopRef(it, stopId), routeIdRef) }
             ?: transit.observeStopArrivals(stopId, routeIdRef)
 
-    val state = combine(arrivalsFlow, stationPosition) { arrivals, stationPos ->
+    val state = combine(arrivalsFlow, stationPosition, selectedDirection) { arrivals, stationPos, direction ->
         val stopPos = (arrivals as? Realtime.Ready)?.data?.stop?.position
         StationMapUiState(
             arrivals = arrivals,
             scenePosition = stationPos ?: stopPos,
             nearbyPositions = emptyList(),
+            selectedDirectionId = direction,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), StationMapUiState())
 
@@ -168,8 +195,17 @@ class StationMapViewModel(
         null
     }
 
+    /** 底栏「换向」:在到站数据可用方向间本地循环切换(无方向/仅一方向时不变)。 */
+    fun switchDirection() {
+        val routes = (state.value.arrivals as? Realtime.Ready)?.data?.routes ?: return
+        val next = nextStationMapDirection(selectedDirection.value, stationMapDirectionIds(routes)) ?: return
+        selectedDirection.value = next
+    }
+
+    /** 更多「刷新」:刷新到站轮询并重读站点坐标。 */
     fun refresh() {
         viewModelScope.launch {
+            transit.refreshStopArrivals(site.toResolution(), stopId, routeIdRef)
             stationPosition.value = loadStationPosition()
         }
     }

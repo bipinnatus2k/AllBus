@@ -8,6 +8,7 @@ import io.allbus.core.model.Eta
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.TransitError
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -117,6 +118,14 @@ class NearbyPanelSpec {
         )
         assertEquals(listOf("B737", "M245", "E19"), nearbyRouteNames(routes))
         assertTrue(nearbyRouteNames(emptyList()).isEmpty())
+    }
+
+    @Test
+    fun `boarding stop text does not duplicate station suffix`() {
+        assertTrue(stopNameEndsWithStation("科技园②站"))
+        assertTrue(stopNameEndsWithStation(" 高新园地铁站 "))
+        assertFalse(stopNameEndsWithStation("科技园"))
+        assertFalse(stopNameEndsWithStation("高新园总站东"))
     }
 
     private fun arrivalRow(name: String, eta: Eta) = StopArrivalRow(

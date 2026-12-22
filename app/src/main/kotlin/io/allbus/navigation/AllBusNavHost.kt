@@ -45,6 +45,11 @@ import io.allbus.core.model.BackgroundMode
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.StopId
 import io.allbus.feature.about.AboutScreen
+import io.allbus.feature.about.CollectedPersonalInfoScreen
+import io.allbus.feature.about.PrivacyPolicyScreen
+import io.allbus.feature.about.ThirdPartySdkScreen
+import io.allbus.feature.about.ThirdPartySharingScreen
+import io.allbus.feature.about.UserAgreementScreen
 import io.allbus.feature.alert.AlightAlertArgs
 import io.allbus.feature.alert.AlightAlertScreen
 import io.allbus.feature.alert.CommuteTaskEditScreen
@@ -450,43 +455,24 @@ private fun AppNavContent(
                 viewModel = koinViewModel(),
             )
 
-            // 工单 19:地图三屏(WebView 页,实心材质自绘,见 feature:map)
-            is AppRoute.RouteMap -> RouteMapScreen(
-                viewModel = koinViewModel {
-                    parametersOf(route.routeId, route.directionId, route.backendId, route.cityId)
-                },
+            // 工单 19:地图三屏(WebView 页,实心材质自绘,见 feature:map)+ 公告/关于/天气。
+            is AppRoute.RouteMap,
+            is AppRoute.StationMap,
+            AppRoute.NearbyMap,
+            is AppRoute.NoticeDetail,
+            AppRoute.About,
+            AppRoute.PrivacyPolicy,
+            AppRoute.UserAgreement,
+            AppRoute.ThirdPartySharing,
+            AppRoute.CollectedPersonalInfo,
+            AppRoute.ThirdPartySdk,
+            AppRoute.Weather,
+            -> SecondaryRouteContent(
+                route = route,
+                pushRoute = pushRoute,
                 onNavigateUp = onNavigateUp,
+                saveAlertRule = saveAlertRule,
             )
-
-            is AppRoute.StationMap -> StationMapScreen(
-                viewModel = koinViewModel {
-                    parametersOf(route.stopId, route.routeId, route.backendId, route.cityId)
-                },
-                onNavigateUp = onNavigateUp,
-                onOpenRoute = { routeId ->
-                    pushRoute(
-                        AppRoute.RouteDetail(
-                            routeId = routeId.raw,
-                            backendId = route.backendId,
-                            cityId = route.cityId,
-                        ),
-                    )
-                },
-            )
-
-            AppRoute.NearbyMap -> NearbyMapScreen(
-                viewModel = koinViewModel(),
-                onNavigateUp = onNavigateUp,
-            )
-
-            is AppRoute.NoticeDetail -> NoticeDetailScreen(
-                viewModel = koinViewModel { parametersOf(route.noticeId) },
-                onNavigateUp = onNavigateUp,
-            )
-
-            AppRoute.About -> AboutScreen(onNavigateUp = onNavigateUp)
-
-            AppRoute.Weather -> WeatherScreen(onNavigateUp = onNavigateUp)
 
             // 设置域路由(工单 04/13/14):拆到独立函数,避免本分派函数过长。
             else -> SettingsRouteContent(
@@ -495,6 +481,75 @@ private fun AppNavContent(
                 onNavigateUp = onNavigateUp,
             )
         }
+    }
+}
+
+/** 地图三屏、公告详情、关于与法律文档、天气等次要路由。 */
+@Composable
+private fun SecondaryRouteContent(
+    route: AppRoute,
+    pushRoute: (AppRoute) -> Unit,
+    onNavigateUp: () -> Unit,
+    saveAlertRule: suspend (StopId, RouteId, Int, SiteId?) -> Unit,
+) {
+    when (route) {
+        is AppRoute.RouteMap -> RouteMapScreen(
+            viewModel = koinViewModel {
+                parametersOf(route.routeId, route.directionId, route.backendId, route.cityId)
+            },
+            onNavigateUp = onNavigateUp,
+            onSaveAlertRule = saveAlertRule,
+        )
+
+        is AppRoute.StationMap -> StationMapScreen(
+            viewModel = koinViewModel {
+                parametersOf(route.stopId, route.routeId, route.backendId, route.cityId)
+            },
+            onNavigateUp = onNavigateUp,
+            onSaveAlertRule = saveAlertRule,
+            onOpenRoute = { routeId ->
+                pushRoute(
+                    AppRoute.RouteDetail(
+                        routeId = routeId.raw,
+                        backendId = route.backendId,
+                        cityId = route.cityId,
+                    ),
+                )
+            },
+        )
+
+        AppRoute.NearbyMap -> NearbyMapScreen(
+            viewModel = koinViewModel(),
+            onNavigateUp = onNavigateUp,
+        )
+
+        is AppRoute.NoticeDetail -> NoticeDetailScreen(
+            viewModel = koinViewModel { parametersOf(route.noticeId) },
+            onNavigateUp = onNavigateUp,
+        )
+
+        AppRoute.About -> AboutScreen(
+            onNavigateUp = onNavigateUp,
+            onNavigateToPrivacyPolicy = { pushRoute(AppRoute.PrivacyPolicy) },
+            onNavigateToUserAgreement = { pushRoute(AppRoute.UserAgreement) },
+            onNavigateToThirdPartySharing = { pushRoute(AppRoute.ThirdPartySharing) },
+            onNavigateToCollectedPersonalInfo = { pushRoute(AppRoute.CollectedPersonalInfo) },
+            onNavigateToThirdPartySdk = { pushRoute(AppRoute.ThirdPartySdk) },
+        )
+
+        AppRoute.PrivacyPolicy -> PrivacyPolicyScreen(onNavigateUp = onNavigateUp)
+
+        AppRoute.UserAgreement -> UserAgreementScreen(onNavigateUp = onNavigateUp)
+
+        AppRoute.ThirdPartySharing -> ThirdPartySharingScreen(onNavigateUp = onNavigateUp)
+
+        AppRoute.CollectedPersonalInfo -> CollectedPersonalInfoScreen(onNavigateUp = onNavigateUp)
+
+        AppRoute.ThirdPartySdk -> ThirdPartySdkScreen(onNavigateUp = onNavigateUp)
+
+        AppRoute.Weather -> WeatherScreen(onNavigateUp = onNavigateUp)
+
+        else -> Unit
     }
 }
 

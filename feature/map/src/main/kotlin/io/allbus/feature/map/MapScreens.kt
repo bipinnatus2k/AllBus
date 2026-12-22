@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -28,7 +29,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,8 +46,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.allbus.core.data.SiteId
 import io.allbus.core.designsystem.semantic.ArrivalBadge
-import io.allbus.core.designsystem.semantic.ArrivalCard
 import io.allbus.core.designsystem.semantic.ErrorState
 import io.allbus.core.designsystem.semantic.StopRealtimeView
 import io.allbus.core.designsystem.semantic.errorText
@@ -54,6 +58,7 @@ import io.allbus.core.model.BusOnRoute
 import io.allbus.core.model.DirectionId
 import io.allbus.core.model.Eta
 import io.allbus.core.model.GeoPoint
+import io.allbus.core.model.Realtime
 import io.allbus.core.model.RouteArrivals
 import io.allbus.core.model.RouteDirection
 import io.allbus.core.model.RouteId
@@ -61,122 +66,239 @@ import io.allbus.core.model.RouteRealtime
 import io.allbus.core.model.RouteSummary
 import io.allbus.core.model.StopId
 import io.allbus.core.model.StopOnRoute
+import io.allbus.core.model.TransitOutcome
 import io.allbus.core.model.VehicleId
 import io.allbus.core.model.VehicleStatus
-import io.allbus.core.model.distanceMetersTo
+import io.allbus.feature.routedetail.AlertRuleSheet
+import io.allbus.feature.routedetail.DetailActionGroup
+import io.allbus.feature.routedetail.DetailBarAction
+import io.allbus.feature.routedetail.DetailFloatingBar
+import io.allbus.feature.routedetail.DetailMoreMenuSheet
+import io.allbus.feature.routedetail.RouteDetailBottomBar
+import io.allbus.feature.routedetail.RouteDetailMoreItem
+import io.allbus.feature.routedetail.ScheduleSheet
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import ui.feice.mochi.basic.MochiBarIconButton
 import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.MochiToastHost
 import ui.feice.mochi.basic.Text
+import ui.feice.mochi.basic.rememberMochiToastState
 import ui.feice.mochi.icons.MochiIonicon
 import ui.feice.mochi.list.MochiListCard
 import ui.feice.mochi.theme.MochiMaterials
 import ui.feice.mochi.theme.MochiMaterialsScope
 import ui.feice.mochi.theme.MochiTheme
 
+/** 地图屏底部浮动工具栏为内容让出的高度(44dp 按钮 + 上下 8dp 内边距 + 余量)。 */
+private val MapBottomBarClearance = 72.dp
+private val mapEtaTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+
 /**
  * 线路地图屏(设计 166:225「线路详情 / 地图开启」):
- * 全屏 [MapWebView] 打底 + 悬浮返回 + 底部半屏 sheet(线路摘要 / 下一站块 /
- * 途经站点可滚列表)。不走 `AppScaffold`(它会把 WebView 包进 backdrop 来源)。
+ * 全屏 [MapWebView] 打底 + 悬浮顶栏(返回 + 居中线路名) + 底部半屏 sheet(线路摘要 / 下一站块 /
+ * 途经站点可滚列表) + 底部纯图标工具栏(时刻表 / 提醒 / 更多 + 换向)。
+ * 不走 `AppScaffold`(它会把 WebView 包进 backdrop 来源)。
  */
 @Composable
-@Suppress("ContentSlotReused")
-fun RouteMapScreen(viewModel: RouteMapViewModel, onNavigateUp: () -> Unit, modifier: Modifier = Modifier) {
+@Suppress("ContentSlotReused", "LongMethod") // 单屏状态/底栏/两个弹层的横向接线集中可读,拆函数反而绕
+fun RouteMapScreen(
+    viewModel: RouteMapViewModel,
+    onNavigateUp: () -> Unit,
+    modifier: Modifier = Modifier,
+    /** 保存上车提醒规则(站点, 线路, 提前分钟, 站点归属);app 侧接线前为 no-op。 */
+    onSaveAlertRule: suspend (StopId, RouteId, Int, SiteId?) -> Unit = { _, _, _, _ -> },
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    MapScreenFrame(
-        modifier = modifier,
-        onNavigateUp = onNavigateUp,
-        topBarTestTag = "route/map-topbar",
-    ) {
-        when (val detail = state.detail) {
-            is io.allbus.core.model.TransitOutcome.Err -> ErrorState(
-                message = errorText(detail.error),
-                onRetry = viewModel::reload,
-                modifier = Modifier.padding(16.dp).testTag("route/map-error"),
-            )
+    val detailValue = (state.detail as? TransitOutcome.Ok)?.value
+    val direction = state.direction ?: detailValue?.directions?.firstOrNull()
+    var showSchedule by rememberSaveable { mutableStateOf(false) }
+    var showAlert by rememberSaveable { mutableStateOf(false) }
+    val toastState = rememberMochiToastState()
+    val alertSavedText = stringResource(R.string.map_alert_saved)
 
-            is io.allbus.core.model.TransitOutcome.Ok -> {
-                val direction = state.direction ?: detail.value.directions.first()
-                val realtime = (state.realtime as? io.allbus.core.model.Realtime.Ready)?.data
-                val scene = remember(direction, state.realtime, state.selectedStopId, state.selectedVehicleId) {
-                    buildRouteScene(
-                        direction = direction,
+    Box(modifier = modifier.fillMaxSize()) {
+        MapScreenFrame(
+            title = detailValue?.route?.name ?: stringResource(R.string.map_route_title),
+            onNavigateUp = onNavigateUp,
+            topBarTestTag = "route/map-topbar",
+        ) {
+            when (val detail = state.detail) {
+                is TransitOutcome.Err -> ErrorState(
+                    message = errorText(detail.error),
+                    onRetry = viewModel::reload,
+                    modifier = Modifier.padding(16.dp).testTag("route/map-error"),
+                )
+
+                is TransitOutcome.Ok -> {
+                    val currentDirection = direction ?: detail.value.directions.first()
+                    val realtime = (state.realtime as? Realtime.Ready)?.data
+                    val scene = remember(currentDirection, state.realtime, state.selectedStopId, state.selectedVehicleId) {
+                        buildRouteScene(
+                            direction = currentDirection,
+                            realtime = realtime,
+                            provider = MapTileProvider.OSM,
+                            selectedStopId = state.selectedStopId,
+                        )
+                    }
+                    MapWebView(
+                        scene = scene,
+                        modifier = Modifier.fillMaxSize().testTag("route/map"),
+                        onMarkerClick = viewModel::onMarkerClick,
+                    )
+                    RouteMapSheet(
+                        route = detail.value.route,
+                        direction = currentDirection,
                         realtime = realtime,
-                        provider = MapTileProvider.OSM,
                         selectedStopId = state.selectedStopId,
+                        selectedVehicleId = state.selectedVehicleId,
+                        onSelectStop = viewModel::selectStop,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                    RouteDetailBottomBar(
+                        isVerticalView = false,
+                        onOpenSchedule = { showSchedule = true },
+                        onOpenAlert = { showAlert = true },
+                        onToggleView = {},
+                        onPinWidget = {},
+                        onSwitchDirection = viewModel::switchDirection,
+                        extraMoreItems = listOf(
+                            RouteDetailMoreItem(
+                                label = stringResource(R.string.map_menu_refresh),
+                                iconName = "refresh",
+                                onClick = viewModel::reload,
+                            ),
+                        ),
+                        windowInsets = WindowInsets.navigationBars,
+                        includeDefaultMoreItems = false,
+                        modifier = Modifier.align(Alignment.BottomCenter),
                     )
                 }
-                MapWebView(
-                    scene = scene,
-                    modifier = Modifier.fillMaxSize().testTag("route/map"),
-                    onMarkerClick = viewModel::onMarkerClick,
-                )
-                RouteMapSheet(
-                    route = detail.value.route,
-                    direction = direction,
-                    realtime = realtime,
-                    selectedStopId = state.selectedStopId,
-                    selectedVehicleId = state.selectedVehicleId,
-                    onSelectStop = viewModel::selectStop,
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                )
-            }
 
-            null -> Box(Modifier.fillMaxSize().background(MochiTheme.colorScheme.background))
+                null -> Box(Modifier.fillMaxSize().background(MochiTheme.colorScheme.background))
+            }
+            MochiToastHost(
+                state = toastState,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 80.dp),
+            )
         }
+    }
+    if (showSchedule && detailValue != null && direction != null) {
+        ScheduleSheet(
+            routeName = detailValue.route.name,
+            directions = detailValue.directions,
+            initialDirectionId = direction.id,
+            onDismiss = { showSchedule = false },
+        )
+    }
+    if (showAlert && detailValue != null && direction != null) {
+        val selectedStop = direction.stops.firstOrNull { it.stopId == state.selectedStopId } ?: direction.stops.firstOrNull()
+        AlertRuleSheet(
+            routeName = detailValue.route.name,
+            defaultStopName = selectedStop?.name.orEmpty(),
+            stopNames = direction.stops.map { it.name },
+            onConfirmRule = { stopName, leadMinutes ->
+                val target = direction.stops.firstOrNull { it.name == stopName } ?: selectedStop
+                if (target != null) {
+                    onSaveAlertRule(target.stopId, detailValue.route.id, leadMinutes, viewModel.site)
+                    toastState.show(alertSavedText)
+                }
+            },
+            onDismiss = { showAlert = false },
+        )
     }
 }
 
 /**
  * 站点地图屏(设计 166:287「站点详情 / 地图开启」):
- * 全屏 [MapWebView] 打底 + 悬浮返回 + 底部 sheet(站名 / 去重线路名 / 精简到站行)。
+ * 全屏 [MapWebView] 打底 + 悬浮顶栏(返回 + 居中站名) + 底部 sheet(站名 / 去重线路名 / 胶囊到站行)
+ * + 右侧纯图标工具栏(换向 / 提醒 / 更多)。
  */
 @Composable
 fun StationMapScreen(
     viewModel: StationMapViewModel,
     onNavigateUp: () -> Unit,
-    onOpenRoute: (RouteId) -> Unit = {},
     modifier: Modifier = Modifier,
+    onOpenRoute: (RouteId) -> Unit = {},
+    /** 保存到站提醒规则(站点, 线路, 提前分钟, 站点归属);app 侧接线前为 no-op。 */
+    onSaveAlertRule: suspend (StopId, RouteId, Int, SiteId?) -> Unit = { _, _, _, _ -> },
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    MapScreenFrame(
-        modifier = modifier,
-        onNavigateUp = onNavigateUp,
-        topBarTestTag = "station/map-topbar",
-    ) {
-        when (val arrivals = state.arrivals) {
-            is io.allbus.core.model.Realtime.Ready -> {
-                val scene = remember(state.scenePosition, state.nearbyPositions) {
-                    buildStationScene(
-                        stopName = arrivals.data.stop.name,
-                        position = state.scenePosition,
-                        nearby = state.nearbyPositions,
-                        provider = MapTileProvider.OSM,
+    var showAlert by rememberSaveable { mutableStateOf(false) }
+    val toastState = rememberMochiToastState()
+    val alertSavedText = stringResource(R.string.map_alert_saved)
+    val readyData = (state.arrivals as? Realtime.Ready)?.data
+    val alertTarget = readyData?.let {
+        visibleStationMapRoutes(it.routes, state.selectedDirectionId).firstOrNull()
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        MapScreenFrame(
+            title = readyData?.stop?.name ?: stringResource(R.string.map_station_title),
+            onNavigateUp = onNavigateUp,
+            topBarTestTag = "station/map-topbar",
+        ) {
+            when (val arrivals = state.arrivals) {
+                is Realtime.Ready -> {
+                    val data = arrivals.data
+                    val visibleRoutes = visibleStationMapRoutes(data.routes, state.selectedDirectionId)
+                    val scene = remember(data.stop.name, state.scenePosition, state.nearbyPositions) {
+                        buildStationScene(
+                            stopName = data.stop.name,
+                            position = state.scenePosition,
+                            nearby = state.nearbyPositions,
+                            provider = MapTileProvider.OSM,
+                        )
+                    }
+                    MapWebView(scene = scene, modifier = Modifier.fillMaxSize().testTag("station/map"))
+                    StationMapSheet(
+                        stopName = data.stop.name,
+                        routes = visibleRoutes,
+                        onOpenRoute = onOpenRoute,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                    StationMapBottomBar(
+                        directionEnabled = stationMapDirectionIds(data.routes).size > 1,
+                        alertEnabled = alertTarget != null,
+                        onSwitchDirection = viewModel::switchDirection,
+                        onOpenAlert = { showAlert = true },
+                        onRefresh = viewModel::refresh,
+                        modifier = Modifier.align(Alignment.BottomCenter),
                     )
                 }
-                MapWebView(scene = scene, modifier = Modifier.fillMaxSize().testTag("station/map"))
-                StationMapSheet(
-                    stopName = arrivals.data.stop.name,
-                    routes = arrivals.data.routes,
-                    onOpenRoute = onOpenRoute,
-                    modifier = Modifier.align(Alignment.BottomCenter),
+
+                is Realtime.Error -> ErrorState(
+                    message = errorText(arrivals.error),
+                    onRetry = viewModel::refresh,
+                    modifier = Modifier.padding(16.dp).testTag("station/map-error"),
                 )
+
+                else -> Box(Modifier.fillMaxSize().background(MochiTheme.colorScheme.background))
             }
-
-            is io.allbus.core.model.Realtime.Error -> ErrorState(
-                message = errorText(arrivals.error),
-                onRetry = viewModel::refresh,
-                modifier = Modifier.padding(16.dp).testTag("station/map-error"),
+            MochiToastHost(
+                state = toastState,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 80.dp),
             )
-
-            else -> Box(Modifier.fillMaxSize().background(MochiTheme.colorScheme.background))
         }
+    }
+    if (showAlert && readyData != null && alertTarget != null) {
+        AlertRuleSheet(
+            routeName = alertTarget.route.name,
+            defaultStopName = readyData.stop.name,
+            stopNames = listOf(readyData.stop.name),
+            onConfirmRule = { _, leadMinutes ->
+                onSaveAlertRule(readyData.stop.id, alertTarget.route.id, leadMinutes, viewModel.site)
+                toastState.show(alertSavedText)
+            },
+            onDismiss = { showAlert = false },
+        )
     }
 }
 
 /**
  * 独立地图页(设计 166:324「独立地图页」):
- * 全屏 [MapWebView] 打底 + 悬浮返回 + 底部站点卡(圆角 24dp,名字/线路/导航按钮);
+ * 全屏 [MapWebView] 打底 + 悬浮顶栏(返回 + 居中「地图」) + 底部站点卡(圆角 24dp,名字/线路/步行导航);
  * 无定位或无站点坐标时显示空态与重试,不画卡。
  */
 @Composable
@@ -185,6 +307,7 @@ fun NearbyMapScreen(viewModel: NearbyMapViewModel, onNavigateUp: () -> Unit, mod
     val context = LocalContext.current
     MapScreenFrame(
         modifier = modifier,
+        title = stringResource(R.string.map_title),
         onNavigateUp = onNavigateUp,
         topBarTestTag = "nearby/map-topbar",
     ) {
@@ -240,13 +363,14 @@ internal fun MapScene.withNearbySelection(selectedStopId: StopId?): MapScene {
 }
 
 /**
- * 地图页公共骨架:全屏 [MapWebView] 打底 + 悬浮顶栏(返回)+ 内容槽;
+ * 地图页公共骨架:全屏 [MapWebView] 打底 + 悬浮顶栏(返回 + 居中标题)+ 内容槽;
  * 整块用实心材质([MochiMaterialsScope] 包 `MochiMaterials()`),WebView 在 backdrop 之外。
  * 不走 `AppScaffold`(其内容经 `mochiBackdropSource` 录玻璃来源,含 WebView 会在 Vulkan
  * 设备崩渲染线程);顶栏自绘保证底色实心不透玻璃。
  */
 @Composable
 private fun MapScreenFrame(
+    title: String,
     onNavigateUp: () -> Unit,
     topBarTestTag: String,
     modifier: Modifier = Modifier,
@@ -255,21 +379,35 @@ private fun MapScreenFrame(
     MochiMaterialsScope(MochiMaterials()) {
         Box(modifier = modifier.fillMaxSize().background(MochiTheme.colorScheme.background)) {
             content()
-            MapTopBar(onNavigateUp = onNavigateUp, modifier = Modifier.fillMaxWidth().testTag(topBarTestTag))
+            MapTopBar(
+                title = title,
+                onNavigateUp = onNavigateUp,
+                modifier = Modifier.fillMaxWidth().testTag(topBarTestTag),
+            )
         }
     }
 }
 
-/** 悬浮顶栏:状态栏让位 + 返回钮(实心材质下为纯色胶囊)。 */
+/** 悬浮顶栏:状态栏让位 + 左返回钮 + 居中标题(实心材质下为纯色胶囊/文字)。 */
 @Composable
-private fun MapTopBar(onNavigateUp: () -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier.statusBarsPadding().padding(horizontal = 8.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+private fun MapTopBar(title: String, onNavigateUp: () -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        MochiBarIconButton(onClick = onNavigateUp, modifier = Modifier.testTag("map/back")) {
+        MochiBarIconButton(
+            onClick = onNavigateUp,
+            modifier = Modifier.align(Alignment.CenterStart).testTag("map/back"),
+        ) {
             MochiIonicon(name = "arrow-back", contentDescription = stringResource(R.string.map_cd_back))
         }
+        Text(
+            text = title,
+            style = MochiTheme.textStyles.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 56.dp),
+        )
     }
 }
 
@@ -319,7 +457,7 @@ private fun RouteMapSheet(
             val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth().testTag("route/map-stops"),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = bottomInset + 16.dp),
+                contentPadding = PaddingValues(bottom = bottomInset + MapBottomBarClearance),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 items(
@@ -359,7 +497,7 @@ private fun RouteMapSheetDragHandle() {
     }
 }
 
-/** 线路徽标:主色胶囊 + 路线名(复用设计 58×26 胶囊形,文案自适应宽)。 */
+/** 线路徽标(蓝色实心胶囊 + 路线名;设计 58×26 胶囊形,文案自适应宽)。 */
 @Composable
 private fun RouteBadge(routeName: String) {
     Box(
@@ -461,7 +599,7 @@ private fun RouteMapStopRow(
         )
         val nearest = view.buses.firstOrNull()
         if (nearest != null && (nearest.eta != null || nearest.status == VehicleStatus.AT_STOP)) {
-            ArrivalBadge(eta = nearest.eta ?: io.allbus.core.model.Eta.Unknown, stopsAway = null)
+            ArrivalBadge(eta = nearest.eta ?: Eta.Unknown, stopsAway = null)
         } else if (suffix != null) {
             Text(
                 text = suffixText(suffix),
@@ -488,8 +626,8 @@ private fun routeMapNextMeta(info: RouteMapNextInfo, selectedStopId: StopId?): S
     val isSelectedNext = selectedStopId != null && selectedStopId.raw == info.nextStopId.raw
     val etaText = info.eta?.let { eta ->
         when (eta) {
-            is io.allbus.core.model.Eta.In -> stringResource(R.string.map_route_eta_minutes, eta.minutes)
-            io.allbus.core.model.Eta.AtStop -> stringResource(R.string.map_route_eta_at_stop)
+            is Eta.In -> stringResource(R.string.map_route_eta_minutes, eta.minutes)
+            Eta.AtStop -> stringResource(R.string.map_route_eta_at_stop)
             else -> null
         }
     }
@@ -504,7 +642,7 @@ private fun routeMapNextMeta(info: RouteMapNextInfo, selectedStopId: StopId?): S
     }
 }
 
-/** 站点底部 sheet(设计 166:287):站名 + 线路名(去重)+ 下一班精简到站行。 */
+/** 站点底部 sheet(设计 166:287):站名 + 线路名(去重)+ 下一班胶囊行。 */
 @Composable
 private fun StationMapSheet(
     stopName: String,
@@ -521,7 +659,7 @@ private fun StationMapSheet(
             .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
             .background(MochiTheme.colorScheme.surfaceContainerLowest)
             .padding(horizontal = 16.dp)
-            .padding(top = 12.dp, bottom = bottomInset + 16.dp)
+            .padding(top = 12.dp, bottom = bottomInset + MapBottomBarClearance)
             .testTag("station/map-sheet"),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -552,17 +690,117 @@ private fun StationMapSheet(
             )
         } else {
             nextRows.forEach { row ->
-                ArrivalCard(
-                    arrival = row.arrival,
-                    routeLabel = row.routeName,
-                    showDetails = false,
-                    onClick = { onOpenRoute(row.routeId) },
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MochiTheme.colorScheme.surfaceContainer),
-                )
+                StationMapNextRowItem(row = row, onClick = { onOpenRoute(row.routeId) })
             }
         }
+    }
+}
+
+/** 站点地图「下一班」行(设计 166:287):浅底胶囊行 + 蓝色实心路号徽章 + 蓝色到站文案。 */
+@Composable
+private fun StationMapNextRowItem(
+    row: StationMapNextRow,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(MochiTheme.colorScheme.surfaceContainer)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .testTag("station/map-next-row"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        RouteBadge(row.routeName)
+        Text(
+            text = stationMapNextText(row.arrival),
+            style = MochiTheme.textStyles.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = MochiTheme.colorScheme.primary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+/** 到站文案:ETA + headsign;缺 ETA 时降级为「开往 X」或「暂无实时」。 */
+@Composable
+private fun stationMapNextText(arrival: Arrival): String {
+    val etaText = when (val eta = arrival.eta) {
+        is Eta.In -> stringResource(R.string.map_route_eta_minutes, eta.minutes)
+        Eta.AtStop -> stringResource(R.string.map_route_eta_at_stop)
+        is Eta.Text -> eta.raw
+        is Eta.Scheduled -> mapEtaTimeFormatter.withZone(ZoneId.systemDefault()).format(eta.time)
+        Eta.Unknown -> null
+    }
+    val headsign = arrival.headsign?.takeIf { it.isNotBlank() }
+    return when {
+        etaText != null && headsign != null ->
+            stringResource(R.string.map_station_next_eta_headsign, etaText, headsign)
+
+        etaText != null -> etaText
+        headsign != null -> stringResource(R.string.map_station_next_headsign, headsign)
+        else -> stringResource(R.string.map_station_next_no_realtime)
+    }
+}
+
+/** 站点地图纯图标底栏(设计 166:287):右侧胶囊「换向 / 提醒 / 更多」。 */
+@Composable
+private fun StationMapBottomBar(
+    directionEnabled: Boolean,
+    alertEnabled: Boolean,
+    onSwitchDirection: () -> Unit,
+    onOpenAlert: () -> Unit,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var moreExpanded by rememberSaveable { mutableStateOf(false) }
+    val moreLabel = stringResource(R.string.map_bar_more)
+    DetailFloatingBar(
+        modifier = modifier.testTag("station/map-bottom-toolbar"),
+        windowInsets = WindowInsets.navigationBars,
+        horizontalArrangement = Arrangement.End,
+    ) {
+        DetailActionGroup(
+            actions = listOf(
+                DetailBarAction(
+                    iconName = "swap-horizontal",
+                    contentDescription = stringResource(R.string.map_bar_direction),
+                    testTag = "station/bar-direction",
+                    onClick = onSwitchDirection,
+                    enabled = directionEnabled,
+                ),
+                DetailBarAction(
+                    iconName = "notifications",
+                    contentDescription = stringResource(R.string.map_bar_alert),
+                    testTag = "station/bar-alert",
+                    onClick = onOpenAlert,
+                    enabled = alertEnabled,
+                ),
+                DetailBarAction(
+                    iconName = "ellipsis-horizontal",
+                    contentDescription = moreLabel,
+                    testTag = "station/bar-more",
+                    onClick = { moreExpanded = true },
+                ),
+            ),
+        )
+    }
+    if (moreExpanded) {
+        DetailMoreMenuSheet(
+            title = moreLabel,
+            items = listOf(
+                RouteDetailMoreItem(
+                    label = stringResource(R.string.map_menu_refresh),
+                    iconName = "refresh",
+                    onClick = onRefresh,
+                ),
+            ),
+            onDismiss = { moreExpanded = false },
+        )
     }
 }
 
@@ -599,7 +837,7 @@ private fun NearbyMapEmpty(hasLocation: Boolean, onRetry: () -> Unit, modifier: 
     }
 }
 
-/** 附近站点卡(设计 166:327 `Map Station Card`,圆角 24dp):名 + 线路 + 步行导航按钮。 */
+/** 附近站点卡(设计 166:327 `Map Station Card`,圆角 24dp):名 + 线路 + 纯文字步行导航按钮。 */
 @Composable
 private fun NearbyMapStationCard(item: NearbyMapStopItem, onNavigate: () -> Unit, modifier: Modifier = Modifier) {
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -630,13 +868,6 @@ private fun NearbyMapStationCard(item: NearbyMapStopItem, onNavigate: () -> Unit
                     modifier = Modifier.testTag("nearby/map-card-lines"),
                 )
             }
-            item.distanceMeters?.let { distance ->
-                Text(
-                    text = stringResource(R.string.map_nearby_distance, formatDistance(distance)),
-                    style = MochiTheme.textStyles.bodySmall,
-                    color = MochiTheme.colorScheme.onSurfaceVariant,
-                )
-            }
             Spacer(Modifier.height(4.dp))
             MochiButton(
                 onClick = onNavigate,
@@ -644,7 +875,6 @@ private fun NearbyMapStationCard(item: NearbyMapStopItem, onNavigate: () -> Unit
                 cornerRadius = 22.dp,
                 modifier = Modifier.fillMaxWidth().height(44.dp).testTag("nearby/map-navigate"),
             ) {
-                MochiIonicon(name = "navigate", contentDescription = null, tint = MochiTheme.colorScheme.onPrimary)
                 Text(
                     text = stringResource(R.string.map_nearby_navigate),
                     color = MochiTheme.colorScheme.onPrimary,
@@ -656,7 +886,7 @@ private fun NearbyMapStationCard(item: NearbyMapStopItem, onNavigate: () -> Unit
 
 // region Preview
 
-/** 线路地图整屏(地图开启):地图区为静态占位(WebView 不进 Preview)+ 真实顶栏/底部 sheet(浅/深)。 */
+/** 线路地图整屏(地图开启):地图区为静态占位(WebView 不进 Preview)+ 真实顶栏/底部 sheet/工具栏(浅/深)。 */
 @Preview(showBackground = true, widthDp = 393, heightDp = 852)
 @Preview(showBackground = true, widthDp = 393, heightDp = 852, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
@@ -690,7 +920,11 @@ private fun RouteMapScreenPreview() {
                 ),
             )
         }
-        MapScreenFrame(onNavigateUp = {}, topBarTestTag = "preview/route-map-topbar") {
+        MapScreenFrame(
+            title = "B737 路",
+            onNavigateUp = {},
+            topBarTestTag = "preview/route-map-topbar",
+        ) {
             Box(Modifier.fillMaxSize().background(MochiTheme.colorScheme.surfaceVariant))
             RouteMapSheet(
                 route = summary,
@@ -701,11 +935,23 @@ private fun RouteMapScreenPreview() {
                 onSelectStop = {},
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
+            RouteDetailBottomBar(
+                isVerticalView = false,
+                onOpenSchedule = {},
+                onOpenAlert = {},
+                onToggleView = {},
+                onPinWidget = {},
+                onSwitchDirection = {},
+                extraMoreItems = listOf(RouteDetailMoreItem(label = "刷新", iconName = "refresh", onClick = {})),
+                windowInsets = WindowInsets.navigationBars,
+                includeDefaultMoreItems = false,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
         }
     }
 }
 
-/** 站点地图整屏(地图开启):地图区占位 + 真实顶栏/底部 sheet(浅/深)。 */
+/** 站点地图整屏(地图开启):地图区占位 + 真实顶栏/底部 sheet/工具栏(浅/深)。 */
 @Preview(showBackground = true, widthDp = 393, heightDp = 852)
 @Preview(showBackground = true, widthDp = 393, heightDp = 852, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
@@ -718,12 +964,24 @@ private fun StationMapScreenPreview() {
                 previewMapStationRoute("E19", "E19", "高新园北", 9),
             )
         }
-        MapScreenFrame(onNavigateUp = {}, topBarTestTag = "preview/station-map-topbar") {
+        MapScreenFrame(
+            title = "科技园②站",
+            onNavigateUp = {},
+            topBarTestTag = "preview/station-map-topbar",
+        ) {
             Box(Modifier.fillMaxSize().background(MochiTheme.colorScheme.surfaceVariant))
             StationMapSheet(
                 stopName = "科技园②站",
                 routes = routes,
                 onOpenRoute = {},
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+            StationMapBottomBar(
+                directionEnabled = true,
+                alertEnabled = true,
+                onSwitchDirection = {},
+                onOpenAlert = {},
+                onRefresh = {},
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
@@ -736,7 +994,11 @@ private fun StationMapScreenPreview() {
 @Composable
 private fun NearbyMapScreenPreview() {
     AllBusTheme(isDynamicColor = false) {
-        MapScreenFrame(onNavigateUp = {}, topBarTestTag = "preview/nearby-map-topbar") {
+        MapScreenFrame(
+            title = "地图",
+            onNavigateUp = {},
+            topBarTestTag = "preview/nearby-map-topbar",
+        ) {
             Box(Modifier.fillMaxSize().background(MochiTheme.colorScheme.surfaceVariant))
             NearbyMapStationCard(
                 item = NearbyMapStopItem(

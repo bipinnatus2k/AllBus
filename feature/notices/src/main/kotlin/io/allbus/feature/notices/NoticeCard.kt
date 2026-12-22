@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -23,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -44,23 +44,34 @@ import io.allbus.core.model.TimeRange
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import ui.feice.mochi.basic.MochiChip
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.icons.MochiIonicon
 import ui.feice.mochi.list.MochiListStatusChip
-import ui.feice.mochi.shape.MochiRoundedRectangle
 import ui.feice.mochi.theme.MochiDefaults
 import ui.feice.mochi.theme.MochiTheme
 
 private val noticeDateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd")
 private val noticeEffectiveFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("MM/dd HH:mm")
+private val noticeHeaderDateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("MM/dd")
 private val noticeTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm")
 
+// 公告卡语义色（设计稿 166:1235）：运营公告暖底蓝字、待生效浅蓝底橙字、已读白底灰字。
+private val NoticeOperationalCardLight = Color(0xFFF3EEE9)
+private val NoticeOperationalCardDark = Color(0xFF2E2620)
+private val NoticeUpcomingCardLight = Color(0xFFE5ECF7)
+private val NoticeUpcomingCardDark = Color(0xFF1B2940)
+private val NoticeOperationalLabelLight = Color(0xFF0A5FD0)
+private val NoticeOperationalLabelDark = Color(0xFF6BB4FF)
+private val NoticeUpcomingLabelLight = Color(0xFF9A5000)
+private val NoticeUpcomingLabelDark = Color(0xFFFFB74D)
+
 /**
- * 单条公告卡(设计稿「公告」卡片):
- * 顶部「未读角标 + 类型标签 + 右侧日期/生效时刻」,标题 + 摘要(body 截断 2 行);
- * 已读卡片去掉未读角标、标题/正文颜色降一档。
- * 既有严重度/原因/影响/作用域/图片/链接/TTS/时段字段仍按缺省隐藏规则保留(code-only 功能不删除)。
+ * 单条公告卡(设计稿 166:1235):
+ * 顶部「未读 + 类型」纯彩色文字标签 + 右侧日期/时段;标题 + 摘要(body 截断 2 行)。
+ * 未读卡按类型着色(运营公告暖底、待生效浅蓝底),已读白底、标题/正文降一档;
+ * 既有严重度/原因/影响/作用域/图片/链接/TTS/时段字段仍按缺省隐藏规则保留。
  */
 @Composable
 fun NoticeCard(
@@ -74,9 +85,8 @@ fun NoticeCard(
 ) {
     val uriHandler = LocalUriHandler.current
     val openUrl: (String) -> Unit = onOpenUrl ?: { url -> runCatching { uriHandler.openUri(url) } }
-    val flags = remember(notice) { notice.displayFlags() }
-    val computedType = remember(notice, now) { noticeType(notice, now) }
-    val resolvedType = type ?: computedType
+    val flags = notice.displayFlags()
+    val resolvedType = type ?: noticeType(notice, now)
     val scopeText = noticeScopeSummary(notice.scopes)
     val activeText = if (flags.hasActivePeriods) noticeActivePeriodText(notice.activePeriods) else null
     val headerDate = noticeHeaderDate(notice, resolvedType, now)
@@ -84,8 +94,8 @@ fun NoticeCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(remember { MochiRoundedRectangle(16.dp) })
-            .background(MochiDefaults.groupedContainer())
+            .clip(MochiTheme.shapes.large)
+            .background(noticeCardContainer(resolvedType, isRead))
             .testTag("notice/card/${notice.id}")
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
     ) {
@@ -131,6 +141,18 @@ fun NoticeCard(
     }
 }
 
+/** 卡片底色：未读按类型着色（运营公告暖底、待生效浅蓝底），已读及产品/系统通知走分组卡底色。 */
+@Composable
+private fun noticeCardContainer(type: NoticeType, isRead: Boolean): Color {
+    if (isRead) return MochiDefaults.groupedContainer()
+    val dark = MochiTheme.colorScheme.isDark
+    return when (type) {
+        NoticeType.OPERATIONAL -> if (dark) NoticeOperationalCardDark else NoticeOperationalCardLight
+        NoticeType.UPCOMING -> if (dark) NoticeUpcomingCardDark else NoticeUpcomingCardLight
+        NoticeType.PRODUCT_UPDATE, NoticeType.SYSTEM_NOTICE -> MochiDefaults.groupedContainer()
+    }
+}
+
 @Composable
 private fun NoticeCardHeader(
     notice: Notice,
@@ -144,14 +166,13 @@ private fun NoticeCardHeader(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (!isRead) {
-            NoticeTagChip(
+            NoticePlainLabel(
                 text = stringResource(R.string.notice_unread_badge),
-                container = MochiTheme.colorScheme.primary,
-                content = MochiTheme.colorScheme.onPrimary,
+                color = noticeLabelColor(type, unread = true),
                 modifier = Modifier.testTag("notice/unread/${notice.id}"),
             )
         }
-        NoticeTypeChip(
+        NoticeTypeLabel(
             type = type,
             modifier = Modifier.testTag("notice/type/${notice.id}"),
         )
@@ -161,22 +182,43 @@ private fun NoticeCardHeader(
                 text = dateText,
                 style = MochiTheme.textStyles.labelSmall,
                 color = MochiTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.testTag("notice/date/${notice.id}"),
             )
         }
     }
 }
 
-/** 公告类型标签（列表卡与详情页共用同一套文案与配色）。 */
+/** 公告标签纯彩色文字(无胶囊底)。 */
 @Composable
-internal fun NoticeTypeChip(
-    type: NoticeType,
+private fun NoticePlainLabel(
+    text: String,
+    color: Color,
     modifier: Modifier = Modifier,
 ) {
-    NoticeTagChip(
+    Text(
+        text = text,
+        style = MochiTheme.textStyles.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+        color = color,
+        maxLines = 1,
+        modifier = modifier,
+    )
+}
+
+/** 公告类型纯文字标签（列表卡与详情页共用；列表按类型语义色，详情可用 color 覆写）。 */
+@Composable
+internal fun NoticeTypeLabel(
+    type: NoticeType,
+    modifier: Modifier = Modifier,
+    color: Color? = null,
+    style: TextStyle = MochiTheme.textStyles.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+) {
+    Text(
         text = stringResource(type.labelRes()),
-        container = type.labelContainer(),
-        content = type.labelContent(),
+        style = style,
+        color = color ?: noticeLabelColor(type),
+        maxLines = 1,
         modifier = modifier,
     )
 }
@@ -188,44 +230,90 @@ internal fun NoticeType.labelRes(): Int = when (this) {
     NoticeType.SYSTEM_NOTICE -> R.string.notice_type_system_notice
 }
 
+/**
+ * 公告标签语义色（浅/深双档）：运营公告蓝、待生效橙、产品更新/系统通知灰；
+ * 未读字样随卡片类型：待生效橙，其余走运营蓝。
+ */
 @Composable
-private fun NoticeType.labelContainer(): Color = when (this) {
-    NoticeType.OPERATIONAL -> MochiTheme.colorScheme.primary.copy(alpha = 0.14f)
-    NoticeType.UPCOMING -> MochiTheme.colorScheme.tertiary.copy(alpha = 0.16f)
-    NoticeType.PRODUCT_UPDATE -> MochiTheme.colorScheme.primary.copy(alpha = 0.14f)
-    NoticeType.SYSTEM_NOTICE -> MochiTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f)
-}
-
-@Composable
-private fun NoticeType.labelContent(): Color = when (this) {
-    NoticeType.OPERATIONAL -> MochiTheme.colorScheme.primary
-    NoticeType.UPCOMING -> MochiTheme.colorScheme.onTertiaryContainer
-    NoticeType.PRODUCT_UPDATE -> MochiTheme.colorScheme.primary
-    NoticeType.SYSTEM_NOTICE -> MochiTheme.colorScheme.onSurfaceVariant
+private fun noticeLabelColor(type: NoticeType, unread: Boolean = false): Color {
+    val dark = MochiTheme.colorScheme.isDark
+    val blue = if (dark) NoticeOperationalLabelDark else NoticeOperationalLabelLight
+    val orange = if (dark) NoticeUpcomingLabelDark else NoticeUpcomingLabelLight
+    return when {
+        unread && type == NoticeType.UPCOMING -> orange
+        unread -> blue
+        type == NoticeType.OPERATIONAL -> blue
+        type == NoticeType.UPCOMING -> orange
+        else -> MochiTheme.colorScheme.onSurfaceVariant
+    }
 }
 
 /**
- * 卡片右上日期:待生效显示「生效 MM/dd HH:mm」(最近未来开始时刻);
- * 其余类型显示 publishedAt `yyyy-MM-dd`;缺失 publishedAt 不占位。
+ * 卡片右上日期（纯函数，可单测）：
+ * 待生效取最近未来开始时刻「生效 MM/dd HH:mm」；运营公告有时段则显示日期区间
+ * （跨日 MM/dd–MM/dd，多段用 joined 连接），否则回退发布日期 yyyy-MM-dd。
  */
-@Composable
-private fun noticeHeaderDate(notice: Notice, type: NoticeType, now: Instant): String? {
-    val zone = ZoneId.systemDefault()
+internal fun noticeHeaderDateText(
+    notice: Notice,
+    type: NoticeType,
+    now: Instant,
+    zone: ZoneId,
+    effectiveFormat: String,
+    periodLabels: NoticePeriodLabels,
+): String? {
     if (type == NoticeType.UPCOMING) {
         val futureStart = notice.activePeriods
             .mapNotNull { period -> period.start }
             .filter { start -> start.isAfter(now) }
             .minOrNull()
         if (futureStart != null) {
-            return stringResource(
-                R.string.notices_effective_at,
-                futureStart.atZone(zone).format(noticeEffectiveFormatter),
-            )
+            return effectiveFormat.format(Locale.ROOT, futureStart.atZone(zone).format(noticeEffectiveFormatter))
         }
+    }
+    if (type == NoticeType.OPERATIONAL && notice.activePeriods.isNotEmpty()) {
+        formatNoticeHeaderPeriods(notice.activePeriods, zone, periodLabels)?.let { return it }
     }
     val published = notice.publishedAt ?: return null
     return published.atZone(zone).format(noticeDateFormatter)
 }
+
+/** 运营公告卡右上时段日期区间（纯函数）：同日 MM/dd、跨日 MM/dd–MM/dd，单边/无边界走模板，多段 joined。 */
+internal fun formatNoticeHeaderPeriods(
+    periods: List<TimeRange>,
+    zone: ZoneId,
+    labels: NoticePeriodLabels,
+): String? {
+    val parts = periods.mapNotNull { period ->
+        val start = period.start?.atZone(zone)?.toLocalDate()
+        val end = period.end?.atZone(zone)?.toLocalDate()
+        when {
+            start != null && end != null && start == end -> start.format(noticeHeaderDateFormatter)
+            start != null && end != null ->
+                "${start.format(noticeHeaderDateFormatter)}${labels.rangeSeparator}${end.format(noticeHeaderDateFormatter)}"
+            start != null -> labels.fromFormat.format(Locale.ROOT, start.format(noticeHeaderDateFormatter))
+            end != null -> labels.untilFormat.format(Locale.ROOT, end.format(noticeHeaderDateFormatter))
+            else -> null
+        }
+    }
+    return parts.takeIf { it.isNotEmpty() }?.joinToString(labels.joined)
+}
+
+@Composable
+private fun noticeHeaderDate(notice: Notice, type: NoticeType, now: Instant): String? =
+    noticeHeaderDateText(
+        notice = notice,
+        type = type,
+        now = now,
+        zone = ZoneId.systemDefault(),
+        effectiveFormat = stringResource(R.string.notices_effective_at),
+        periodLabels = NoticePeriodLabels(
+            rangeSeparator = stringResource(R.string.notice_detail_period_range_separator),
+            fromFormat = stringResource(R.string.notice_active_from),
+            untilFormat = stringResource(R.string.notice_active_until),
+            ongoing = stringResource(R.string.notice_active_ongoing),
+            joined = stringResource(R.string.notice_active_joined),
+        ),
+    )
 
 /** severity/cause/effect 徽标行;三者全缺省时整行不渲染。 */
 @Composable

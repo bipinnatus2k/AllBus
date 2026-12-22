@@ -15,9 +15,6 @@
     <string name="notices_sort_oldest">Oldest first</string>
     <string name="notices_mark_all_read">Mark all as read</string>
 
-    <string name="notices_group_unread">Unread</string>
-    <string name="notices_group_read">Read</string>
-
     <string name="notice_unread_badge">Unread</string>
     <string name="notice_type_operational">Operational notice</string>
     <string name="notice_type_upcoming">Upcoming</string>

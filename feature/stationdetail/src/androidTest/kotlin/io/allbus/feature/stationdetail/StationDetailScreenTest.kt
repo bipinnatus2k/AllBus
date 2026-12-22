@@ -1,8 +1,10 @@
 package io.allbus.feature.stationdetail
 
 import android.content.Context
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.room.Room
@@ -86,7 +88,8 @@ class StationDetailScreenTest {
         compose.onNodeWithTag("arrival/card").assertIsDisplayed()
         val context = ApplicationProvider.getApplicationContext<Context>()
         compose.onNodeWithText(context.getString(DsR.string.arrival_badge_minutes, 4)).assertIsDisplayed()
-        compose.onNodeWithText("1路").assertIsDisplayed()
+        // 摘要卡线路徽章行 + 下一班线路卡徽章各一处
+        compose.onAllNodesWithText("1路").assertCountEquals(2)
     }
 
     @Test

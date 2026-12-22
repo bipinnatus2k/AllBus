@@ -1,6 +1,7 @@
 package io.allbus.feature.settings
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,6 +42,7 @@ import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiChip
 import ui.feice.mochi.basic.MochiListTextFieldRow
+import ui.feice.mochi.basic.MochiSearchBar
 import ui.feice.mochi.basic.MochiSheet
 import ui.feice.mochi.basic.MochiSheetContent
 import ui.feice.mochi.basic.MochiSwitch
@@ -481,46 +483,141 @@ private fun CitySelector(
     )
 
     if (!open) return
-    val filtered = remember(query, cities) {
-        val q = query.trim()
-        if (q.isEmpty()) {
-            cities
-        } else {
-            cities.filter { it.name.contains(q, ignoreCase = true) || it.region?.contains(q, ignoreCase = true) == true }
-        }
-    }
     MochiSheet(state = sheetState, onDismiss = { open = false }) {
         MochiSheetContent {
-            MochiListTextFieldRow(
-                value = query,
-                onValueChange = { query = it },
-                label = stringResource(R.string.settings_city_search),
+            CitySelectorSheetContent(
+                state = CitySelectorSheetState(
+                    query = query,
+                    stale = stale,
+                    autoCity = autoCity,
+                    currentLabel = label,
+                    isAuto = isAuto,
+                    selected = selected,
+                    cities = cities,
+                ),
+                actions = CitySelectorSheetActions(
+                    onQueryChange = { query = it },
+                    onSelect = { id ->
+                        onSelect(id)
+                        open = false
+                    },
+                ),
             )
-            MochiListRow(
-                title = stringResource(R.string.settings_city_auto),
-                subtitle = stringResource(R.string.settings_city_auto_hint),
-                checked = isAuto,
-                onClick = {
-                    onSelect(CITY_AUTO)
-                    open = false
-                },
+        }
+    }
+}
+
+private class CitySelectorSheetState(
+    val query: String,
+    val stale: Boolean,
+    val autoCity: CityInfo?,
+    val currentLabel: String,
+    val isAuto: Boolean,
+    val selected: String,
+    val cities: List<CityInfo>,
+)
+
+private class CitySelectorSheetActions(
+    val onQueryChange: (String) -> Unit,
+    val onSelect: (String) -> Unit,
+)
+
+@Composable
+private fun CitySelectorSheetContent(
+    state: CitySelectorSheetState,
+    actions: CitySelectorSheetActions,
+) {
+    val filtered = filteredCities(state.cities, state.query)
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        MochiSearchBar(
+            query = state.query,
+            onQueryChange = actions.onQueryChange,
+            placeholder = stringResource(R.string.settings_city_search),
+            modifier = Modifier.testTag("settings/city/search"),
+        )
+        if (state.query.isBlank()) {
+            MochiListCard(Modifier.fillMaxWidth()) {
+                MochiListRow(
+                    title = stringResource(R.string.settings_city_current_location),
+                    subtitle = cityCurrentSubtitle(state.stale, state.autoCity, state.currentLabel),
+                    checked = state.isAuto,
+                    onClick = { actions.onSelect(CITY_AUTO) },
+                    modifier = Modifier.testTag("settings/city/auto"),
+                )
+            }
+            CitySection(
+                header = stringResource(R.string.settings_city_hot),
+                cities = state.cities.take(HOT_CITY_COUNT),
+                selected = state.selected,
+                onSelect = { city -> actions.onSelect(city.id) },
             )
-            LazyColumn(Modifier.fillMaxWidth()) {
-                items(filtered, key = { it.id }) { city ->
-                    MochiListRow(
-                        title = cityLabel(city),
-                        subtitle = if (city.center == null) {
-                            stringResource(R.string.settings_city_no_center)
-                        } else {
-                            null
-                        },
-                        checked = city.id == selected,
-                        onClick = {
-                            onSelect(city.id)
-                            open = false
-                        },
-                    )
-                }
+            CitySection(
+                header = stringResource(R.string.settings_city_more),
+                cities = state.cities.drop(HOT_CITY_COUNT),
+                selected = state.selected,
+                onSelect = { city -> actions.onSelect(city.id) },
+            )
+        } else if (filtered.isEmpty()) {
+            Text(
+                text = stringResource(R.string.settings_city_no_result),
+                style = MochiTheme.textStyles.bodyMedium,
+                color = MochiTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+            )
+        } else {
+            CitySection(
+                header = stringResource(R.string.settings_city_search_results),
+                cities = filtered,
+                selected = state.selected,
+                onSelect = { city -> actions.onSelect(city.id) },
+            )
+        }
+    }
+}
+
+private const val HOT_CITY_COUNT = 4
+
+private fun filteredCities(cities: List<CityInfo>, query: String): List<CityInfo> {
+    val q = query.trim()
+    if (q.isEmpty()) return cities
+    return cities.filter { it.name.contains(q, ignoreCase = true) || it.region?.contains(q, ignoreCase = true) == true }
+}
+
+@Composable
+private fun cityCurrentSubtitle(stale: Boolean, autoCity: CityInfo?, label: String): String = when {
+    stale -> stringResource(R.string.settings_city_stale, label)
+    autoCity != null -> stringResource(R.string.settings_city_auto_resolved, cityLabel(autoCity))
+    else -> stringResource(R.string.settings_city_auto_hint)
+}
+
+/** 半屏内的城市分组:标题 + 一张列表卡;无城市时不渲染。 */
+@Composable
+private fun CitySection(
+    header: String,
+    cities: List<CityInfo>,
+    selected: String,
+    onSelect: (CityInfo) -> Unit,
+) {
+    if (cities.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = header,
+            style = MochiTheme.textStyles.navTitle,
+            color = MochiTheme.colorScheme.onSurface,
+        )
+        MochiListCard(Modifier.fillMaxWidth()) {
+            cities.forEach { city ->
+                MochiListRow(
+                    title = cityLabel(city),
+                    subtitle = if (city.center == null) {
+                        stringResource(R.string.settings_city_no_center)
+                    } else {
+                        null
+                    },
+                    checked = city.id == selected,
+                    onClick = { onSelect(city) },
+                    modifier = Modifier.testTag("settings/city/${city.id}"),
+                )
             }
         }
     }

@@ -75,7 +75,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import ui.feice.mochi.basic.MochiSwitch
 import ui.feice.mochi.basic.MochiToastHost
 import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.basic.Text
@@ -222,8 +221,8 @@ private fun rememberNotificationPermissionRequester(context: Context): () -> Uni
 
 /**
  * 设置屏(v3 设计稿「设置」+ 方案 §3.3 S6):
- * 主面板为分组设置列表(外观与地图 / 通知 / 数据与隐私 / 高级 / 关于),支撑面板为代码独有的
- * 数据源/插件/到站提醒三子页;扩展宽度(≥840dp)双栏并排,窄窗口下支撑面板顶替主面板,
+ * 主面板为四张无标题设置卡(外观与地图 / 通知 / 数据与隐私 / 关于) + 代码独有的「高级」分组,
+ * 支撑面板为数据源/插件/到站提醒三子页;扩展宽度(≥840dp)双栏并排,窄窗口下支撑面板顶替主面板,
  * 顶栏切换为子页标题 + 返回键(docs/architecture.md §10/§12)。
  */
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
@@ -345,11 +344,7 @@ private fun SettingsHomePane(
     state: SettingsUiState,
     onIntent: (SettingsHomeIntent) -> Unit,
 ) {
-    val appearanceHeader = stringResource(R.string.settings_group_appearance)
-    val notificationHeader = stringResource(R.string.settings_group_notification)
-    val dataHeader = stringResource(R.string.settings_group_data)
     val advancedHeader = stringResource(R.string.settings_group_advanced)
-    val aboutHeader = stringResource(R.string.settings_group_about)
 
     CompositionLocalProvider(LocalMochiListItemSpacing provides SettingsItemSpacing) {
         LazyColumn(
@@ -357,11 +352,11 @@ private fun SettingsHomePane(
             contentPadding = SettingsContentPadding,
             verticalArrangement = Arrangement.spacedBy(SettingsItemSpacing),
         ) {
-            appearanceSettingsGroup(state, onIntent, appearanceHeader)
-            notificationSettingsGroup(state, onIntent, notificationHeader)
-            dataPrivacySettingsGroup(state, onIntent, dataHeader)
+            appearanceSettingsGroup(state, onIntent)
+            notificationSettingsGroup(state, onIntent)
+            dataPrivacySettingsGroup(state, onIntent)
+            aboutSettingsGroup(onIntent)
             advancedSettingsGroup(onIntent, advancedHeader)
-            aboutSettingsGroup(onIntent, aboutHeader)
         }
     }
 }
@@ -369,30 +364,29 @@ private fun SettingsHomePane(
 private fun LazyListScope.appearanceSettingsGroup(
     state: SettingsUiState,
     onIntent: (SettingsHomeIntent) -> Unit,
-    header: String,
 ) {
-    mochiListSection(key = "appearance-map", header = header) {
+    mochiListSection(key = "appearance-map") {
         row(key = "appearance") {
             SettingsValueRow(
                 title = stringResource(R.string.settings_appearance_row),
                 value = stringResource(backgroundModeLabelRes(state.appearance.backgroundMode)),
-                testTagValue = "settings/appearance-row",
+                testTag = "settings/appearance-row",
                 onClick = { onIntent(SettingsHomeIntent.Navigate(SettingsDestination.APPEARANCE)) },
             )
         }
         row(key = "map") {
-            SettingsToggleRow(
+            SettingsValueRow(
                 title = stringResource(R.string.settings_map_row),
-                checked = state.appearance.showMapEnabled,
-                onCheckedChange = { onIntent(SettingsHomeIntent.ToggleShowMap(it)) },
+                value = stringResource(if (state.appearance.showMapEnabled) R.string.settings_on else R.string.settings_off),
                 testTag = "settings/map-row",
+                onClick = { onIntent(SettingsHomeIntent.ToggleShowMap(!state.appearance.showMapEnabled)) },
             )
         }
         row(key = "region") {
             SettingsValueRow(
                 title = stringResource(R.string.settings_region_row),
                 value = currentCityLabel(state),
-                testTagValue = "settings/region-row",
+                testTag = "settings/region-row",
                 onClick = { onIntent(SettingsHomeIntent.OpenSection(SettingsSection.Backends)) },
             )
         }
@@ -402,9 +396,8 @@ private fun LazyListScope.appearanceSettingsGroup(
 private fun LazyListScope.notificationSettingsGroup(
     state: SettingsUiState,
     onIntent: (SettingsHomeIntent) -> Unit,
-    header: String,
 ) {
-    mochiListSection(key = "notification", header = header) {
+    mochiListSection(key = "notification") {
         row(key = "notification-row") {
             SettingsValueRow(
                 title = stringResource(R.string.settings_notification_row),
@@ -412,7 +405,7 @@ private fun LazyListScope.notificationSettingsGroup(
                     R.string.settings_notification_count,
                     enabledNotificationCount(state.notification),
                 ),
-                testTagValue = "settings/notification-row",
+                testTag = "settings/notification-row",
                 onClick = { onIntent(SettingsHomeIntent.Navigate(SettingsDestination.NOTIFICATION)) },
             )
         }
@@ -420,7 +413,7 @@ private fun LazyListScope.notificationSettingsGroup(
             SettingsValueRow(
                 title = stringResource(R.string.settings_alight_row),
                 value = alightValueText(state.alightAlert),
-                testTagValue = "settings/alight-row",
+                testTag = "settings/alight-row",
                 onClick = { onIntent(SettingsHomeIntent.Navigate(SettingsDestination.ALIGHT_ALERT)) },
             )
         }
@@ -428,7 +421,7 @@ private fun LazyListScope.notificationSettingsGroup(
             SettingsValueRow(
                 title = stringResource(R.string.settings_commute_row),
                 value = commuteValueText(state.commuteTask) ?: stringResource(R.string.settings_commute_empty),
-                testTagValue = "settings/commute-row",
+                testTag = "settings/commute-row",
                 onClick = { onIntent(SettingsHomeIntent.Navigate(SettingsDestination.COMMUTE_TASKS)) },
             )
         }
@@ -438,23 +431,26 @@ private fun LazyListScope.notificationSettingsGroup(
 private fun LazyListScope.dataPrivacySettingsGroup(
     state: SettingsUiState,
     onIntent: (SettingsHomeIntent) -> Unit,
-    header: String,
 ) {
-    mochiListSection(key = "data-privacy", header = header) {
+    mochiListSection(key = "data-privacy") {
         row(key = "clear-cache") {
             SettingsValueRow(
                 title = stringResource(R.string.settings_clear_cache_row),
                 value = formatCacheSize(state.dataPrivacy.cacheSizeBytes),
-                testTagValue = "settings/clear-cache-row",
+                testTag = "settings/clear-cache-row",
                 onClick = { onIntent(SettingsHomeIntent.ClearCache) },
             )
         }
         row(key = "wifi-only") {
-            SettingsToggleRow(
+            SettingsValueRow(
                 title = stringResource(R.string.settings_wifi_download_row),
-                checked = state.dataPrivacy.wifiOnlyDownloadEnabled,
-                onCheckedChange = { onIntent(SettingsHomeIntent.ToggleWifiOnly(it)) },
+                value = stringResource(
+                    if (state.dataPrivacy.wifiOnlyDownloadEnabled) R.string.settings_on else R.string.settings_off,
+                ),
                 testTag = "settings/wifi-only-row",
+                onClick = {
+                    onIntent(SettingsHomeIntent.ToggleWifiOnly(!state.dataPrivacy.wifiOnlyDownloadEnabled))
+                },
             )
         }
     }
@@ -481,9 +477,8 @@ private fun LazyListScope.advancedSettingsGroup(
 
 private fun LazyListScope.aboutSettingsGroup(
     onIntent: (SettingsHomeIntent) -> Unit,
-    header: String,
 ) {
-    mochiListSection(key = "about", header = header) {
+    mochiListSection(key = "about") {
         row(key = "about-row") {
             MochiListRow(
                 title = stringResource(R.string.settings_about),
@@ -568,41 +563,20 @@ private fun SettingsSupportingPane(
     }
 }
 
-/** 设置页值行:标题 + 当前值(subtitle 呈现) + chevron。 */
+/** 设置页值行:标题 + 行尾右对齐灰值 + chevron。 */
 @Composable
 private fun SettingsValueRow(
     title: String,
     value: String,
-    testTagValue: String,
+    testTag: String,
     onClick: () -> Unit,
 ) {
     MochiListRow(
         title = title,
-        subtitle = value,
+        value = value,
         onClick = onClick,
         chevron = true,
-        modifier = Modifier.testTag(testTagValue),
-    )
-}
-
-/** 设置页开关行:标题 + 右侧开关(地图 / 仅 Wi-Fi 只存值)。 */
-@Composable
-private fun SettingsToggleRow(
-    title: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    testTag: String,
-) {
-    MochiListRow(
-        title = title,
         modifier = Modifier.testTag(testTag),
-        trailing = {
-            MochiSwitch(
-                checked = checked,
-                onCheckedChange = onCheckedChange,
-                modifier = Modifier.testTag("$testTag-switch"),
-            )
-        },
     )
 }
 
@@ -640,7 +614,7 @@ private fun SettingsSectionPlaceholder() {
 
 // region Preview
 
-/** 设置主页整屏:外观与地图 / 通知 / 数据与隐私 / 高级 / 关于五组列表(浅/深)。 */
+/** 设置主页整屏:四张无标题卡(外观与地图 / 通知 / 数据与隐私 / 关于) + 代码独有的高级分组(浅/深)。 */
 @Preview(showBackground = true, widthDp = 393, heightDp = 852)
 @Preview(showBackground = true, widthDp = 393, heightDp = 852, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
