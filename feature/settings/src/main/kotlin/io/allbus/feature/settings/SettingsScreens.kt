@@ -197,7 +197,7 @@ private fun BackgroundModeCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = remember { MochiRoundedRectangle(16.dp) }
+    val shape = MochiRoundedRectangle(16.dp)
     val borderColor = if (selected) MochiTheme.colorScheme.primary else Color.Transparent
     Row(
         modifier = modifier
@@ -224,7 +224,7 @@ private fun BackgroundModeCard(
 /** 模式预览色块:自动=蓝→绿渐变、天气=蓝渐变、中性=灰、关闭=浅灰白描边。 */
 @Composable
 private fun BackgroundModePreview(mode: BackgroundMode) {
-    val shape = remember { MochiRoundedRectangle(10.dp) }
+    val shape = MochiRoundedRectangle(10.dp)
     val fill = when (mode) {
         BackgroundMode.AUTO -> Modifier.background(
             Brush.linearGradient(listOf(Color(0xFFD6E6FF), Color(0xFFD8F4E4))),

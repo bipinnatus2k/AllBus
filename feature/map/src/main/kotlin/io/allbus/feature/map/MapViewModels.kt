@@ -3,12 +3,11 @@ package io.allbus.feature.map
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.allbus.core.data.LocationProvider
-import io.allbus.core.data.RouteRef
 import io.allbus.core.data.SiteId
-import io.allbus.core.data.StopRef
+import io.allbus.core.data.SiteResolution
 import io.allbus.core.data.TransitClient
+import io.allbus.core.data.persistedSite
 import io.allbus.core.data.stopNearbyFanout
-import io.allbus.core.data.toResolution
 import io.allbus.core.model.DirectionId
 import io.allbus.core.model.GeoPoint
 import io.allbus.core.model.Realtime
@@ -52,8 +51,11 @@ class RouteMapViewModel(
     private val transit: TransitClient,
     val routeId: RouteId,
     directionId: DirectionId?,
-    val site: SiteId? = null,
+    val resolution: SiteResolution = SiteResolution.Primary,
 ) : ViewModel() {
+
+    /** 持久化站点身份:同步投影走 [persistedSite](Site.kt 语义),无解算时序窗口。 */
+    val resolvedSite: SiteId? = resolution.persistedSite
 
     private val directionFlow = MutableStateFlow(directionId)
     private val detailFlow = MutableStateFlow<TransitOutcome<RouteDetail>?>(null)
@@ -69,8 +71,7 @@ class RouteMapViewModel(
                 if (resolvedId == null) {
                     flowOf(null to Realtime.Loading)
                 } else {
-                    val source = site?.let { transit.observeRouteRealtime(RouteRef(it, routeId), resolvedId) }
-                        ?: transit.observeRouteRealtime(routeId, resolvedId)
+                    val source = transit.observeRouteRealtime(resolution, routeId, resolvedId)
                     source.map { resolvedId to it }.onStart { emit(resolvedId to Realtime.Loading) }
                 }
             }
@@ -105,7 +106,7 @@ class RouteMapViewModel(
 
     fun reload() {
         viewModelScope.launch {
-            detailFlow.value = site?.let { transit.route(RouteRef(it, routeId)) } ?: transit.route(routeId)
+            detailFlow.value = transit.route(resolution, routeId)
         }
     }
 
@@ -160,16 +161,18 @@ class StationMapViewModel(
     private val transit: TransitClient,
     val stopId: StopId,
     routeId: RouteId?,
-    val site: SiteId? = null,
+    val resolution: SiteResolution = SiteResolution.Primary,
 ) : ViewModel() {
+
+    /** 持久化站点身份:同步投影走 [persistedSite](Site.kt 语义),无解算时序窗口。 */
+    val resolvedSite: SiteId? = resolution.persistedSite
 
     private val routeIdRef: RouteId? = routeId
     private val stationPosition = MutableStateFlow<GeoPoint?>(null)
     private val selectedDirection = MutableStateFlow<DirectionId?>(null)
 
     private val arrivalsFlow: Flow<Realtime<StopArrivals>> =
-        site?.let { transit.observeStopArrivals(StopRef(it, stopId), routeIdRef) }
-            ?: transit.observeStopArrivals(stopId, routeIdRef)
+        transit.observeStopArrivals(resolution, stopId, routeIdRef)
 
     val state = combine(arrivalsFlow, stationPosition, selectedDirection) { arrivals, stationPos, direction ->
         val stopPos = (arrivals as? Realtime.Ready)?.data?.stop?.position
@@ -188,7 +191,7 @@ class StationMapViewModel(
     }
 
     private suspend fun loadStationPosition(): GeoPoint? = runCatching {
-        val outcome = site?.let { transit.stationDetail(it, stopId) } ?: transit.stationDetail(stopId)
+        val outcome = transit.stationDetail(resolution, stopId)
         (outcome as? TransitOutcome.Ok)?.value?.station?.position
     }.getOrElse { e ->
         if (e is CancellationException) throw e
@@ -205,7 +208,7 @@ class StationMapViewModel(
     /** 更多「刷新」:刷新到站轮询并重读站点坐标。 */
     fun refresh() {
         viewModelScope.launch {
-            transit.refreshStopArrivals(site.toResolution(), stopId, routeIdRef)
+            transit.refreshStopArrivals(resolution, stopId, routeIdRef)
             stationPosition.value = loadStationPosition()
         }
     }

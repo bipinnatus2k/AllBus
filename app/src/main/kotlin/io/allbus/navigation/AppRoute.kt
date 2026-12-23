@@ -1,6 +1,11 @@
 package io.allbus.navigation
 
 import androidx.navigation3.runtime.NavKey
+import io.allbus.core.data.SiteResolution
+import io.allbus.core.model.DirectionId
+import io.allbus.core.model.RouteId
+import io.allbus.core.model.StopId
+import io.allbus.core.model.VehicleId
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import ui.feice.mochi.navigation.MochiNavKey
@@ -8,158 +13,169 @@ import ui.feice.mochi.navigation.MochiNavKey
 /**
  * 主导航路由(Navigation 3 的 typed NavKey)。
  *
- * 返回值栈由 Navigation 3 的 `rememberNavBackStack` 持有,每个目的地是一个 @Serializable 的 key:
- * JSON/保存态里的 `type` 区分目的地,参数(线路/站点 id)按字段承载,避免手拼 URI 时的转义问题。
- * 根路由是 [Main](4 个 Tab 由根页内部承载),其余均为压栈的详情页。
+ * 每栈的根是本密封族的一员([HomeRoot] 等),详情页压栈。参数一律强类型:线路/站点/方向用值类 id,
+ * 站点归属用 [SiteResolution](Primary = 主站点;旧深链/旧通知在解析入口就落成它,成为显式状态)。
  *
- * 站点必填(工单 02):[RouteDetail]/[StationDetail] 用 [SiteId] 的两列承载归属;
- * 旧深链/旧通知缺站点时由解码侧落到 [io.allbus.core.data.SiteResolution.Primary]
- * (按主站点解析),成为显式状态而不是漏参。
+ * 同栈同目的地二次入栈靠 [instanceId] 破等值:Navigation 3 里等值 key 即同一目的地实例,
+ * 同 contentKey 会共享同一 ViewModelStore——详情页每次入栈都是新实例,故每个可重复入栈的路由
+ * 自带随机实例键,跨栈/同栈再入都不串台。不可重复入栈的页(设置/关于/根)没有此字段。
  */
 @Serializable
 sealed interface AppRoute : NavKey {
+    /** 首页栈根。 */
     @Serializable
-    @SerialName("main")
-    data object Main : AppRoute
+    @SerialName("home_root")
+    data object HomeRoot : AppRoute
 
-    /** 线路详情;[backendId]/[cityId] 为空 = 旧深链 → 按主站点解析(docs §10.2)。 */
+    /** 公告栈根。 */
+    @Serializable
+    @SerialName("notices_root")
+    data object NoticesRoot : AppRoute
+
+    /** 「我的」栈根。 */
+    @Serializable
+    @SerialName("profile_root")
+    data object ProfileRoot : AppRoute
+
+    /** 搜索栈根。 */
+    @Serializable
+    @SerialName("search_root")
+    data object SearchRoot : AppRoute
+
     @Serializable
     @SerialName("route")
     data class RouteDetail(
-        val routeId: String,
-        val backendId: String? = null,
-        val cityId: String? = null,
+        val routeId: RouteId,
+        val site: SiteResolution = SiteResolution.Primary,
+        val instanceId: String = randomInstanceId(),
     ) : AppRoute
 
     @Serializable
     @SerialName("station")
     data class StationDetail(
-        val stopId: String,
-        val routeId: String? = null,
-        val backendId: String? = null,
-        val cityId: String? = null,
+        val stopId: StopId,
+        val routeId: RouteId? = null,
+        val site: SiteResolution = SiteResolution.Primary,
+        val instanceId: String = randomInstanceId(),
     ) : AppRoute
 
     @Serializable
     @SerialName("favorites")
-    data object FavoriteDetail : AppRoute
+    data class FavoriteDetail(val instanceId: String = randomInstanceId()) : AppRoute
 
     @Serializable
     @SerialName("history")
-    data object HistoryDetail : AppRoute
+    data class HistoryDetail(val instanceId: String = randomInstanceId()) : AppRoute
 
     @Serializable
     @SerialName("nearby")
-    data object NearbyDetail : AppRoute
-
-    /** 线路地图页(工单 19):[directionId] 按线路方向匹配,找不到回落首方向;[backendId]/[cityId] 为空 = 主站点解析。 */
-    @Serializable
-    @SerialName("route_map")
-    data class RouteMap(
-        val routeId: String,
-        val directionId: String,
-        val backendId: String? = null,
-        val cityId: String? = null,
-    ) : AppRoute
+    data class NearbyDetail(val instanceId: String = randomInstanceId()) : AppRoute
 
     /**
-     * 站点地图页(工单 19):[stopId] 主站,[routeId] 可选线路上下文;
-     * [backendId]/[cityId] 为空 = 主站点解析。
+     * 次级域路由的收口标记:地图三屏、公告详情、关于五文档与天气共用同一标记,
+     * 让分派函数的 [when] 在类型层面穷尽——新增次级路由漏接线时编译期即报错,不靠 else 兜底。
      */
     @Serializable
-    @SerialName("station_map")
-    data class StationMap(
-        val stopId: String,
-        val routeId: String? = null,
-        val backendId: String? = null,
-        val cityId: String? = null,
-    ) : AppRoute
+    sealed interface Secondary : AppRoute {
+        @Serializable
+        @SerialName("route_map")
+        data class RouteMap(
+            val routeId: RouteId,
+            val directionId: DirectionId,
+            val site: SiteResolution = SiteResolution.Primary,
+            val instanceId: String = randomInstanceId(),
+        ) : Secondary
 
-    /** 独立附近地图页(工单 19):用户位置 + 扇出站点,无定位时空态。 */
-    @Serializable
-    @SerialName("nearby_map")
-    data object NearbyMap : AppRoute
+        @Serializable
+        @SerialName("station_map")
+        data class StationMap(
+            val stopId: StopId,
+            val routeId: RouteId? = null,
+            val site: SiteResolution = SiteResolution.Primary,
+            val instanceId: String = randomInstanceId(),
+        ) : Secondary
 
-    /**
-     * 天气全屏页(工单 06;本轮无天气数据源,静态降级占位)。
-     * [mochiSource] 非空时从首页天气卡整卡变形进入,返回时缩回来源卡片。
-     */
-    @Serializable
-    @SerialName("weather")
-    data class Weather(override val mochiSource: String? = null) : AppRoute, MochiNavKey
+        @Serializable
+        @SerialName("nearby_map")
+        data class NearbyMap(val instanceId: String = randomInstanceId()) : Secondary
 
-    @Serializable
-    @SerialName("notice")
-    data class NoticeDetail(val noticeId: String) : AppRoute
+        @Serializable
+        @SerialName("notice")
+        data class NoticeDetail(
+            val noticeId: String,
+            val instanceId: String = randomInstanceId(),
+        ) : Secondary
 
-    @Serializable
-    @SerialName("about")
-    data object About : AppRoute
+        @Serializable
+        @SerialName("about")
+        data object About : Secondary
 
-    /** 隐私政策页(设计稿 166:1128)。 */
-    @Serializable
-    @SerialName("privacy_policy")
-    data object PrivacyPolicy : AppRoute
+        @Serializable
+        @SerialName("privacy_policy")
+        data object PrivacyPolicy : Secondary
 
-    /** 用户协议页(设计稿 166:1199)。 */
-    @Serializable
-    @SerialName("user_agreement")
-    data object UserAgreement : AppRoute
+        @Serializable
+        @SerialName("user_agreement")
+        data object UserAgreement : Secondary
 
-    /** 第三方共享信息清单页(如实:当前版本无第三方共享信息)。 */
-    @Serializable
-    @SerialName("third_party_sharing")
-    data object ThirdPartySharing : AppRoute
+        @Serializable
+        @SerialName("third_party_sharing")
+        data object ThirdPartySharing : Secondary
 
-    /** 已收集个人信息清单页。 */
-    @Serializable
-    @SerialName("collected_personal_info")
-    data object CollectedPersonalInfo : AppRoute
+        @Serializable
+        @SerialName("collected_personal_info")
+        data object CollectedPersonalInfo : Secondary
 
-    /** 第三方SDK列表目录页(承载 aboutlibraries 开源库清单)。 */
-    @Serializable
-    @SerialName("third_party_sdk")
-    data object ThirdPartySdk : AppRoute
+        @Serializable
+        @SerialName("third_party_sdk")
+        data object ThirdPartySdk : Secondary
 
-    /** 设置主页(工单 04 定义,工单 05 起从「我的」页压栈进入)。 */
-    @Serializable
-    @SerialName("settings")
-    data object Settings : AppRoute
+        @Serializable
+        @SerialName("weather")
+        data class Weather(
+            override val mochiSource: String? = null,
+            val instanceId: String = randomInstanceId(),
+        ) : Secondary, MochiNavKey
+    }
 
-    /** 外观设置页(工单 04)。 */
+    /** 设置域路由的收口标记:与 [Secondary] 同理,让设置域分派在类型层面穷尽。 */
     @Serializable
-    @SerialName("appearance_settings")
-    data object AppearanceSettings : AppRoute
+    sealed interface SettingsDomain : AppRoute {
+        @Serializable
+        @SerialName("settings")
+        data object Settings : SettingsDomain
 
-    /** 通知设置页(工单 04)。 */
-    @Serializable
-    @SerialName("notification_settings")
-    data object NotificationSettings : AppRoute
+        @Serializable
+        @SerialName("appearance_settings")
+        data object AppearanceSettings : SettingsDomain
 
-    /**
-     * 下车提醒页(工单 04 预定义路由,工单 13 实现真屏)。
-     * [alertId] 非空 = 打开已有提醒;[routeId]/[directionId]/[vehicleId]/[boardingStopId]
-     * 为线路详情带入的创建上下文;[backendId]/[cityId] 为站点归属(缺省落主站点)。
-     */
-    @Serializable
-    @SerialName("alight_alert")
-    data class AlightAlert(
-        val alertId: Long? = null,
-        val routeId: String? = null,
-        val directionId: String? = null,
-        val vehicleId: String? = null,
-        val boardingStopId: String? = null,
-        val backendId: String? = null,
-        val cityId: String? = null,
-    ) : AppRoute
+        @Serializable
+        @SerialName("notification_settings")
+        data object NotificationSettings : SettingsDomain
 
-    /** 定时通勤推送任务列表(工单 04 预定义路由,工单 14 实现真屏)。 */
-    @Serializable
-    @SerialName("commute_tasks")
-    data object CommuteTasks : AppRoute
+        @Serializable
+        @SerialName("alight_alert")
+        data class AlightAlert(
+            val alertId: Long? = null,
+            val routeId: RouteId? = null,
+            val directionId: DirectionId? = null,
+            val vehicleId: VehicleId? = null,
+            val boardingStopId: StopId? = null,
+            val site: SiteResolution = SiteResolution.Primary,
+            val instanceId: String = randomInstanceId(),
+        ) : SettingsDomain
 
-    /** 通勤任务编辑页([taskId] 为空 = 新建;工单 14 实现真屏)。 */
-    @Serializable
-    @SerialName("commute_task_edit")
-    data class CommuteTaskEdit(val taskId: Long? = null) : AppRoute
+        @Serializable
+        @SerialName("commute_tasks")
+        data class CommuteTasks(val instanceId: String = randomInstanceId()) : SettingsDomain
+
+        @Serializable
+        @SerialName("commute_task_edit")
+        data class CommuteTaskEdit(
+            val taskId: Long? = null,
+            val instanceId: String = randomInstanceId(),
+        ) : SettingsDomain
+    }
 }
+
+private fun randomInstanceId(): String = java.util.UUID.randomUUID().toString()

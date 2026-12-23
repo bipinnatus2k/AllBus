@@ -5,11 +5,13 @@ import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlinx.serialization.Serializable
 
 /**
  * 不透明标识符。后端(含插件)可能是 Int、GUID、GTFS id 或字符串拼接,
  * 接缝两侧一律以字符串流动,领域内不允许假设其格式(docs/architecture.md §3)。
  */
+@Serializable
 @JvmInline
 value class RouteId(val raw: String) {
     init {
@@ -19,6 +21,7 @@ value class RouteId(val raw: String) {
     override fun toString(): String = raw
 }
 
+@Serializable
 @JvmInline
 value class StopId(val raw: String) {
     init {
@@ -28,6 +31,7 @@ value class StopId(val raw: String) {
     override fun toString(): String = raw
 }
 
+@Serializable
 @JvmInline
 value class DirectionId(val raw: String) {
     init {
@@ -37,6 +41,7 @@ value class DirectionId(val raw: String) {
     override fun toString(): String = raw
 }
 
+@Serializable
 @JvmInline
 value class VehicleId(val raw: String) {
     init {

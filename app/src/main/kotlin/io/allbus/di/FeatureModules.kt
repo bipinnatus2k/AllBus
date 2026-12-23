@@ -1,6 +1,6 @@
 package io.allbus.di
 
-import io.allbus.core.data.SiteId
+import io.allbus.core.data.SiteResolution
 import io.allbus.core.model.DirectionId
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.StopId
@@ -38,40 +38,40 @@ val featureModules = module {
     viewModel { HistoryDetailViewModel(get(), get(), get()) }
     viewModel { NearbyStopDetailViewModel(get(), get(), get(), get()) }
     viewModel { SearchViewModel(get(), get()) }
-    viewModel { (routeId: String, backendId: String?, cityId: String?) ->
+    viewModel { (routeId: RouteId, resolution: SiteResolution) ->
         RouteDetailViewModel(
             transit = get(),
             history = get(),
             favorites = get(),
-            routeId = RouteId(routeId),
-            site = SiteId.of(backendId, cityId),
+            routeId = routeId,
+            resolution = resolution,
             location = get(),
         )
     }
-    viewModel { (stopId: String, routeId: String?, backendId: String?, cityId: String?) ->
+    viewModel { (stopId: StopId, routeId: RouteId?, resolution: SiteResolution) ->
         StationDetailViewModel(
             transit = get(),
             favorites = get(),
-            stopId = StopId(stopId),
-            routeId = routeId?.takeIf(String::isNotBlank)?.let(::RouteId),
-            site = SiteId.of(backendId, cityId),
+            stopId = stopId,
+            routeId = routeId,
+            resolution = resolution,
         )
     }
     // 工单 19:地图三屏(参数经 parametersOf 注入,风格同 RouteDetail/StationDetail)
-    viewModel { (routeId: String, directionId: String, backendId: String?, cityId: String?) ->
+    viewModel { (routeId: RouteId, directionId: DirectionId?, resolution: SiteResolution) ->
         RouteMapViewModel(
             transit = get(),
-            routeId = RouteId(routeId),
-            directionId = directionId.takeIf(String::isNotBlank)?.let(::DirectionId),
-            site = SiteId.of(backendId, cityId),
+            routeId = routeId,
+            directionId = directionId,
+            resolution = resolution,
         )
     }
-    viewModel { (stopId: String, routeId: String?, backendId: String?, cityId: String?) ->
+    viewModel { (stopId: StopId, routeId: RouteId?, resolution: SiteResolution) ->
         StationMapViewModel(
             transit = get(),
-            stopId = StopId(stopId),
-            routeId = routeId?.takeIf(String::isNotBlank)?.let(::RouteId),
-            site = SiteId.of(backendId, cityId),
+            stopId = stopId,
+            routeId = routeId,
+            resolution = resolution,
         )
     }
     viewModel { NearbyMapViewModel(transit = get(), location = get()) }

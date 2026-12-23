@@ -4,11 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.allbus.core.data.FavoriteRepository
 import io.allbus.core.data.SiteId
-import io.allbus.core.data.StopRef
+import io.allbus.core.data.SiteResolution
 import io.allbus.core.data.TransitClient
 import io.allbus.core.data.launchScopedNotices
+import io.allbus.core.data.persistedSite
 import io.allbus.core.data.stopFavoriteKey
-import io.allbus.core.data.toResolution
 import io.allbus.core.designsystem.semantic.scopedNotices
 import io.allbus.core.model.Capability
 import io.allbus.core.model.DirectionId
@@ -49,16 +49,19 @@ private data class StationExtras(
 /**
  * 站点到站屏(推拉统一入口的第二个实时消费者)。
  *
- * [site] 指明该站属于哪个后端/城市(docs/multi-backend.md §7/§9.2);null = 主站点
- * (旧路由/旧深链的兼容路径,与 P1 之前行为一致)。
+ * [resolution] 指明该站属于哪个后端/城市(docs/multi-backend.md §7/§9.2);Primary = 主站点
+ * (旧路由/旧深链的兼容路径)。取数统一走解算版重载;持久化身份走 [resolvedSite] 同步派生。
  */
 class StationDetailViewModel(
     private val transit: TransitClient,
     private val favorites: FavoriteRepository,
     val stopId: StopId,
     routeId: RouteId?,
-    val site: SiteId? = null,
+    val resolution: SiteResolution = SiteResolution.Primary,
 ) : ViewModel() {
+
+    /** 持久化站点身份:同步投影走 [persistedSite](Site.kt 语义),无解算时序窗口。 */
+    val resolvedSite: SiteId? = resolution.persistedSite
 
     /** 收藏线路参照(可为 null);界面/WidgetPinner 使用的原始字符串。 */
     val routeId: String? = routeId?.raw
@@ -66,14 +69,13 @@ class StationDetailViewModel(
     /** 进入时携带的线路上下文(方向换向/提醒目标解析用)。 */
     val routeIdRef: RouteId? = routeId
 
-    private val favorite = favorites.isFavoriteFlow(stopFavoriteKey(stopId, site))
+    private val favorite = favorites.isFavoriteFlow(stopFavoriteKey(stopId, resolvedSite))
     private val stationInfo = MutableStateFlow<StationInfo?>(null)
     private val notices = MutableStateFlow<List<Notice>>(emptyList())
     private val caps = MutableStateFlow<Set<Capability>>(emptySet())
     private val selectedDirection = MutableStateFlow<DirectionId?>(null)
 
-    private val arrivalsFlow = site?.let { transit.observeStopArrivals(StopRef(it, stopId), routeId = routeIdRef) }
-        ?: transit.observeStopArrivals(stopId, routeId = routeIdRef)
+    private val arrivalsFlow = transit.observeStopArrivals(resolution, stopId, routeId = routeIdRef)
 
     private val extras = combine(stationInfo, notices, caps) { station, scoped, declared ->
         StationExtras(station = station, notices = scoped, caps = declared)
@@ -82,11 +84,11 @@ class StationDetailViewModel(
     init {
         viewModelScope.launch { stationInfo.value = loadStationDetail() }
         loadNotices()
-        viewModelScope.launch { caps.value = transit.capabilities(site) }
+        viewModelScope.launch { caps.value = transit.capabilities(resolution) }
     }
 
     private suspend fun loadStationDetail(): StationInfo? =
-        when (val outcome = site?.let { transit.stationDetail(it, stopId) } ?: transit.stationDetail(stopId)) {
+        when (val outcome = transit.stationDetail(resolution, stopId)) {
             is TransitOutcome.Ok -> outcome.value
             is TransitOutcome.Err -> null
         }
@@ -115,13 +117,13 @@ class StationDetailViewModel(
 
     /** 场景化公告:独立协程加载,失败静默(不阻塞到站;无作用域公告时横幅整块隐藏)。 */
     private fun loadNotices() {
-        viewModelScope.launchScopedNotices(transit, site) { notices.value = it }
+        viewModelScope.launchScopedNotices(transit, resolution) { notices.value = it }
     }
 
     /** 下拉刷新:触发一次立即轮询并重读能力(GTFS 派生能力在摄入 Ready 后才并入)。 */
     suspend fun refresh() {
-        transit.refreshStopArrivals(site.toResolution(), stopId, routeIdRef)
-        caps.value = transit.capabilities(site)
+        transit.refreshStopArrivals(resolution, stopId, routeIdRef)
+        caps.value = transit.capabilities(resolution)
     }
 
     /**
@@ -137,6 +139,6 @@ class StationDetailViewModel(
 
     fun toggleFavorite() {
         val stop = state.value.arrivals.dataOrNull?.stop ?: return
-        viewModelScope.launch { favorites.toggleStop(stop, site = site) }
+        viewModelScope.launch { favorites.toggleStop(stop, site = resolvedSite) }
     }
 }

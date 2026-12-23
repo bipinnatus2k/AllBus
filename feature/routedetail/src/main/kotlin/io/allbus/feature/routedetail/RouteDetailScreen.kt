@@ -156,7 +156,7 @@ fun RouteDetailScreen(
                         onNavigateToAlight = onNavigateToAlight,
                         onNavigateToMap = onNavigateToMap,
                         mapEnabled = mapEnabled,
-                        site = viewModel.site,
+                        site = viewModel.resolvedSite,
                     ),
                 )
             }

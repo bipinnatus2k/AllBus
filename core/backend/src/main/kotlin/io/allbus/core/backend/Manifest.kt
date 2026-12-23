@@ -2,9 +2,11 @@ package io.allbus.core.backend
 
 import io.allbus.core.model.Capability
 import io.allbus.core.model.GeoBounds
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
 /** 后端标识(不透明;原生内置或插件 id)。 */
+@Serializable
 @JvmInline
 value class BackendId(val raw: String) {
     init {

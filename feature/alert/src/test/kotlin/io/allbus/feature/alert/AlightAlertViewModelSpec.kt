@@ -4,6 +4,9 @@ import androidx.lifecycle.viewModelScope
 import io.allbus.core.alerting.AlightAlertRepository
 import io.allbus.core.alerting.AlightAlertStatus
 import io.allbus.core.alerting.AlightTriggerMode
+import io.allbus.core.backend.BackendId
+import io.allbus.core.data.SiteId
+import io.allbus.core.data.SiteResolution
 import io.allbus.core.database.AlightAlertDao
 import io.allbus.core.database.AlightAlertEntity
 import io.allbus.core.model.BusOnRoute
@@ -137,10 +140,10 @@ class AlightAlertViewModelSpec {
             alerts = AlightAlertRepository(dao),
             transit = testClient(backend(vehicles)),
             args = AlightAlertArgs(
-                routeId = "r-1",
-                directionId = "d-1",
-                boardingStopId = "s-board",
-                backendId = "fake.alight",
+                routeId = RouteId("r-1"),
+                directionId = DirectionId("d-1"),
+                boardingStopId = StopId("s-board"),
+                resolution = SiteResolution.Resolved(SiteId(BackendId("fake.alight"))),
             ),
             nowMs = { 1_700_000_123_000L },
         )
@@ -198,7 +201,7 @@ class AlightAlertViewModelSpec {
         val noVehicleVm = AlightAlertViewModel(
             alerts = AlightAlertRepository(dao),
             transit = testClient(backend(emptyList())),
-            args = AlightAlertArgs(routeId = "r-1", directionId = "d-1", boardingStopId = "s-board"),
+            args = AlightAlertArgs(routeId = RouteId("r-1"), directionId = DirectionId("d-1"), boardingStopId = StopId("s-board")),
         )
         val noVehicle = awaitState(noVehicleVm) {
             it is AlightAlertUiState.Create && !it.vehiclesLoading
@@ -215,7 +218,7 @@ class AlightAlertViewModelSpec {
             transit = testClient(
                 backend(listOf(BusOnRoute(VehicleId("v-1"), atStopSeq = 4, status = VehicleStatus.MOVING))),
             ),
-            args = AlightAlertArgs(routeId = "r-1", directionId = "d-1", boardingStopId = "s-4"),
+            args = AlightAlertArgs(routeId = RouteId("r-1"), directionId = DirectionId("d-1"), boardingStopId = StopId("s-4")),
         )
         val lastStop = awaitState(lastStopVm) {
             it is AlightAlertUiState.Create && !it.vehiclesLoading

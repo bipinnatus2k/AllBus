@@ -96,6 +96,10 @@ class TransitClient(
     /** 指定站点/城市的能力声明(显式引用详情页用);null = 主站点。 */
     suspend fun supports(cap: Capability, site: SiteId?): Boolean = cap in capabilities(site)
 
+    /** 按解算取能力声明:Primary 落到主站点,解不出主站点 = 空集。 */
+    suspend fun supports(cap: Capability, resolution: SiteResolution): Boolean =
+        cap in capabilities(resolution)
+
     /**
      * 指定站点/城市的全部已声明能力(增强区块统一按集合门控:§19「manifest 声明后宿主才展示」);
      * null = 主站点;无可用后端 = 空集(所有增强区块隐藏)。
@@ -104,6 +108,10 @@ class TransitClient(
         val backend = if (site == null) resolvePrimarySite()?.backend else registry.backendFor(site)
         backend?.manifest?.capabilities ?: emptySet()
     }
+
+    /** 按解算取能力集合:Primary 落到主站点,解不出主站点 = 空集。 */
+    suspend fun capabilities(resolution: SiteResolution): Set<Capability> =
+        capabilities(resolution.resolveSite { primarySite()?.site })
 
     // ── 一次性能力(显式引用版与主站点版都是一等成员;工单 05 收回 §7.3 的扩展函数裁定) ──
 
@@ -159,8 +167,11 @@ class TransitClient(
     suspend fun route(ref: RouteRef): TransitOutcome<RouteDetail> = onWork { detailFor(ref) }
 
     /** 线路详情(主站点)。 */
-    suspend fun route(routeId: RouteId): TransitOutcome<RouteDetail> {
-        val site = SiteResolution.Primary.resolveSite { primarySite()?.site }
+    suspend fun route(routeId: RouteId): TransitOutcome<RouteDetail> = route(SiteResolution.Primary, routeId)
+
+    /** 线路详情(按解算):Primary 落主站点,解不出 = Unsupported。 */
+    suspend fun route(resolution: SiteResolution, routeId: RouteId): TransitOutcome<RouteDetail> {
+        val site = resolution.resolveSite { primarySite()?.site }
             ?: return TransitOutcome.Err(TransitError.Unsupported(Capability.ROUTE_DETAIL, "无激活后端"))
         return route(RouteRef(site, routeId))
     }
@@ -188,6 +199,12 @@ class TransitClient(
     suspend fun notices(site: SiteId, cursor: Int = 0, pageSize: Int = 20): TransitOutcome<Page<Notice>> =
         onWork { withBackendForSite(site, Capability.NOTICES) { it.notices(cursor, pageSize) } }
 
+    /** 公告(按解算):Primary 落主站点,解不出读主站点版的 Unsupported 路径。 */
+    suspend fun notices(resolution: SiteResolution, cursor: Int = 0, pageSize: Int = 20): TransitOutcome<Page<Notice>> {
+        val site = resolution.resolveSite { primarySite()?.site } ?: return notices(cursor, pageSize)
+        return notices(site, cursor, pageSize)
+    }
+
     /** 站点层级/站台/站内路径(显式站点)。未声明 STATION_DETAIL → Unsupported。 */
     suspend fun stationDetail(site: SiteHandle, stopId: StopId): TransitOutcome<StationInfo> =
         onWork { withBackendForSite(site.site, Capability.STATION_DETAIL) { it.stationDetail(stopId) } }
@@ -198,11 +215,14 @@ class TransitClient(
 
     /** 站点层级(主站点)。 */
     suspend fun stationDetail(stopId: StopId): TransitOutcome<StationInfo> =
-        onWork {
-            val site = resolvePrimarySite()
-                ?: return@onWork TransitOutcome.Err(TransitError.Unsupported(Capability.STATION_DETAIL, "无激活后端"))
-            stationDetail(site, stopId)
-        }
+        stationDetail(SiteResolution.Primary, stopId)
+
+    /** 站点层级(按解算):Primary 落主站点,解不出 = Unsupported。 */
+    suspend fun stationDetail(resolution: SiteResolution, stopId: StopId): TransitOutcome<StationInfo> {
+        val site = resolution.resolveSite { primarySite()?.site }
+            ?: return TransitOutcome.Err(TransitError.Unsupported(Capability.STATION_DETAIL, "无激活后端"))
+        return stationDetail(site, stopId)
+    }
 
     /** 起终点票价试算(显式站点)。未声明 FARE_QUOTE → Unsupported。 */
     suspend fun fareQuote(site: SiteHandle, query: FareQuery): TransitOutcome<FareQuote> =
@@ -213,12 +233,14 @@ class TransitClient(
         onWork { withBackendForSite(site, Capability.FARE_QUOTE) { it.fareQuote(query) } }
 
     /** 起终点票价试算(主站点)。 */
-    suspend fun fareQuote(query: FareQuery): TransitOutcome<FareQuote> =
-        onWork {
-            val site = resolvePrimarySite()
-                ?: return@onWork TransitOutcome.Err(TransitError.Unsupported(Capability.FARE_QUOTE, "无激活后端"))
-            fareQuote(site, query)
-        }
+    suspend fun fareQuote(query: FareQuery): TransitOutcome<FareQuote> = fareQuote(SiteResolution.Primary, query)
+
+    /** 起终点票价试算(按解算):Primary 落主站点,解不出 = Unsupported。 */
+    suspend fun fareQuote(resolution: SiteResolution, query: FareQuery): TransitOutcome<FareQuote> {
+        val site = resolution.resolveSite { primarySite()?.site }
+            ?: return TransitOutcome.Err(TransitError.Unsupported(Capability.FARE_QUOTE, "无激活后端"))
+        return fareQuote(site, query)
+    }
 
     // ── 实时能力(推拉统一) ─────────────────────────────────────────────────────
 
@@ -246,8 +268,16 @@ class TransitClient(
         stopId: StopId,
         routeId: RouteId? = null,
         policy: RefreshPolicy? = null,
+    ): Flow<Realtime<StopArrivals>> = observeStopArrivals(SiteResolution.Primary, stopId, routeId, policy)
+
+    /** 站点到站(按解算):Primary 落主站点,解不出 = Error。 */
+    fun observeStopArrivals(
+        resolution: SiteResolution,
+        stopId: StopId,
+        routeId: RouteId? = null,
+        policy: RefreshPolicy? = null,
     ): Flow<Realtime<StopArrivals>> = flow {
-        val site = SiteResolution.Primary.resolveSite { primarySite()?.site }
+        val site = resolution.resolveSite { primarySite()?.site }
         if (site == null) {
             emit(Realtime.Error<StopArrivals>(TransitError.Unsupported(Capability.STOP_ARRIVALS, "无激活后端")))
             return@flow
@@ -276,8 +306,16 @@ class TransitClient(
         routeId: RouteId,
         directionId: DirectionId,
         policy: RefreshPolicy? = null,
+    ): Flow<Realtime<RouteRealtime>> = observeRouteRealtime(SiteResolution.Primary, routeId, directionId, policy)
+
+    /** 线路实时(按解算):Primary 落主站点,解不出 = Error。 */
+    fun observeRouteRealtime(
+        resolution: SiteResolution,
+        routeId: RouteId,
+        directionId: DirectionId,
+        policy: RefreshPolicy? = null,
     ): Flow<Realtime<RouteRealtime>> = flow {
-        val site = SiteResolution.Primary.resolveSite { primarySite()?.site }
+        val site = resolution.resolveSite { primarySite()?.site }
         if (site == null) {
             emit(Realtime.Error<RouteRealtime>(TransitError.Unsupported(Capability.ROUTE_REALTIME, "无激活后端")))
             return@flow

@@ -174,7 +174,7 @@ fun StationDetailScreen(
             target = alertTarget,
             stopName = stop.name,
             onSave = { leadMinutes ->
-                onSaveAlertRule(stop.id, alertTarget.routeId, leadMinutes, viewModel.site)
+                onSaveAlertRule(stop.id, alertTarget.routeId, leadMinutes, viewModel.resolvedSite)
                 toastState.show(alertSavedLabel)
             },
             onDismiss = { showAlert = false },

@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
@@ -178,7 +177,7 @@ private fun AboutDocumentScreen(
 
 @Composable
 private fun AboutDocumentCard(content: @Composable ColumnScope.() -> Unit) {
-    val shape = remember { MochiRoundedRectangle(20.dp) }
+    val shape = MochiRoundedRectangle(20.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()

@@ -393,7 +393,7 @@ private fun CommuteRouteRow(
 @Composable
 private fun CommuteRouteBadge(routeName: String, index: Int) {
     val accent = commuteRouteAccent(index)
-    val shape = remember { MochiRoundedRectangle(8.dp) }
+    val shape = MochiRoundedRectangle(8.dp)
     Box(
         modifier = Modifier
             .defaultMinSize(minWidth = 58.dp, minHeight = 24.dp)

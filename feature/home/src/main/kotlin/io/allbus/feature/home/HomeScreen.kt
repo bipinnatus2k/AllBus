@@ -317,7 +317,7 @@ internal fun WeatherCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = remember { MochiRoundedRectangle(20.dp) }
+    val shape = MochiRoundedRectangle(20.dp)
     Row(
         modifier = modifier
             .mochiNavSource(

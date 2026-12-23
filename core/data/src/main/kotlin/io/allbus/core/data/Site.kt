@@ -6,6 +6,8 @@ import io.allbus.core.model.RouteId
 import io.allbus.core.model.RouteSummary
 import io.allbus.core.model.StopId
 import io.allbus.core.model.StopSummary
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 
 /**
  * 站点(site)标识:一个后端的**一座城市**的数据命名空间(docs/multi-backend.md §7)。
@@ -16,6 +18,7 @@ import io.allbus.core.model.StopSummary
  *
  * [cityId] 为 null = 单城市后端(GTFS 一个 feed 即一城,或未声明 `city` 块的插件)。
  */
+@Serializable
 data class SiteId(val backendId: BackendId, val cityId: String? = null) {
     override fun toString(): String = if (cityId == null) backendId.raw else "${backendId.raw}@$cityId"
 
@@ -47,11 +50,16 @@ data class StopRef(val site: SiteId, val stopId: StopId)
  * - [Resolved] 带具体站点:正常持久化路径。
  * 行池键、行键、收藏键、到站缓存键对 [Primary] 统一落成主站点段(null 语义与旧格式兼容)。
  */
+@Serializable
 sealed interface SiteResolution {
     /** 按主站点解析:旧行、旧深链、旧通知、故意不带站点的行键。 */
+    @Serializable
+    @SerialName("primary")
     data object Primary : SiteResolution
 
     /** 已带站点:多后端之后写入的行/引用。 */
+    @Serializable
+    @SerialName("resolved")
     data class Resolved(val site: SiteId) : SiteResolution
 
     companion object {
@@ -72,6 +80,13 @@ suspend fun SiteResolution.resolveSite(primary: suspend () -> SiteId?): SiteId? 
 
 /** 可空站点(旧行/旧路由参数)→ 显式解算:非 null 即 Resolved,null 表达 Primary。 */
 fun SiteId?.toResolution(): SiteResolution = this?.let { SiteResolution.Resolved(it) } ?: SiteResolution.Primary
+
+/**
+ * 持久化站点身份(Site.kt 语义的唯一派生口):Resolved 时即该站点,Primary 时为 null——
+ * Primary 的行键、收藏键、提醒落库身份落空站点段,与旧格式兼容;切城后旧收藏仍按空段命中,不漂移。
+ * 同步纯投影,不读主站点、不缓存异步解算结果。
+ */
+val SiteResolution.persistedSite: SiteId? get() = (this as? SiteResolution.Resolved)?.site
 
 /**
  * 搜索/附近命中:把来源站点与领域摘要配对。

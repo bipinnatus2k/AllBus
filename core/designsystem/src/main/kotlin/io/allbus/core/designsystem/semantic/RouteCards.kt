@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,7 +40,7 @@ fun RouteBadge(
     routeName: String,
     modifier: Modifier = Modifier,
 ) {
-    val shape = remember { MochiRoundedRectangle(RouteBadgeCorner) }
+    val shape = MochiRoundedRectangle(RouteBadgeCorner)
     Box(
         modifier = modifier
             .defaultMinSize(minWidth = 58.dp, minHeight = 24.dp)
@@ -74,7 +73,7 @@ fun RouteCard(
     footer: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = remember { MochiRoundedRectangle(RouteCardCorner) }
+    val shape = MochiRoundedRectangle(RouteCardCorner)
     Column(
         modifier = modifier
             .fillMaxWidth()

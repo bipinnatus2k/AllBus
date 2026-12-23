@@ -5,14 +5,12 @@ import androidx.lifecycle.viewModelScope
 import io.allbus.core.data.FavoriteRepository
 import io.allbus.core.data.HistoryRepository
 import io.allbus.core.data.LocationProvider
-import io.allbus.core.data.RouteRef
 import io.allbus.core.data.SiteId
 import io.allbus.core.data.SiteResolution
-import io.allbus.core.data.StopRef
 import io.allbus.core.data.TransitClient
 import io.allbus.core.data.launchScopedNotices
+import io.allbus.core.data.persistedSite
 import io.allbus.core.data.routeFavoriteKey
-import io.allbus.core.data.toResolution
 import io.allbus.core.designsystem.semantic.scopedNotices
 import io.allbus.core.model.Capability
 import io.allbus.core.model.DirectionId
@@ -62,8 +60,8 @@ data class RouteDetailUiState(
 /**
  * 线路详情 + 方向切换(flatMapLatest 免费取消旧轮询)+ 每站实时角标。
  *
- * [site] 指明该线路属于哪个后端/城市(docs/multi-backend.md §7);null = 主站点
- * (旧路由/旧深链的兼容路径,与 P1 之前行为一致)。
+ * [resolution] 指明该线路属于哪个后端/城市(docs/multi-backend.md §7);Primary = 主站点
+ * (旧路由/旧深链的兼容路径)。取数统一走解算版重载;持久化身份走 [resolvedSite] 同步派生。
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class RouteDetailViewModel(
@@ -71,11 +69,14 @@ class RouteDetailViewModel(
     private val history: HistoryRepository,
     private val favorites: FavoriteRepository,
     val routeId: RouteId,
-    /** 本屏线路所属站点;null = 主站点(docs multi-backend.md §7)。 */
-    val site: SiteId? = null,
+    /** 本屏线路的站点解算;Primary = 主站点(docs multi-backend.md §7)。 */
+    val resolution: SiteResolution = SiteResolution.Primary,
     /** 进入时用于自动选最近站;null = 无法定位,退回首站。 */
     private val location: LocationProvider? = null,
 ) : ViewModel() {
+
+    /** 持久化站点身份:同步投影走 [persistedSite](Site.kt 语义),无解算时序窗口。 */
+    val resolvedSite: SiteId? = resolution.persistedSite
 
     private val detail = MutableStateFlow<TransitOutcome<RouteDetail>?>(null)
     private val direction = MutableStateFlow<DirectionId?>(null)
@@ -92,7 +93,7 @@ class RouteDetailViewModel(
         .map { d -> (d as? TransitOutcome.Ok)?.value?.route?.id }
         .distinctUntilChanged()
         .flatMapLatest { id ->
-            if (id == null) flowOf(false) else favorites.isFavoriteFlow(routeFavoriteKey(id, site))
+            if (id == null) flowOf(false) else favorites.isFavoriteFlow(routeFavoriteKey(id, resolvedSite))
         }
 
     private val realtime: StateFlow<Realtime<RouteRealtime>> = direction
@@ -100,8 +101,7 @@ class RouteDetailViewModel(
             if (d == null) {
                 flowOf(Realtime.Loading)
             } else {
-                site?.let { transit.observeRouteRealtime(RouteRef(it, routeId), d) }
-                    ?: transit.observeRouteRealtime(routeId, d)
+                transit.observeRouteRealtime(resolution, routeId, d)
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Realtime.Loading)
@@ -112,8 +112,7 @@ class RouteDetailViewModel(
             if (stopId == null) {
                 flowOf(null)
             } else {
-                site?.let { transit.observeStopArrivals(StopRef(it, stopId), routeId) }
-                    ?: transit.observeStopArrivals(stopId, routeId)
+                transit.observeStopArrivals(resolution, stopId, routeId)
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -161,7 +160,7 @@ class RouteDetailViewModel(
 
     /** 增强区块门控基线(§19):init 与 reloadDetail 各读一次(无能力变化观察;GTFS 派生能力重试时补齐)。 */
     private fun loadCaps() {
-        viewModelScope.launch { caps.value = transit.capabilities(site) }
+        viewModelScope.launch { caps.value = transit.capabilities(resolution) }
     }
 
     /** 详情加载失败后的手动重试;取消上一次在途请求,避免重复写状态。 */
@@ -175,7 +174,7 @@ class RouteDetailViewModel(
         fareQuoteJob?.cancel()
         fareQuote.value = null
         detailJob = viewModelScope.launch {
-            when (val outcome = site?.let { transit.route(RouteRef(it, routeId)) } ?: transit.route(routeId)) {
+            when (val outcome = transit.route(resolution, routeId)) {
                 is TransitOutcome.Ok -> {
                     detail.value = outcome
                     val first = outcome.value.directions.firstOrNull()?.id
@@ -226,7 +225,7 @@ class RouteDetailViewModel(
                 routeId = detail.route.id,
                 directionId = directionId,
             )
-            val outcome = site?.let { transit.fareQuote(it, query) } ?: transit.fareQuote(query)
+            val outcome = transit.fareQuote(resolution, query)
             fareQuote.value = (outcome as? TransitOutcome.Ok)?.value
         }
     }
@@ -236,7 +235,7 @@ class RouteDetailViewModel(
      * 取数在 launchScopedNotices;过滤按线路/方向/机构/routeType 在 state combine 中完成。
      */
     private fun loadNotices() {
-        viewModelScope.launchScopedNotices(transit, site) { notices.value = it }
+        viewModelScope.launchScopedNotices(transit, resolution) { notices.value = it }
     }
 
     /**
@@ -249,7 +248,7 @@ class RouteDetailViewModel(
         val stops = detail.value?.getOrNull()?.direction(dir ?: return)?.stops.orEmpty()
         val refStop = selectedStop.value?.takeIf { sel -> stops.any { it.stopId == sel } }
         viewModelScope.launch(NonCancellable) {
-            history.recordBrowseRoute(route, refStopId = refStop, refDirectionId = dir, site = site)
+            history.recordBrowseRoute(route, refStopId = refStop, refDirectionId = dir, site = resolvedSite)
         }
     }
 
@@ -273,7 +272,7 @@ class RouteDetailViewModel(
         val d = direction.value ?: return
         viewModelScope.launch {
             // 工单 03:调用方不再拼 PollKey,站点解算在数据层;键对不上返回 false 可提示
-            transit.refreshRouteRealtime(site.toResolution(), routeId, d)
+            transit.refreshRouteRealtime(resolution, routeId, d)
         }
     }
 
@@ -285,7 +284,7 @@ class RouteDetailViewModel(
         val refStop = selectedStop.value?.takeIf { sel -> stops.any { it.stopId == sel } }
             ?: stops.firstOrNull()?.stopId
         viewModelScope.launch {
-            favorites.toggleRoute(d.route, refStopId = refStop, refDirectionId = dir, site = site)
+            favorites.toggleRoute(d.route, refStopId = refStop, refDirectionId = dir, site = resolvedSite)
             // 收藏状态由 favorite 流自动跟随(existsFlow),不再手工回写
         }
     }

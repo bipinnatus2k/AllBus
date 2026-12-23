@@ -201,7 +201,7 @@ fun RouteMapScreen(
             onConfirmRule = { stopName, leadMinutes ->
                 val target = direction.stops.firstOrNull { it.name == stopName } ?: selectedStop
                 if (target != null) {
-                    onSaveAlertRule(target.stopId, detailValue.route.id, leadMinutes, viewModel.site)
+                    onSaveAlertRule(target.stopId, detailValue.route.id, leadMinutes, viewModel.resolvedSite)
                     toastState.show(alertSavedText)
                 }
             },
@@ -288,7 +288,7 @@ fun StationMapScreen(
             defaultStopName = readyData.stop.name,
             stopNames = listOf(readyData.stop.name),
             onConfirmRule = { _, leadMinutes ->
-                onSaveAlertRule(readyData.stop.id, alertTarget.route.id, leadMinutes, viewModel.site)
+                onSaveAlertRule(readyData.stop.id, alertTarget.route.id, leadMinutes, viewModel.resolvedSite)
                 toastState.show(alertSavedText)
             },
             onDismiss = { showAlert = false },

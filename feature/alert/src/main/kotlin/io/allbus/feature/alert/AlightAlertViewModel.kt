@@ -7,9 +7,9 @@ import io.allbus.core.alerting.AlightAlertController
 import io.allbus.core.alerting.AlightAlertRepository
 import io.allbus.core.alerting.AlightAlertStatus
 import io.allbus.core.alerting.AlightTriggerMode
-import io.allbus.core.data.RouteRef
-import io.allbus.core.data.SiteId
+import io.allbus.core.data.SiteResolution
 import io.allbus.core.data.TransitClient
+import io.allbus.core.data.persistedSite
 import io.allbus.core.model.BusOnRoute
 import io.allbus.core.model.DirectionId
 import io.allbus.core.model.Realtime
@@ -20,6 +20,7 @@ import io.allbus.core.model.StopId
 import io.allbus.core.model.StopOnRoute
 import io.allbus.core.model.TransitError
 import io.allbus.core.model.TransitOutcome
+import io.allbus.core.model.VehicleId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -44,21 +45,22 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
- * 下车提醒页的导航参数(工单 13;AppRoute.AlightAlert 的领域化副本)。
+ * 下车提醒页的导航参数(工单 13;AppRoute.SettingsDomain.AlightAlert 的领域化副本)。
  * [alertId] 非空 = 打开已有提醒;[routeId] 等为线路详情带入的创建上下文。
  * 从设置页进入时两者皆空 → 页面解析最新 ACTIVE,否则最近一条历史 + 新建指引。
  */
 data class AlightAlertArgs(
     val alertId: Long? = null,
-    val routeId: String? = null,
-    val directionId: String? = null,
-    val vehicleId: String? = null,
-    val boardingStopId: String? = null,
-    val backendId: String? = null,
-    val cityId: String? = null,
+    val routeId: RouteId? = null,
+    val directionId: DirectionId? = null,
+    val vehicleId: VehicleId? = null,
+    val boardingStopId: StopId? = null,
+    val resolution: SiteResolution = SiteResolution.Primary,
 ) {
-    val site: SiteId? get() = SiteId.of(backendId, cityId)
-    val hasCreationContext: Boolean get() = !routeId.isNullOrBlank()
+    val hasCreationContext: Boolean get() = routeId != null
+
+    /** 落库站点身份:同步投影走 [persistedSite],与取数解算同口径,不缓存异步解算结果。 */
+    val persistedSite: io.allbus.core.data.SiteId? get() = resolution.persistedSite
 }
 
 /**
@@ -92,7 +94,6 @@ class AlightAlertViewModel(
     private val creation = MutableStateFlow<CreationData?>(if (hasCreationContext) CreationData() else null)
     private val saveMutex = Mutex()
     private var creationJob: Job? = null
-    private var effectiveSite: SiteId? = args.site
 
     init {
         viewModelScope.launch {
@@ -123,15 +124,12 @@ class AlightAlertViewModel(
         creationJob?.cancel()
         creation.value = CreationData(loading = true)
         creationJob = viewModelScope.launch {
-            val routeIdRaw = args.routeId?.takeIf { it.isNotBlank() }
-            val routeId = routeIdRaw?.let { runCatching { RouteId(it) }.getOrNull() }
+            val routeId = args.routeId
             if (routeId == null) {
                 creation.value = CreationData(loading = false, loadError = CreationLoadError(invalidContext = true))
                 return@launch
             }
-            val site = effectiveSite ?: transit.primarySite()?.site
-            effectiveSite = site
-            val routeOutcome = if (site != null) transit.route(RouteRef(site, routeId)) else transit.route(routeId)
+            val routeOutcome = transit.route(args.resolution, routeId)
             val detail = when (routeOutcome) {
                 is TransitOutcome.Ok -> routeOutcome.value
                 is TransitOutcome.Err -> {
@@ -159,11 +157,7 @@ class AlightAlertViewModel(
                 selectedAlightStopId = defaultAlight?.stopId?.raw,
                 vehiclesLoading = true,
             )
-            val realtimeFlow = if (site != null) {
-                transit.observeRouteRealtime(RouteRef(site, routeId), direction.id)
-            } else {
-                transit.observeRouteRealtime(routeId, direction.id)
-            }
+            val realtimeFlow = transit.observeRouteRealtime(args.resolution, routeId, direction.id)
             val settled = try {
                 realtimeFlow.filter { it !is Realtime.Loading }.first()
             } catch (e: CancellationException) {
@@ -176,23 +170,20 @@ class AlightAlertViewModel(
             if (current.loading) return@launch
             creation.value = current.copy(
                 vehicles = vehicles,
-                selectedVehicleId = defaultAlightVehicle(vehicles, boarding.seq, args.vehicleId)?.vehicleId?.raw,
+                selectedVehicleId = defaultAlightVehicle(vehicles, boarding.seq, args.vehicleId?.raw)?.vehicleId?.raw,
                 vehiclesLoading = false,
             )
         }
     }
 
-    private fun resolveDirection(detail: RouteDetail, directionIdRaw: String?): RouteDirection? {
-        if (directionIdRaw.isNullOrBlank()) return detail.directions.firstOrNull()
-        val directionId = runCatching { DirectionId(directionIdRaw) }.getOrNull() ?: return null
+    private fun resolveDirection(detail: RouteDetail, directionId: DirectionId?): RouteDirection? {
+        if (directionId == null) return detail.directions.firstOrNull()
         return detail.direction(directionId)
     }
 
-    private fun resolveBoardingStop(direction: RouteDirection, boardingStopIdRaw: String?): StopOnRoute? {
-        val stopId = boardingStopIdRaw?.takeIf { it.isNotBlank() }
-            ?.let { runCatching { StopId(it) }.getOrNull() }
-            ?: return null
-        return direction.stop(stopId)
+    private fun resolveBoardingStop(direction: RouteDirection, boardingStopId: StopId?): StopOnRoute? {
+        if (boardingStopId == null) return null
+        return direction.stop(boardingStopId)
     }
 
     fun retryCreation() {
@@ -223,7 +214,7 @@ class AlightAlertViewModel(
     fun create() {
         val data = creation.value ?: return
         if (data.loading || data.loadError != null) return
-        val routeIdRaw = args.routeId?.takeIf { it.isNotBlank() } ?: return
+        val routeId = args.routeId ?: return
         val boarding = data.boardingStop ?: return
         val vehicle = data.vehicles.firstOrNull { it.vehicleId.raw == data.selectedVehicleId } ?: return
         val alight = data.alightStops.firstOrNull { it.stopId.raw == data.selectedAlightStopId } ?: return
@@ -231,8 +222,8 @@ class AlightAlertViewModel(
             saveMutex.withLock {
                 if (chosenAlertId.value != null) return@withLock
                 val alert = AlightAlert(
-                    site = effectiveSite,
-                    routeId = routeIdRaw,
+                    site = args.persistedSite,
+                    routeId = routeId.raw,
                     routeName = data.routeName,
                     directionId = data.directionId,
                     vehicleId = vehicle.vehicleId.raw,

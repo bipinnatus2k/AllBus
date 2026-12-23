@@ -32,14 +32,14 @@ UI 层: :feature:* + :widget + :app(装配/导航)   ← 只见 core:model + cor
         ├─ :core:gtfs(纯核心: 解析/索引/RT) ← :core:plugin-engine(GTFS 壳)
         ├─ :core:plugin-engine(QuickJS) ← :plugins:reference / :plugins:demo / :plugins:gtfs-elk
         └─ 未来原生内置后端（FakeBackend 同形）
-:core:model(纯Kotlin,零依赖) ← 被所有层依赖
+:core:model(纯Kotlin;仅 id 值类带序列化注解——导航路由强类型需要,见 docs/navigation-refactor.md §4.2) ← 被所有层依赖
 横切: :core:database / :core:datastore / :core:designsystem / :core:testing
 :fixtures(纯资源) ← mockserver/插件直测/codec测试/预览 共用
 ```
 
-依赖规则：feature → data/model/designsystem(设置页另依赖 :core:alerting 的领域仓库,不碰 database);alerting → data/database/datastore；plugin-engine → backend/gtfs/model；backend-runtime → data/plugin-engine/datastore；data → backend/model；**model 零依赖**；:app 只做 Koin 装配与导航。
+依赖规则：feature → data/model/designsystem(设置页另依赖 :core:alerting 的领域仓库,不碰 database);alerting → data/database/datastore；plugin-engine → backend/gtfs/model；backend-runtime → data/plugin-engine/datastore；data → backend/model；**model 除 id 值类的序列化注解外零依赖**；:app 只做 Koin 装配与导航。
 
-## 3. 领域模型 `:core:model`（纯 Kotlin，零序列化注解）
+## 3. 领域模型 `:core:model`（纯 Kotlin；id 值类带 `@Serializable`，其余零序列化）
 
 ```kotlin
 @JvmInline value class RouteId(val raw: String)

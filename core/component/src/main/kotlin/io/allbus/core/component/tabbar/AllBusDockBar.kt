@@ -58,10 +58,10 @@ object AllBusDockDefaults {
  * @param enabled 是否可交互
  */
 @Composable
-fun AllBusDockBar(
-    selected: String,
-    onValueChange: (String) -> Unit,
-    items: ImmutableList<MochiTabItem<String>>,
+fun <T> AllBusDockBar(
+    selected: T,
+    onValueChange: (T) -> Unit,
+    items: ImmutableList<MochiTabItem<T>>,
     scrollBehavior: MochiTabBarScrollBehavior,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,

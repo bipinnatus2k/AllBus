@@ -211,7 +211,7 @@ private fun AboutHero(versionName: String) {
 /** 设计稿 hero 图标:蓝底圆角方块 + 白色「公交」字;静态预览与真屏一致。 */
 @Composable
 private fun AboutHeroIcon() {
-    val shape = remember { MochiRoundedRectangle(18.dp) }
+    val shape = MochiRoundedRectangle(18.dp)
     Box(
         modifier = Modifier
             .size(72.dp)

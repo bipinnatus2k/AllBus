@@ -98,7 +98,7 @@ fun NearbyStopDetailScreen(
     modifier: Modifier = Modifier,
     /** 「显示地图」开关(工单 19,默认关):开启时顶栏右侧加地图钮,关闭不出现。 */
     mapEnabled: Boolean = false,
-    /** 打开独立地图页(宿主压栈 AppRoute.NearbyMap)。 */
+    /** 打开独立地图页(宿主压栈 AppRoute.Secondary.NearbyMap)。 */
     onNavigateToNearbyMap: () -> Unit = {},
 ) {
     val pagingItems = viewModel.data.collectAsLazyPagingItems()
