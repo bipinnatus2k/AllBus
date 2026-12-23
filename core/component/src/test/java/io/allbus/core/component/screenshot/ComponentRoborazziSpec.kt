@@ -70,8 +70,8 @@ class ComponentRoborazziSpec {
         isDarkTheme = isDarkTheme,
     ) {
         AllBusDockBar(
-            selectedIndex = 0,
-            onSelect = {},
+            selected = "home",
+            onValueChange = {},
             items = dockItems(),
             scrollBehavior = rememberMochiTabBarScrollBehavior(),
         )
@@ -91,21 +91,25 @@ class ComponentRoborazziSpec {
 
     private fun dockItems() = listOf(
         MochiTabItem(
+            value = "home",
             label = "首页",
             icon = { tint -> MochiIonicon(name = "home", tint = tint) },
             selectedIcon = { tint -> MochiIonicon(name = "home", style = MochiIconStyle.Filled, tint = tint) },
         ),
         MochiTabItem(
+            value = "notification",
             label = "公告",
             icon = { tint -> MochiIonicon(name = "notifications", tint = tint) },
             selectedIcon = { tint -> MochiIonicon(name = "notifications", style = MochiIconStyle.Filled, tint = tint) },
         ),
         MochiTabItem(
+            value = "profile",
             label = "设置",
             icon = { tint -> MochiIonicon(name = "settings", tint = tint) },
             selectedIcon = { tint -> MochiIonicon(name = "settings", style = MochiIconStyle.Filled, tint = tint) },
         ),
         MochiTabItem(
+            value = "search",
             label = "搜索",
             icon = { tint -> MochiIonicon(name = "search", tint = tint) },
             selectedIcon = { tint -> MochiIonicon(name = "search", style = MochiIconStyle.Filled, tint = tint) },

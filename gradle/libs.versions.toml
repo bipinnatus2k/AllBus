@@ -27,9 +27,10 @@ kotlinxSerializationJson = "1.7.3"
 ktor = "2.3.13"
 coil = "2.7.0"
 latestAboutLibsRelease = "10.8.3"
-lifecycle-runtime-ktx = "2.11.0"
+lifecycle-runtime-ktx = "2.11.1"
 activity-compose = "1.13.0"
 compose-bom = "2026.09.00"
+navigation3 = "1.2.0"
 pagingRuntimeKtx = "3.5.3"
 pandoraNoOp = "2.0.3"
 roomRuntime = "2.8.5"
@@ -59,8 +60,9 @@ robolectric = "4.18.1"
 screenshotTest = "0.0.1-alpha16"
 transportationConsumer = "5.0.0"
 reorderable = "3.1.0"
-# 液态玻璃 UI 库(2026-11):mochi-compose 0.3.0,发布于 Maven Central(docs/liquid-glass-migration.md §1.1)
-mochi = "0.5.0"
+# 液态玻璃 UI 库(2026-12):本地 fork mochi-compose 的 dev-custom 分支(D:\Project\kotlin\mochi-compose),
+# 由 settings.gradle.kts 的 includeBuild 置换坐标;版本占位不用(若置换失效会解析失败而不是偷用上游 0.5.0)。
+mochi = "dev-custom"
 [libraries]
 dev-permission-flow-compose = { module = "dev.shreyaspatil.permission-flow:permission-flow-compose", version.ref = "permissionFlowComposeVersion" }
 permission-flow-android = { module = "dev.shreyaspatil.permission-flow:permission-flow-android", version.ref = "permissionFlowComposeVersion" }
@@ -85,6 +87,8 @@ androidx-glance-appwidget = { group = "androidx.glance", name = "glance-appwidge
 androidx-glance = { group = "androidx.glance", name = "glance", version.ref = "glance" }
 androidx-lifecycle-viewmodel-compose = { group = "androidx.lifecycle", name = "lifecycle-viewmodel-compose", version.ref = "lifecycle-runtime-ktx" }
 androidx-lifecycle-runtime-compose = { group = "androidx.lifecycle", name = "lifecycle-runtime-compose", version.ref = "lifecycle-runtime-ktx" }
+androidx-lifecycle-viewmodel-navigation3 = { group = "androidx.lifecycle", name = "lifecycle-viewmodel-navigation3", version.ref = "lifecycle-runtime-ktx" }
+androidx-navigation3-runtime = { group = "androidx.navigation3", name = "navigation3-runtime", version.ref = "navigation3" }
 copper-flow = { module = "app.cash.copper:copper-flow", version.ref = "copperFlow" }
 core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "core-ktx" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }

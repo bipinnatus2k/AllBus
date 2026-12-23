@@ -84,6 +84,7 @@ internal fun WeatherContent(
     modifier: Modifier = Modifier,
     onClose: (() -> Unit)? = null,
     locationLabel: String? = null,
+    today: LocalDate = LocalDate.now(),
 ) {
     val isDark = MochiTheme.colorScheme.isDark
     val gradient = if (isDark) WeatherDarkGradient else WeatherLightGradient
@@ -147,6 +148,7 @@ internal fun WeatherContent(
             WeatherWeekDays(
                 selectedColor = MochiTheme.colorScheme.primary,
                 secondaryColor = secondaryColor,
+                today = today,
             )
             WeatherDivider()
             WeatherMetrics(
@@ -384,8 +386,8 @@ private fun WeatherForecastPlot(
 private fun WeatherWeekDays(
     selectedColor: Color,
     secondaryColor: Color,
+    today: LocalDate,
 ) {
-    val today = LocalDate.now()
     val todayLabel = stringResource(R.string.home_weather_today)
     val weekdayLabels = listOf(
         stringResource(R.string.home_weather_weekday_mon),

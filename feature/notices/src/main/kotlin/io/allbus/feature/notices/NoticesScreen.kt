@@ -48,6 +48,7 @@ import ui.feice.mochi.basic.MochiBarIconButton
 import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.MochiPopoverBox
 import ui.feice.mochi.basic.MochiSegmentedControl
+import ui.feice.mochi.basic.MochiSegmentedItem
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.icons.MochiIonicon
 import ui.feice.mochi.list.MochiListCard
@@ -340,10 +341,13 @@ private fun NoticeFilterBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        val items = NoticeScopeFilter.entries.map { filter ->
+            MochiSegmentedItem(filter, stringResource(filter.labelRes()))
+        }.toImmutableList()
         MochiSegmentedControl(
-            selectedIndex = selected.ordinal,
-            onSelect = { index -> onSelect(NoticeScopeFilter.entries[index]) },
-            items = NoticeScopeFilter.entries.map { stringResource(it.labelRes()) }.toImmutableList(),
+            selected = selected,
+            onValueChange = onSelect,
+            items = items,
             modifier = Modifier.weight(1f),
         )
         Text(

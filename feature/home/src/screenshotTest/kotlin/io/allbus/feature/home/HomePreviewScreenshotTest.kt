@@ -20,6 +20,7 @@ import io.allbus.core.model.Eta
 import io.allbus.core.model.RouteId
 import io.allbus.core.model.StopId
 import io.allbus.core.model.StopOnRoute
+import java.time.LocalDate
 import java.time.LocalTime
 import kotlinx.coroutines.flow.MutableStateFlow
 import ui.feice.mochi.theme.MochiTheme
@@ -62,7 +63,7 @@ private fun HomeTravelSample() {
             now = LocalTime.of(8, 30),
             onOpenWeather = {},
         )
-        HomeTabSwitch(selectedIndex = 0, onSelect = {})
+        HomeTabSwitch(selected = HomeTab.TRAVEL, onValueChange = {})
         HomeSectionHeader(
             title = stringResource(R.string.home_followed_lines_title),
             actionText = stringResource(R.string.home_followed_lines_detail),
@@ -115,7 +116,7 @@ private fun HomeNearbySample() {
     ) {
         // 附近面板(工单 07):标题 + 半径副标题(实际 2km)+ 分段 +「附近站点」区块 + 预览站点卡 ×3
         NearbyPanelTitle(locationLabel = "南山区科技园")
-        HomeTabSwitch(selectedIndex = 1, onSelect = {})
+        HomeTabSwitch(selected = HomeTab.NEARBY, onValueChange = {})
         HomeSectionHeader(
             title = stringResource(R.string.home_nearby_stops_title),
             actionText = stringResource(R.string.home_followed_lines_detail),
@@ -133,7 +134,7 @@ private fun HomeNearbySample() {
 private fun HomeWeatherPreview() {
     AllBusTheme(isDynamicColor = false) {
         Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
-            WeatherContent(locationLabel = "深圳 南山区科技园", onClose = {})
+            WeatherContent(locationLabel = "深圳 南山区科技园", onClose = {}, today = FixedWeatherDate)
         }
     }
 }
@@ -144,10 +145,13 @@ private fun HomeWeatherPreview() {
 private fun HomeWeatherPreviewDark() {
     AllBusTheme(isDarkTheme = true, isDynamicColor = false) {
         Box(Modifier.fillMaxWidth().background(MochiTheme.colorScheme.background)) {
-            WeatherContent(locationLabel = "深圳 南山区科技园", onClose = {})
+            WeatherContent(locationLabel = "深圳 南山区科技园", onClose = {}, today = FixedWeatherDate)
         }
     }
 }
+
+/** 预览固定日期(周二),避免 7 日星期标签随当天日期漂移导致金标准每天不同。 */
+private val FixedWeatherDate: LocalDate = LocalDate.of(2026, 12, 22)
 
 private fun sampleCardRoute(
     key: String,

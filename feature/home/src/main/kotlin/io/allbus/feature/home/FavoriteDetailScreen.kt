@@ -71,6 +71,7 @@ import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.MochiIconButton
 import ui.feice.mochi.basic.MochiItem
 import ui.feice.mochi.basic.MochiSegmentedControl
+import ui.feice.mochi.basic.MochiSegmentedItem
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.icons.MochiIonicon
 import ui.feice.mochi.list.MochiListCard
@@ -183,18 +184,18 @@ private fun FavoriteSegmentControl(
     onSelect: (FavoriteSegment) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val labels = listOf(
-        stringResource(R.string.home_favorite_segment_route),
-        stringResource(R.string.home_favorite_segment_stop),
+    val items = listOf(
+        MochiSegmentedItem(FavoriteSegment.ROUTE, stringResource(R.string.home_favorite_segment_route)),
+        MochiSegmentedItem(FavoriteSegment.STOP, stringResource(R.string.home_favorite_segment_stop)),
     ).toImmutableList()
     Box(
         modifier = modifier.fillMaxWidth().padding(vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         MochiSegmentedControl(
-            selectedIndex = segment.ordinal,
-            onSelect = { onSelect(FavoriteSegment.fromIndex(it)) },
-            items = labels,
+            selected = segment,
+            onValueChange = onSelect,
+            items = items,
         )
     }
 }

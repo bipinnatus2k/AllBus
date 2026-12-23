@@ -21,7 +21,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -31,10 +30,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
+import androidx.navigation3.runtime.NavBackStack
+import androidx.navigation3.runtime.NavEntry
+import androidx.navigation3.runtime.NavKey
+import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import io.allbus.R
 import io.allbus.core.component.tabbar.AllBusDockBar
 import io.allbus.core.component.tabbar.AllBusDockDefaults
@@ -78,7 +81,6 @@ import kotlinx.collections.immutable.toImmutableList
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 import org.koin.core.parameter.parametersOf
-import ui.feice.mochi.basic.MochiBarIconButton
 import ui.feice.mochi.basic.MochiTabItem
 import ui.feice.mochi.basic.rememberMochiTabBarScrollBehavior
 import ui.feice.mochi.effect.glass.LocalMochiBackdrop
@@ -86,10 +88,10 @@ import ui.feice.mochi.effect.glass.mochiBackdropSource
 import ui.feice.mochi.icons.MochiIconStyle
 import ui.feice.mochi.icons.MochiIonicon
 import ui.feice.mochi.navigation.LocalMochiBottomBarInset
+import ui.feice.mochi.navigation.LocalMochiNavBackStack
 import ui.feice.mochi.navigation.MochiNavDefaults
 import ui.feice.mochi.navigation.MochiNavHost
-import ui.feice.mochi.navigation.MochiNavigator
-import ui.feice.mochi.navigation.rememberMochiNavigator
+import ui.feice.mochi.navigation.mochiPopTo
 import ui.feice.mochi.theme.MochiTheme
 
 /**
@@ -128,18 +130,16 @@ private fun weatherNavigationSpec() = run {
 /** dock 项键名与顺序(首页/公告/我的/搜索;全部作为普通 Tab,§四 #1)。 */
 private val DockTabKeys = listOf("home", "notification", "profile", "search")
 
-/** MochiNavigator 的根路由:4 个 Tab 由根页内部承载,详情页压在它上面。 */
-private val RootRoute = AppRoute.Main.encode()
-
 /**
- * 主导航入口(MochiNavHost):根路由承载 4 Tab,详情页以字符串路由压栈/出栈;
+ * 主导航入口(MochiNavHost + Navigation 3):根路由承载 4 Tab,详情页以 typed [AppRoute] key 压栈/出栈;
  * 宿主不包 Scaffold,各屏自持顶栏/Scaffold。
  *
- * - 路由:见 [AppRoute] 的 JSON 序列化编解码;MochiNavigator 负责返回栈/预测性返回/转场。
- * - 每个路由值一份 ViewModelStore:被盖住/滑出屏幕的页保留 VM(等同 NavBackStackEntry 作用域),
- *   路由离开返回栈时清空;RouteDetail/StationDetail/NoticeDetail 的路由参数经 Koin `parametersOf` 注入构造器。
- * - Tab 切换不压栈:根页内用 SaveableStateHolder 保存各 Tab 状态,切回时恢复(替代原
- *   androidx Navigation 的 `saveState/restoreState`);返回键在非首页 Tab 上先回首页。
+ * - 路由:见 [AppRoute](@Serializable NavKey);Navigation 3 的 `rememberNavBackStack` 持有并保存返回栈,
+ *   MochiNavHost 负责返回栈渲染/预测性返回/转场;天气页 key 带 `mochiSource`,从首页天气卡整卡变形进入。
+ * - 每个路由条目一份 ViewModelStore:由 `rememberViewModelStoreNavEntryDecorator` 提供,
+ *   被盖住/滑出屏幕的页保留 VM,条目离开返回栈后清理;RouteDetail/StationDetail 等参数经 Koin `parametersOf` 注入。
+ * - Tab 切换不压栈:根页内用 SaveableStateHolder 保存各 Tab 状态,切回时恢复;
+ *   返回键在非首页 Tab 上先回首页。
  * - 液态玻璃布线(docs/liquid-glass-migration.md §3.2):根级 AllBusGlassBackdrop 提供 backdrop,
  *   光场画在来源层最底部,NavHost 外层包 mochiBackdropSource;dock 是来源层之外的兄弟。
  * - 地图 WebView 安全(工单 19):`MochiNavHost(windowGlass = false)` 不录整页 —— 页面含
@@ -160,7 +160,7 @@ fun AllBusNavHost(
     backgroundMode: BackgroundMode = BackgroundMode.AUTO,
     ambienceStrength: Int = 50,
 ) {
-    val navigator = rememberMochiNavigator(root = RootRoute)
+    val backStack = rememberNavBackStack(AppRoute.Main)
     val context = LocalContext.current
     // 工单 19:「显示地图」开关(默认关)门控三处详情页入口;关时三处均不出现。
     val settingsStore = koinInject<SettingsStore>()
@@ -173,30 +173,18 @@ fun AllBusNavHost(
         }
     }
 
-    // 根页选中的 Tab:跨重建保存,与 MochiNavigator 的返回栈独立(切 Tab 不压栈)。
+    // 根页选中的 Tab:跨重建保存,与返回栈独立(切 Tab 不压栈)。
     var selectedTabKey by rememberSaveable { mutableStateOf(DockTabKeys.first()) }
-    val selectedIndex = DockTabKeys.indexOf(selectedTabKey).coerceAtLeast(0)
     val onSelectTab: (String) -> Unit = { key ->
         selectedTabKey = key
-        // 从详情页点 dock:先清掉详情栈再回到 Tab(与原 popUpTo(Home) 语义一致)
-        navigator.popTo(0)
+        // 从详情页切 Tab:先清掉详情栈再回到 Tab(与原 popUpTo(Home) 语义一致)
+        backStack.mochiPopTo(0)
     }
-    val pushRoute: (AppRoute) -> Unit = remember(navigator) {
-        { route -> navigator.pushOnce(route) }
+    val pushRoute: (AppRoute) -> Unit = remember(backStack) {
+        { route -> backStack.pushOnce(route) }
     }
-    val onNavigateUp: () -> Unit = remember(navigator) { { navigator.pop() } }
-
-    // 每个路由值一份 ViewModelStore:被盖住的页保留 VM,路由离开返回栈时清空。
-    // 清理等转场结束再做:退场动画期间页面仍在组合,提前清会导致它重建一份 VM。
-    val viewModelStores = remember { mutableMapOf<String, RouteViewModelStoreOwner>() }
-    LaunchedEffect(navigator) {
-        snapshotFlow { navigator.backStack to navigator.isTransitioning }.collect { (stack, transitioning) ->
-            if (transitioning) return@collect
-            val alive = stack.toSet()
-            viewModelStores.keys.filterNot { it in alive }.forEach { key ->
-                viewModelStores.remove(key)?.viewModelStore?.clear()
-            }
-        }
+    val onNavigateUp: () -> Unit = remember(backStack) {
+        { if (backStack.size > 1) backStack.removeLast() }
     }
 
     // 深链:冷启动 intent / onNewIntent 由 MainActivity 写入;消费一次后清空,避免重组重复 push。
@@ -206,7 +194,7 @@ fun AllBusNavHost(
         if (uri.scheme == "allbus" && uri.host == "commute") {
             // 工单 14:通勤推送通知深链 allbus://commute?taskId=<id>;无 taskId 落列表页
             val taskId = uri.getQueryParameter("taskId")?.toLongOrNull()
-            navigator.pushOnce(
+            backStack.pushOnce(
                 if (taskId != null) {
                     AppRoute.CommuteTaskEdit(taskId = taskId)
                 } else {
@@ -217,13 +205,13 @@ fun AllBusNavHost(
         if (uri.scheme == "allbus" && uri.host == "alight") {
             // 工单 13:下车提醒通知深链 allbus://alight?alertId=<id>;无 alertId 落默认解析页
             val alertId = uri.getQueryParameter("alertId")?.toLongOrNull()
-            navigator.pushOnce(AppRoute.AlightAlert(alertId = alertId))
+            backStack.pushOnce(AppRoute.AlightAlert(alertId = alertId))
         }
         if (uri.scheme == "allbus" && uri.host == "station") {
             // 兼容两种写法:path 段(allbus://station/{stopId})与 query(stopId=…)
             val stopId = uri.getQueryParameter("stopId") ?: uri.pathSegments.firstOrNull()
             stopId?.takeIf { it.isNotBlank() }?.let {
-                navigator.pushOnce(
+                backStack.pushOnce(
                     AppRoute.StationDetail(
                         stopId = it,
                         routeId = uri.getQueryParameter("routeId")?.takeIf { q -> q.isNotBlank() },
@@ -237,29 +225,59 @@ fun AllBusNavHost(
         currentOnConsumeDeepLink()
     }
 
-    val dockItems = rememberDockItems()
-    ScreenChrome(
-        modifier = modifier,
-        navigator = navigator,
-        selectedIndex = selectedIndex,
-        onSelectTab = onSelectTab,
-        dockItems = dockItems,
-        backgroundMode = backgroundMode,
-        ambienceStrength = ambienceStrength,
-    ) { raw ->
+    val screenContent: @Composable (AppRoute) -> Unit = { route ->
         AppNavContent(
-            route = AppRoute.decode(raw) ?: AppRoute.Main,
+            route = route,
             selectedTabKey = selectedTabKey,
             onSelectTab = onSelectTab,
-            navigator = navigator,
             pushRoute = pushRoute,
             onNavigateUp = onNavigateUp,
             saveAlertRule = saveAlertRule,
             context = context,
             mapEnabled = mapEnabled,
-            viewModelStore = { key -> viewModelStores.getOrPut(key) { RouteViewModelStoreOwner() } },
         )
     }
+    val navEntryProvider = appEntryProvider(screenContent)
+    val dockItems = rememberDockItems()
+    ScreenChrome(
+        modifier = modifier,
+        backStack = backStack,
+        entryProvider = navEntryProvider,
+        selectedTabKey = selectedTabKey,
+        onSelectTab = onSelectTab,
+        dockItems = dockItems,
+        backgroundMode = backgroundMode,
+        ambienceStrength = ambienceStrength,
+    )
+}
+
+/** Navigation 3 条目表:每个 [AppRoute] 具体类型注册到统一的 [AppNavContent] 分派。 */
+private fun appEntryProvider(
+    content: @Composable (AppRoute) -> Unit,
+): (NavKey) -> NavEntry<NavKey> = entryProvider<NavKey> {
+    entry<AppRoute.Main> { content(it) }
+    entry<AppRoute.RouteDetail> { content(it) }
+    entry<AppRoute.StationDetail> { content(it) }
+    entry<AppRoute.FavoriteDetail> { content(it) }
+    entry<AppRoute.HistoryDetail> { content(it) }
+    entry<AppRoute.NearbyDetail> { content(it) }
+    entry<AppRoute.RouteMap> { content(it) }
+    entry<AppRoute.StationMap> { content(it) }
+    entry<AppRoute.NearbyMap> { content(it) }
+    entry<AppRoute.Weather> { content(it) }
+    entry<AppRoute.NoticeDetail> { content(it) }
+    entry<AppRoute.About> { content(it) }
+    entry<AppRoute.PrivacyPolicy> { content(it) }
+    entry<AppRoute.UserAgreement> { content(it) }
+    entry<AppRoute.ThirdPartySharing> { content(it) }
+    entry<AppRoute.CollectedPersonalInfo> { content(it) }
+    entry<AppRoute.ThirdPartySdk> { content(it) }
+    entry<AppRoute.Settings> { content(it) }
+    entry<AppRoute.AppearanceSettings> { content(it) }
+    entry<AppRoute.NotificationSettings> { content(it) }
+    entry<AppRoute.AlightAlert> { content(it) }
+    entry<AppRoute.CommuteTasks> { content(it) }
+    entry<AppRoute.CommuteTaskEdit> { content(it) }
 }
 
 /**
@@ -269,18 +287,18 @@ fun AllBusNavHost(
  */
 @Composable
 private fun ScreenChrome(
-    navigator: MochiNavigator,
-    selectedIndex: Int,
+    backStack: NavBackStack<NavKey>,
+    entryProvider: (NavKey) -> NavEntry<NavKey>,
+    selectedTabKey: String,
     onSelectTab: (String) -> Unit,
-    dockItems: ImmutableList<MochiTabItem>,
+    dockItems: ImmutableList<MochiTabItem<String>>,
     modifier: Modifier = Modifier,
     backgroundMode: BackgroundMode = BackgroundMode.AUTO,
     ambienceStrength: Int = 50,
-    content: @Composable (route: String) -> Unit,
 ) {
     Box(modifier = modifier) {
         // 当前路由是快照状态:push 后立即隐藏 dock,pop 回根页时恢复
-        val showDock = navigator.current == RootRoute
+        val showDock = backStack.lastOrNull() == AppRoute.Main
         val tabScrollBehavior = rememberMochiTabBarScrollBehavior()
         // dock 全高(dock 胶囊 + 底部留白 + 导航栏 inset):mochi 标题骨架经
         // MochiTabScaffoldDefaults.contentBottomPadding() 自动消费,各屏不再手写避让魔法数(§5.1)
@@ -304,22 +322,27 @@ private fun ScreenChrome(
                     ambienceStrength = ambienceStrength,
                 )
                 MochiNavHost(
-                    navigator = navigator,
+                    backStack = backStack,
                     spec = weatherNavigationSpec(),
                     // 工单 19:页面含 MapWebView,禁止整页离屏录给浮层玻璃取样(见函数 KDoc)
                     windowGlass = false,
                     modifier = remember(tabScrollBehavior) {
                         Modifier.nestedScroll(tabScrollBehavior.nestedScrollConnection)
                     },
-                ) { raw -> content(raw) }
+                    entryDecorators = listOf(
+                        rememberSaveableStateHolderNavEntryDecorator<NavKey>(),
+                        rememberViewModelStoreNavEntryDecorator<NavKey>(),
+                    ),
+                    entryProvider = entryProvider,
+                )
             }
         }
 
         // dock 画在来源层之外的兄弟(玻璃不能画在来源里面,MochiBackdrop.kt:42);玻璃开关随主题 bar 材质
         if (showDock) {
             AllBusDockBar(
-                selectedIndex = selectedIndex,
-                onSelect = { index -> onSelectTab(DockTabKeys[index]) },
+                selected = selectedTabKey,
+                onValueChange = onSelectTab,
                 items = dockItems,
                 scrollBehavior = tabScrollBehavior,
                 modifier = Modifier
@@ -330,157 +353,152 @@ private fun ScreenChrome(
     }
 }
 
-/** 路由内容:按 [AppRoute] 分派;ViewModelStore 按路由值取,同路由重复压栈共享一份。 */
+/** 路由内容:按 [AppRoute] 分派;ViewModelStore 由 Nav3 条目装饰器按条目提供。 */
 @Composable
 @Suppress("LongMethod") // 路由分派:每新增一屏 +数行,拆分只增加跳转成本(与 SettingsScreen 同口径)
 private fun AppNavContent(
     route: AppRoute,
     selectedTabKey: String,
     onSelectTab: (String) -> Unit,
-    navigator: MochiNavigator,
     pushRoute: (AppRoute) -> Unit,
     onNavigateUp: () -> Unit,
     saveAlertRule: suspend (StopId, RouteId, Int, SiteId?) -> Unit,
     context: Context,
     mapEnabled: Boolean,
-    viewModelStore: (String) -> RouteViewModelStoreOwner,
 ) {
-    CompositionLocalProvider(LocalViewModelStoreOwner provides viewModelStore(route.encode())) {
-        when (route) {
-            AppRoute.Main -> MainTabs(
-                selectedTabKey = selectedTabKey,
-                onSelectTab = onSelectTab,
-                navigator = navigator,
-                pushRoute = pushRoute,
-            )
+    when (route) {
+        AppRoute.Main -> MainTabs(
+            selectedTabKey = selectedTabKey,
+            onSelectTab = onSelectTab,
+            pushRoute = pushRoute,
+        )
 
-            is AppRoute.RouteDetail -> RouteDetailScreen(
-                mapEnabled = mapEnabled,
-                onNavigateStop = { stopId, routeId ->
-                    pushRoute(
-                        AppRoute.StationDetail(
-                            stopId = stopId.raw,
-                            routeId = routeId.raw,
-                            backendId = route.backendId,
-                            cityId = route.cityId,
-                        ),
-                    )
-                },
-                onPinToWidget = { stop, routeId ->
-                    WidgetPinner.pin(context, stop, routeId, SiteId.of(route.backendId, route.cityId))
-                },
-                onSaveAlertRule = saveAlertRule,
-                onNavigateUp = onNavigateUp,
-                onNavigateToAlight = { routeId, directionId, stopId, site ->
-                    pushRoute(
-                        AppRoute.AlightAlert(
-                            routeId = routeId.raw,
-                            directionId = directionId.raw,
-                            boardingStopId = stopId.raw,
-                            backendId = site?.backendId?.raw,
-                            cityId = site?.cityId,
-                        ),
-                    )
-                },
-                onNavigateToMap = { routeId, directionId, site ->
-                    pushRoute(
-                        AppRoute.RouteMap(
-                            routeId = routeId.raw,
-                            directionId = directionId.raw,
-                            backendId = site?.backendId?.raw ?: route.backendId,
-                            cityId = site?.cityId ?: route.cityId,
-                        ),
-                    )
-                },
-                viewModel = koinViewModel { parametersOf(route.routeId, route.backendId, route.cityId) },
-            )
+        is AppRoute.RouteDetail -> RouteDetailScreen(
+            mapEnabled = mapEnabled,
+            onNavigateStop = { stopId, routeId ->
+                pushRoute(
+                    AppRoute.StationDetail(
+                        stopId = stopId.raw,
+                        routeId = routeId.raw,
+                        backendId = route.backendId,
+                        cityId = route.cityId,
+                    ),
+                )
+            },
+            onPinToWidget = { stop, routeId ->
+                WidgetPinner.pin(context, stop, routeId, SiteId.of(route.backendId, route.cityId))
+            },
+            onSaveAlertRule = saveAlertRule,
+            onNavigateUp = onNavigateUp,
+            onNavigateToAlight = { routeId, directionId, stopId, site ->
+                pushRoute(
+                    AppRoute.AlightAlert(
+                        routeId = routeId.raw,
+                        directionId = directionId.raw,
+                        boardingStopId = stopId.raw,
+                        backendId = site?.backendId?.raw,
+                        cityId = site?.cityId,
+                    ),
+                )
+            },
+            onNavigateToMap = { routeId, directionId, site ->
+                pushRoute(
+                    AppRoute.RouteMap(
+                        routeId = routeId.raw,
+                        directionId = directionId.raw,
+                        backendId = site?.backendId?.raw ?: route.backendId,
+                        cityId = site?.cityId ?: route.cityId,
+                    ),
+                )
+            },
+            viewModel = koinViewModel { parametersOf(route.routeId, route.backendId, route.cityId) },
+        )
 
-            is AppRoute.StationDetail -> StationDetailScreen(
-                mapEnabled = mapEnabled,
-                onNavigateToMap = {
-                    pushRoute(
-                        AppRoute.StationMap(
-                            stopId = route.stopId,
-                            routeId = route.routeId,
-                            backendId = route.backendId,
-                            cityId = route.cityId,
-                        ),
-                    )
-                },
-                viewModel = koinViewModel {
-                    parametersOf(route.stopId, route.routeId, route.backendId, route.cityId)
-                },
-                onPinToWidget = { stop, routeId ->
-                    WidgetPinner.pin(context, stop, routeId, SiteId.of(route.backendId, route.cityId))
-                },
-                onSaveAlertRule = saveAlertRule,
-                onNavigateUp = onNavigateUp,
-                onNavigateRoute = { routeId ->
-                    pushRoute(
-                        AppRoute.RouteDetail(
-                            routeId = routeId.raw,
-                            backendId = route.backendId,
-                            cityId = route.cityId,
-                        ),
-                    )
-                },
-            )
+        is AppRoute.StationDetail -> StationDetailScreen(
+            mapEnabled = mapEnabled,
+            onNavigateToMap = {
+                pushRoute(
+                    AppRoute.StationMap(
+                        stopId = route.stopId,
+                        routeId = route.routeId,
+                        backendId = route.backendId,
+                        cityId = route.cityId,
+                    ),
+                )
+            },
+            viewModel = koinViewModel {
+                parametersOf(route.stopId, route.routeId, route.backendId, route.cityId)
+            },
+            onPinToWidget = { stop, routeId ->
+                WidgetPinner.pin(context, stop, routeId, SiteId.of(route.backendId, route.cityId))
+            },
+            onSaveAlertRule = saveAlertRule,
+            onNavigateUp = onNavigateUp,
+            onNavigateRoute = { routeId ->
+                pushRoute(
+                    AppRoute.RouteDetail(
+                        routeId = routeId.raw,
+                        backendId = route.backendId,
+                        cityId = route.cityId,
+                    ),
+                )
+            },
+        )
 
-            AppRoute.FavoriteDetail -> FavoriteDetailScreen(
-                // 条目自带站点(聚合展示规则 3:按条目自己的站点打开);旧行 → 主站点
-                onNavigateRoute = openRoute(pushRoute),
-                onNavigateStop = openStop(pushRoute),
-                onSaveAlertRule = saveAlertRule,
-                onNavigateUp = onNavigateUp,
-                viewModel = koinViewModel(),
-                // 空态「去搜索」:回根页并切搜索 Tab(onSelectTab 本身会 popTo 根)
-                onGoSearch = { onSelectTab("search") },
-            )
+        AppRoute.FavoriteDetail -> FavoriteDetailScreen(
+            // 条目自带站点(聚合展示规则 3:按条目自己的站点打开);旧行 → 主站点
+            onNavigateRoute = openRoute(pushRoute),
+            onNavigateStop = openStop(pushRoute),
+            onSaveAlertRule = saveAlertRule,
+            onNavigateUp = onNavigateUp,
+            viewModel = koinViewModel(),
+            // 空态「去搜索」:回根页并切搜索 Tab(onSelectTab 本身会 popTo 根)
+            onGoSearch = { onSelectTab("search") },
+        )
 
-            AppRoute.HistoryDetail -> HistoryDetailScreen(
-                onNavigateRoute = openRoute(pushRoute),
-                onNavigateStop = openStop(pushRoute),
-                onSaveAlertRule = saveAlertRule,
-                onNavigateUp = onNavigateUp,
-                viewModel = koinViewModel(),
-            )
+        AppRoute.HistoryDetail -> HistoryDetailScreen(
+            onNavigateRoute = openRoute(pushRoute),
+            onNavigateStop = openStop(pushRoute),
+            onSaveAlertRule = saveAlertRule,
+            onNavigateUp = onNavigateUp,
+            viewModel = koinViewModel(),
+        )
 
-            is AppRoute.NearbyDetail -> NearbyStopDetailScreen(
-                mapEnabled = mapEnabled,
-                onNavigateToNearbyMap = { pushRoute(AppRoute.NearbyMap) },
-                onNavigateRoute = openRoute(pushRoute),
-                onNavigateStop = openStop(pushRoute),
-                onSaveAlertRule = saveAlertRule,
-                onNavigateUp = onNavigateUp,
-                viewModel = koinViewModel(),
-            )
+        is AppRoute.NearbyDetail -> NearbyStopDetailScreen(
+            mapEnabled = mapEnabled,
+            onNavigateToNearbyMap = { pushRoute(AppRoute.NearbyMap) },
+            onNavigateRoute = openRoute(pushRoute),
+            onNavigateStop = openStop(pushRoute),
+            onSaveAlertRule = saveAlertRule,
+            onNavigateUp = onNavigateUp,
+            viewModel = koinViewModel(),
+        )
 
-            // 工单 19:地图三屏(WebView 页,实心材质自绘,见 feature:map)+ 公告/关于/天气。
-            is AppRoute.RouteMap,
-            is AppRoute.StationMap,
-            AppRoute.NearbyMap,
-            is AppRoute.NoticeDetail,
-            AppRoute.About,
-            AppRoute.PrivacyPolicy,
-            AppRoute.UserAgreement,
-            AppRoute.ThirdPartySharing,
-            AppRoute.CollectedPersonalInfo,
-            AppRoute.ThirdPartySdk,
-            AppRoute.Weather,
-            -> SecondaryRouteContent(
-                route = route,
-                pushRoute = pushRoute,
-                onNavigateUp = onNavigateUp,
-                saveAlertRule = saveAlertRule,
-            )
+        // 工单 19:地图三屏(WebView 页,实心材质自绘,见 feature:map)+ 公告/关于/天气。
+        is AppRoute.RouteMap,
+        is AppRoute.StationMap,
+        AppRoute.NearbyMap,
+        is AppRoute.NoticeDetail,
+        AppRoute.About,
+        AppRoute.PrivacyPolicy,
+        AppRoute.UserAgreement,
+        AppRoute.ThirdPartySharing,
+        AppRoute.CollectedPersonalInfo,
+        AppRoute.ThirdPartySdk,
+        is AppRoute.Weather,
+        -> SecondaryRouteContent(
+            route = route,
+            pushRoute = pushRoute,
+            onNavigateUp = onNavigateUp,
+            saveAlertRule = saveAlertRule,
+        )
 
-            // 设置域路由(工单 04/13/14):拆到独立函数,避免本分派函数过长。
-            else -> SettingsRouteContent(
-                route = route,
-                pushRoute = pushRoute,
-                onNavigateUp = onNavigateUp,
-            )
-        }
+        // 设置域路由(工单 04/13/14):拆到独立函数,避免本分派函数过长。
+        else -> SettingsRouteContent(
+            route = route,
+            pushRoute = pushRoute,
+            onNavigateUp = onNavigateUp,
+        )
     }
 }
 
@@ -547,7 +565,7 @@ private fun SecondaryRouteContent(
 
         AppRoute.ThirdPartySdk -> ThirdPartySdkScreen(onNavigateUp = onNavigateUp)
 
-        AppRoute.Weather -> WeatherScreen(onNavigateUp = onNavigateUp)
+        is AppRoute.Weather -> WeatherScreen(onNavigateUp = onNavigateUp)
 
         else -> Unit
     }
@@ -641,19 +659,20 @@ private fun openStop(pushRoute: (AppRoute) -> Unit): (String, SiteId?) -> Unit =
     }
 
 /**
- * 根页内 4 个 Tab:不压 MochiNavigator 栈,用 [rememberSaveableStateHolder] 分别保存各 Tab
+ * 根页内 4 个 Tab:不压返回栈,用 [rememberSaveableStateHolder] 分别保存各 Tab
  * 的 rememberSaveable/滚动状态;切回时恢复。返回键在非首页 Tab 上先回首页
- * (详情页打开时由 MochiNavHost 接管,本处理器禁用)。
+ * (栈可弹时由 MochiNavHost 接管,本处理器禁用)。
  */
 @Composable
 private fun MainTabs(
     selectedTabKey: String,
     onSelectTab: (String) -> Unit,
-    navigator: MochiNavigator,
     pushRoute: (AppRoute) -> Unit,
 ) {
     val tabStateHolder = rememberSaveableStateHolder()
-    BackHandler(enabled = !navigator.canPop && selectedTabKey != DockTabKeys.first()) {
+    val backStack = LocalMochiNavBackStack.current
+    val canPop = backStack != null && backStack.size > 1
+    BackHandler(enabled = !canPop && selectedTabKey != DockTabKeys.first()) {
         onSelectTab(DockTabKeys.first())
     }
     tabStateHolder.SaveableStateProvider(selectedTabKey) {
@@ -712,7 +731,7 @@ private fun MainTabs(
                 onOpenFavorites = { pushRoute(AppRoute.FavoriteDetail) },
                 onOpenNearbyDetail = { pushRoute(AppRoute.NearbyDetail) },
                 onOpenWeather = {
-                    navigator.push(AppRoute.Weather.encode(), from = HOME_WEATHER_SOURCE_KEY)
+                    pushRoute(AppRoute.Weather(mochiSource = HOME_WEATHER_SOURCE_KEY))
                 },
                 // 空态「去搜索线路」切到搜索 Tab(与底部 dock 相同的 Tab 切换语义)
                 onGoSearch = { onSelectTab("search") },
@@ -724,7 +743,7 @@ private fun MainTabs(
 
 /** dock 项:标签走资源,图标 MochiIonicon 描边/实心成对(§四 #7)。 */
 @Composable
-private fun rememberDockItems(): ImmutableList<MochiTabItem> {
+private fun rememberDockItems(): ImmutableList<MochiTabItem<String>> {
     val homeLabel = stringResource(R.string.nav_home)
     val noticesLabel = stringResource(R.string.nav_notices)
     val profileLabel = stringResource(R.string.nav_profile)
@@ -732,11 +751,13 @@ private fun rememberDockItems(): ImmutableList<MochiTabItem> {
     return remember(homeLabel, noticesLabel, profileLabel, searchLabel) {
         listOf(
             MochiTabItem(
+                value = DockTabKeys[0],
                 label = homeLabel,
                 icon = { tint -> MochiIonicon(name = "home", tint = tint) },
                 selectedIcon = { tint -> MochiIonicon(name = "home", style = MochiIconStyle.Filled, tint = tint) },
             ),
             MochiTabItem(
+                value = DockTabKeys[1],
                 label = noticesLabel,
                 icon = { tint -> MochiIonicon(name = "notifications", tint = tint) },
                 selectedIcon = { tint ->
@@ -744,11 +765,13 @@ private fun rememberDockItems(): ImmutableList<MochiTabItem> {
                 },
             ),
             MochiTabItem(
+                value = DockTabKeys[2],
                 label = profileLabel,
                 icon = { tint -> MochiIonicon(name = "person", tint = tint) },
                 selectedIcon = { tint -> MochiIonicon(name = "person", style = MochiIconStyle.Filled, tint = tint) },
             ),
             MochiTabItem(
+                value = DockTabKeys[3],
                 label = searchLabel,
                 icon = { tint -> MochiIonicon(name = "search", tint = tint) },
                 selectedIcon = { tint -> MochiIonicon(name = "search", style = MochiIconStyle.Filled, tint = tint) },
@@ -757,13 +780,7 @@ private fun rememberDockItems(): ImmutableList<MochiTabItem> {
     }
 }
 
-/** 一个路由值的 ViewModelStore 持有者(替代 NavBackStackEntry)。 */
-private class RouteViewModelStoreOwner : ViewModelStoreOwner {
-    override val viewModelStore: ViewModelStore = ViewModelStore()
-}
-
 /** 同路由不重复压栈(替代 launchSingleTop)。 */
-private fun MochiNavigator.pushOnce(route: AppRoute) {
-    val encoded = route.encode()
-    if (current != encoded) push(encoded)
+private fun NavBackStack<NavKey>.pushOnce(route: AppRoute) {
+    if (lastOrNull() != route) add(route)
 }

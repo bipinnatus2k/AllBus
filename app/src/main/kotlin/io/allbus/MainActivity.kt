@@ -31,7 +31,7 @@ class MainActivity : ComponentActivity() {
         // 关闭系统对比遮罩;系统栏图标对比交给 MochiTheme(systemBarAppearance = true)。
         mochiEnableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        // 进程重建时 MochiNavigator 已从保存状态恢复返回栈,不再重放启动 intent。
+        // 进程重建时 Navigation 3 的返回栈已从保存状态恢复,不再重放启动 intent。
         if (savedInstanceState == null) deepLink = intent?.data
         val settings = KoinPlatform.getKoin().get<SettingsStore>()
         // 外观设置(v3 工单 03):DataStore 首读是本地小文件,在 setContent 前同步读一次初值,

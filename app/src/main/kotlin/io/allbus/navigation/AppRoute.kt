@@ -1,24 +1,23 @@
 package io.allbus.navigation
 
+import androidx.navigation3.runtime.NavKey
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.decodeFromString
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
+import ui.feice.mochi.navigation.MochiNavKey
 
 /**
- * 主导航路由(MochiNavigator 的 String 路由)。
+ * 主导航路由(Navigation 3 的 typed NavKey)。
  *
- * MochiNavigator 只保存字符串,这里用一个 @Serializable sealed interface 做类型安全编解码:
- * JSON 里的 `type` 区分目的地,参数(线路/站点 id)按字段承载,避免手拼 URI 时的转义问题。
- * 根路由是 [Main](4 个 Tab 由 MochiNavHost 根页内部承载),其余均为压栈的详情页。
+ * 返回值栈由 Navigation 3 的 `rememberNavBackStack` 持有,每个目的地是一个 @Serializable 的 key:
+ * JSON/保存态里的 `type` 区分目的地,参数(线路/站点 id)按字段承载,避免手拼 URI 时的转义问题。
+ * 根路由是 [Main](4 个 Tab 由根页内部承载),其余均为压栈的详情页。
  *
  * 站点必填(工单 02):[RouteDetail]/[StationDetail] 用 [SiteId] 的两列承载归属;
  * 旧深链/旧通知缺站点时由解码侧落到 [io.allbus.core.data.SiteResolution.Primary]
  * (按主站点解析),成为显式状态而不是漏参。
  */
 @Serializable
-sealed interface AppRoute {
+sealed interface AppRoute : NavKey {
     @Serializable
     @SerialName("main")
     data object Main : AppRoute
@@ -81,10 +80,13 @@ sealed interface AppRoute {
     @SerialName("nearby_map")
     data object NearbyMap : AppRoute
 
-    /** 天气全屏页(工单 06;本轮无天气数据源,静态降级占位)。 */
+    /**
+     * 天气全屏页(工单 06;本轮无天气数据源,静态降级占位)。
+     * [mochiSource] 非空时从首页天气卡整卡变形进入,返回时缩回来源卡片。
+     */
     @Serializable
     @SerialName("weather")
-    data object Weather : AppRoute
+    data class Weather(override val mochiSource: String? = null) : AppRoute, MochiNavKey
 
     @Serializable
     @SerialName("notice")
@@ -160,16 +162,4 @@ sealed interface AppRoute {
     @Serializable
     @SerialName("commute_task_edit")
     data class CommuteTaskEdit(val taskId: Long? = null) : AppRoute
-
-    fun encode(): String = routeJson.encodeToString(serializer(), this)
-
-    companion object {
-        fun decode(raw: String): AppRoute? =
-            runCatching { routeJson.decodeFromString(serializer(), raw) }.getOrNull()
-    }
-}
-
-private val routeJson = Json {
-    ignoreUnknownKeys = true
-    encodeDefaults = true
 }

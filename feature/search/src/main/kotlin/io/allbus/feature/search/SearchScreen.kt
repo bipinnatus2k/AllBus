@@ -58,6 +58,7 @@ import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.MochiSearchBar
 import ui.feice.mochi.basic.MochiSegmentedControl
+import ui.feice.mochi.basic.MochiSegmentedItem
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.icons.MochiIonicon
 import ui.feice.mochi.list.MochiListLeadingStyle
@@ -457,15 +458,15 @@ internal fun SearchFilterSegment(
     onSelect: (SearchFilterKind) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val labels = listOf(
-        stringResource(R.string.search_filter_all),
-        stringResource(DesignsystemR.string.search_kind_route),
-        stringResource(DesignsystemR.string.search_kind_stop),
+    val items = listOf(
+        MochiSegmentedItem(SearchFilterKind.ALL, stringResource(R.string.search_filter_all)),
+        MochiSegmentedItem(SearchFilterKind.ROUTE, stringResource(DesignsystemR.string.search_kind_route)),
+        MochiSegmentedItem(SearchFilterKind.STOP, stringResource(DesignsystemR.string.search_kind_stop)),
     ).toImmutableList()
     MochiSegmentedControl(
-        selectedIndex = selected.ordinal,
-        onSelect = { index -> onSelect(SearchFilterKind.entries[index]) },
-        items = labels,
+        selected = selected,
+        onValueChange = onSelect,
+        items = items,
         modifier = modifier,
     )
 }

@@ -50,8 +50,8 @@ object AllBusDockDefaults {
  * 布局:水平 [AllBusDockDefaults.HorizontalMargin]、底部 [AllBusDockDefaults.BottomMargin];
  * 底部导航栏 inset 由 MochiTabBar 的 windowInsets 默认值自行避开,调用方不要再叠 navigationBarsPadding。
  *
- * @param selectedIndex 当前选中项下标(与 [items] 同序)
- * @param onSelect 点击第 index 项;路由语义(popUpTo saveState/restoreState 等)由调用方持有
+ * @param selected 当前选中项的键(与 [items] 的 [MochiTabItem.value] 同类型)
+ * @param onValueChange 点击某项时回调其键;路由语义由调用方持有
  * @param items dock 项(全部普通 item,含搜索);图标按规范 §四 #7 用 MochiIonicon 描边/实心成对
  * @param scrollBehavior 滚动收起行为;其 nestedScrollConnection 由调用方挂到滚动内容上
  * @param modifier 应用于 dock 的修饰(定位/测量等);内部会再叠加 dock 边距
@@ -59,16 +59,16 @@ object AllBusDockDefaults {
  */
 @Composable
 fun AllBusDockBar(
-    selectedIndex: Int,
-    onSelect: (Int) -> Unit,
-    items: ImmutableList<MochiTabItem>,
+    selected: String,
+    onValueChange: (String) -> Unit,
+    items: ImmutableList<MochiTabItem<String>>,
     scrollBehavior: MochiTabBarScrollBehavior,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
     MochiTabBar(
-        selectedIndex = selectedIndex,
-        onSelect = onSelect,
+        selected = selected,
+        onValueChange = onValueChange,
         items = items,
         scrollBehavior = scrollBehavior,
         enabled = enabled,

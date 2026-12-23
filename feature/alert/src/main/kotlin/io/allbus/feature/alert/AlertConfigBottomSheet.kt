@@ -63,11 +63,12 @@ fun AlertConfigBottomDialogContent(
         MochiDropdown(
             expanded = expanded,
             onExpandedChange = { expanded = it },
-            items = stops.map { MochiItem(it) }.toImmutableList(),
-            onItemClick = { index ->
-                stops.getOrNull(index)?.let { selectedStop = it }
+            selected = selectedStop,
+            onValueChange = { stop ->
+                selectedStop = stop
                 expanded = false
             },
+            items = stops.map { MochiItem(it) }.toImmutableList(),
         ) {
             Text(selectedStop, style = MochiTheme.textStyles.bodyMedium)
         }

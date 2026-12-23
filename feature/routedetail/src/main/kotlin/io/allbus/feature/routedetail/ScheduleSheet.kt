@@ -20,6 +20,7 @@ import io.allbus.core.model.FareQuote
 import io.allbus.core.model.RouteDirection
 import kotlinx.collections.immutable.toImmutableList
 import ui.feice.mochi.basic.MochiSegmentedControl
+import ui.feice.mochi.basic.MochiSegmentedItem
 import ui.feice.mochi.basic.MochiSheet
 import ui.feice.mochi.basic.MochiSheetContent
 import ui.feice.mochi.basic.MochiSheetDetent
@@ -52,15 +53,15 @@ fun ScheduleSheet(
     MochiSheet(state = sheetState, onDismiss = onDismiss, modifier = modifier) {
         MochiSheetHeader(title = stringResource(R.string.route_schedule_title, routeName))
         MochiSheetContent {
-            val tabLabels = directions.map { direction ->
-                stringResource(R.string.route_depart_to, directionLabel(direction))
+            val items = directions.mapIndexed { index, direction ->
+                MochiSegmentedItem(index, stringResource(R.string.route_depart_to, directionLabel(direction)))
             }.toImmutableList()
             // D3:顶部方向 switch 居中,其余整面不动。
             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 MochiSegmentedControl(
-                    selectedIndex = selected,
-                    onSelect = { selected = it },
-                    items = tabLabels,
+                    selected = selected,
+                    onValueChange = { selected = it },
+                    items = items,
                 )
             }
             DirectionSchedule(directions[selected], quote)

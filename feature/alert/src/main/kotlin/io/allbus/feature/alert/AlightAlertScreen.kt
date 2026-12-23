@@ -48,6 +48,7 @@ import ui.feice.mochi.basic.MochiBarIconButton
 import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiSegmentedControl
+import ui.feice.mochi.basic.MochiSegmentedItem
 import ui.feice.mochi.basic.MochiSheet
 import ui.feice.mochi.basic.MochiSheetContent
 import ui.feice.mochi.basic.MochiSwitch
@@ -394,10 +395,13 @@ private fun AlightModeSelector(
             modifier = Modifier.padding(bottom = 8.dp),
         )
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            val items = AlightTriggerModeOrder.map { triggerMode ->
+                MochiSegmentedItem(triggerMode, stringResource(alightTriggerModeLabelRes(triggerMode)))
+            }.toImmutableList()
             MochiSegmentedControl(
-                selectedIndex = AlightTriggerModeOrder.indexOf(mode),
-                onSelect = { index -> AlightTriggerModeOrder.getOrNull(index)?.let(onModeChange) },
-                items = AlightTriggerModeOrder.map { stringResource(alightTriggerModeLabelRes(it)) }.toImmutableList(),
+                selected = mode,
+                onValueChange = onModeChange,
+                items = items,
                 modifier = Modifier.testTag("alight/mode"),
             )
         }

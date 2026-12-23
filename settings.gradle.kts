@@ -19,6 +19,14 @@ dependencyResolutionManagement {
         maven { url = uri("https://jitpack.io") }
     }
 }
+// 组件库改用本地 mochi-compose 的 dev-custom 分支（Navigation 3 + 新 API），
+// 不再走 Maven Central 的上游 io.github.feice11:mochi-*。
+includeBuild("../mochi-compose") {
+    dependencySubstitution {
+        substitute(module("io.github.feice11:mochi-compose")).using(project(":mochi-compose"))
+        substitute(module("io.github.feice11:mochi-icons")).using(project(":mochi-icons"))
+    }
+}
 rootProject.name = "AllBusAndroid"
 
 // ── 组合根与小组件 ──

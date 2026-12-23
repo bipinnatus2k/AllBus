@@ -30,6 +30,7 @@ import kotlinx.collections.immutable.toImmutableList
 import ui.feice.mochi.basic.MochiBarIconButton
 import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiSegmentedControl
+import ui.feice.mochi.basic.MochiSegmentedItem
 import ui.feice.mochi.basic.MochiSwitch
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.icons.MochiIonicon
@@ -233,18 +234,20 @@ internal fun previewCommuteTasks(): List<CommuteTask> = listOf(
 /** 底部留白辅助:编辑页分段控件在 LazyColumn 中复用同一常量(见 CommuteTaskEditScreen)。 */
 internal fun commuteBottomPadding(): PaddingValues = CommuteContentPadding
 
-/** 供编辑页复用的分段控件薄包装(避免各屏直接依赖下标约定)。 */
+/** 供编辑页复用的重复方式分段控件(值模型,避免各屏直接依赖下标约定)。 */
 @Composable
-internal fun CommuteSegmented(
-    labels: List<String>,
-    selectedIndex: Int,
-    onSelect: (Int) -> Unit,
+internal fun CommuteRepeatSegmented(
+    selected: CommuteRepeat,
+    onValueChange: (CommuteRepeat) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val items = CommuteRepeatOrder.map { repeat ->
+        MochiSegmentedItem(repeat, stringResource(commuteRepeatLabelRes(repeat)))
+    }.toImmutableList()
     MochiSegmentedControl(
-        selectedIndex = selectedIndex,
-        onSelect = onSelect,
-        items = labels.toImmutableList(),
+        selected = selected,
+        onValueChange = onValueChange,
+        items = items,
         modifier = modifier,
     )
 }

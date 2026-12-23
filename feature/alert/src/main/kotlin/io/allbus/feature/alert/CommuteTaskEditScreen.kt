@@ -152,12 +152,9 @@ fun CommuteTaskEditScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         CommuteSectionHeader(stringResource(R.string.commute_edit_repeat_header))
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            CommuteSegmented(
-                                labels = CommuteRepeatOrder.map { stringResource(commuteRepeatLabelRes(it)) },
-                                selectedIndex = CommuteRepeatOrder.indexOf(draft.repeat),
-                                onSelect = { index ->
-                                    viewModel.update { it.copy(repeat = CommuteRepeatOrder[index]) }
-                                },
+                            CommuteRepeatSegmented(
+                                selected = draft.repeat,
+                                onValueChange = { repeat -> viewModel.update { it.copy(repeat = repeat) } },
                                 modifier = Modifier.testTag("commute/edit/repeat"),
                             )
                         }
@@ -575,10 +572,9 @@ internal fun CommuteTaskEditContentPreview(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         CommuteSectionHeader(stringResource(R.string.commute_edit_repeat_header))
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            CommuteSegmented(
-                                labels = CommuteRepeatOrder.map { stringResource(commuteRepeatLabelRes(it)) },
-                                selectedIndex = CommuteRepeatOrder.indexOf(draft.repeat),
-                                onSelect = {},
+                            CommuteRepeatSegmented(
+                                selected = draft.repeat,
+                                onValueChange = {},
                             )
                         }
                     }

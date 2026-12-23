@@ -29,7 +29,7 @@ import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 
-/** feature ViewModels(MochiNavHost 每页提供独立 ViewModelStore;详情页路由参数经 parametersOf 注入)。 */
+/** feature ViewModels(Nav3 条目装饰器每页提供独立 ViewModelStore;详情页路由参数经 parametersOf 注入)。 */
 val featureModules = module {
     // 主页预览快照(跨目的地的过渡首帧种子):主页 VM 记录,三张详情页 VM 读取
     single { HomePanelPreview() }

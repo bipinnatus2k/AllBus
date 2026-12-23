@@ -65,6 +65,7 @@ import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.MochiSegmentedControl
+import ui.feice.mochi.basic.MochiSegmentedItem
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.icons.MochiIonicon
 import ui.feice.mochi.navigation.MochiTabScaffoldDefaults
@@ -125,8 +126,8 @@ fun HomeScreen(
             // 分段在各面板内容流内(头部/标题之后、区块标题之前),由 pagerState 驱动。
             val tabSwitch: @Composable () -> Unit = {
                 HomeTabSwitch(
-                    selectedIndex = pagerState.currentPage,
-                    onSelect = { index -> scope.launch { pagerState.animateScrollToPage(index) } },
+                    selected = HomeTab.entries[pagerState.currentPage],
+                    onValueChange = { tab -> scope.launch { pagerState.animateScrollToPage(tab.ordinal) } },
                 )
             }
             when (HomeTab.entries[page]) {
@@ -169,22 +170,22 @@ private fun openAppSettings(context: Context) {
 /** 首页顶部「出行 / 附近」分段(整屏预览与真屏共用)。 */
 @Composable
 internal fun HomeTabSwitch(
-    selectedIndex: Int,
-    onSelect: (Int) -> Unit,
+    selected: HomeTab,
+    onValueChange: (HomeTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val labels = listOf(
-        stringResource(R.string.home_tab_travel),
-        stringResource(R.string.home_tab_nearby),
+    val items = listOf(
+        MochiSegmentedItem(HomeTab.TRAVEL, stringResource(R.string.home_tab_travel)),
+        MochiSegmentedItem(HomeTab.NEARBY, stringResource(R.string.home_tab_nearby)),
     ).toImmutableList()
     Box(
         modifier = modifier.fillMaxWidth().padding(vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
         MochiSegmentedControl(
-            selectedIndex = selectedIndex,
-            onSelect = onSelect,
-            items = labels,
+            selected = selected,
+            onValueChange = onValueChange,
+            items = items,
             modifier = Modifier.testTag("home/segmented"),
         )
     }
@@ -450,7 +451,7 @@ private fun HomeTravelPreview() {
                 onNavigateRoute = { _, _, _ -> },
                 onGoSearch = {},
                 now = LocalTime.of(8, 30),
-                segmented = { HomeTabSwitch(selectedIndex = 0, onSelect = {}) },
+                segmented = { HomeTabSwitch(selected = HomeTab.TRAVEL, onValueChange = {}) },
             )
         }
     }
@@ -476,7 +477,7 @@ private fun HomeNearbyPreview() {
                 onOpenNearbyDetail = {},
                 onNavigateNearbyStop = { _, _ -> },
                 onNavigateStop = { _, _ -> },
-                segmented = { HomeTabSwitch(selectedIndex = 1, onSelect = {}) },
+                segmented = { HomeTabSwitch(selected = HomeTab.NEARBY, onValueChange = {}) },
             )
         }
     }
@@ -500,7 +501,7 @@ private fun HomeFavoritesEmptyPreview() {
                 onNavigateRoute = { _, _, _ -> },
                 onGoSearch = {},
                 now = LocalTime.of(8, 30),
-                segmented = { HomeTabSwitch(selectedIndex = 0, onSelect = {}) },
+                segmented = { HomeTabSwitch(selected = HomeTab.TRAVEL, onValueChange = {}) },
             )
         }
     }

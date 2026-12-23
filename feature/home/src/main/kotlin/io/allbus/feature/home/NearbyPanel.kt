@@ -473,7 +473,7 @@ private fun NearbyPanelPreview() {
                 onOpenNearbyDetail = {},
                 onNavigateNearbyStop = { _, _ -> },
                 onNavigateStop = { _, _ -> },
-                segmented = { HomeTabSwitch(selectedIndex = 1, onSelect = {}) },
+                segmented = { HomeTabSwitch(selected = HomeTab.NEARBY, onValueChange = {}) },
             )
         }
     }

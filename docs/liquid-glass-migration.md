@@ -7,6 +7,15 @@
 > 路由见 `AppRoute.kt`，Tab 在根路由内保存状态，详情页走 Mochi 转场）。本文 §2.1、§四 #2/#3/#4 中
 > "保留 MaterialTheme / M3 Scaffold / androidx NavHost" 等过渡期描述仅作历史记录，以代码与本节为准。
 
+> **2026-12-23 组件库切到本地 fork（现状优先）**：依赖由 Maven Central `io.github.feice11:mochi-*:0.5.0`
+> 改为 `settings.gradle.kts` 的 `includeBuild("../mochi-compose")` 置换坐标（本地 `mochi-compose` 的
+> `dev-custom` 分支；版本目录 `mochi = "dev-custom"` 仅作占位，置换失效会解析失败而不是回退上游）。
+> 导航随之迁到 Navigation 3 typed key：`AppRoute : NavKey`（`Weather` 实现 `MochiNavKey` 携带 `mochiSource`）、
+> `rememberNavBackStack(AppRoute.Main)`、`MochiNavHost(backStack, entryProvider)`，条目 ViewModel 域交给
+> `rememberViewModelStoreNavEntryDecorator`；`MochiNavigator`/`rememberMochiNavigator` 与 JSON 字符串路由已删除。
+> 选择控件按 dev-custom 值模型迁移（`MochiTabItem<T>`、`MochiSegmentedItem`、泛型 `MochiDropdown`）。
+> 上文 2026-11-24 注记与 §1.1/§1.3/§四 #4 中的 0.5.0 / MochiNavigator / 字符串路由描述仅作历史记录。
+
 > 本文是决策与契约，不含实现代码。所有 mochi API 名称均已对照
 > `D:/Project/kotlin/mochi-compose/mochi-compose/api/mochi-compose.api`（0.3.0 权威公开 API 清单）与
 > mochi-compose 源码逐一核实；AllBus 现状均给出仓库内文件出处。
